@@ -1,0 +1,925 @@
+import { getPreset, getPresetNames } from '../presets.js';
+import { normalizeLanguage, storeLanguage } from '../runtime.js';
+import { MOOD_PRESETS, WARMTH_PRESETS, ZONE_IDS } from './apartment-lighting.js';
+import { APARTMENT } from './config.js';
+import { exportApartmentToUnityPreset } from './unity-bridge.js';
+import { applyApartmentTranslations, getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
+
+const SNAP_ORDER = ['collapsed', 'half', 'expanded'];
+
+const WARMTH_OPTIONS = [
+    { key: 'warm', kelvin: 2700, copyKey: 'warm2700', hex: WARMTH_PRESETS.warm },
+    { key: 'neutral', kelvin: 4000, copyKey: 'neutral4000', hex: WARMTH_PRESETS.neutral },
+    { key: 'cool', kelvin: 6500, copyKey: 'cool6500', hex: WARMTH_PRESETS.cool }
+];
+
+export class ApartmentUI {
+    constructor({
+        lightingController,
+        walkController,
+        requestRender,
+        onLook = null,
+        getCameraPose = null,
+        initialLanguage = 'es',
+        initialLessonId = null
+    }) {
+        this.lightingController = lightingController;
+        this.walkController = walkController;
+        this.requestRender = requestRender || (() => {});
+        this.onLook = onLook;
+        this.getCameraPose = getCameraPose;
+        this.lang = normalizeLanguage(initialLanguage);
+
+        this.presetIds = getPresetNames();
+        const startId =
+            initialLessonId && this.presetIds.includes(initialLessonId)
+                ? initialLessonId
+                : this.presetIds[0] || 'hsv';
+        this.currentLessonIndex = Math.max(0, this.presetIds.indexOf(startId));
+
+        this.activeSheetId = 'teach-panel';
+        this.sheetSnaps = {
+            'teach-panel': 'collapsed',
+            'controls-panel': 'collapsed'
+        };
+        this._lastRenderActive = null;
+        this._lastSwitchPromptZone = null;
+        this._activeViewpoint = 'spawn';
+        this._unityFeedbackTimer = null;
+
+        this._cacheElements();
+        this._bindLanguageSwitch();
+        this._bindHeaderActions();
+        this._bindLessonControls();
+        this._bindViewpointsAndMoods();
+        this._bindLightingControls();
+        this._bindPanelsAndSheets();
+        this._bindTouchControls();
+
+        this.applyLanguage(this.lang);
+        this.selectLessonByIndex(this.currentLessonIndex, { durationMs: 0 });
+        this.syncControlsFromLighting();
+        this._syncSheetLayout();
+    }
+
+    _cacheElements() {
+        this.teachPanel = document.getElementById('teach-panel');
+        this.controlsPanel = document.getElementById('controls-panel');
+        this.teachSnapBtn = document.getElementById('apt-teach-snap-btn');
+        this.controlsSnapBtn = document.getElementById('apt-controls-snap-btn');
+
+        this.lessonCounter = document.getElementById('apt-lesson-counter');
+        this.lessonTitle = document.getElementById('apt-lesson-title');
+        this.lessonCategory = document.getElementById('apt-lesson-category');
+        this.lessonSwatches = document.getElementById('apt-lesson-swatches');
+        this.lessonGoal = document.getElementById('apt-lesson-goal');
+        this.lessonObserve = document.getElementById('apt-lesson-observe');
+        this.lessonTask = document.getElementById('apt-lesson-task');
+        this.lessonExpected = document.getElementById('apt-lesson-expected');
+        this.lessonPills = document.getElementById('apt-lesson-pills');
+        this.btnPrev = document.getElementById('apt-lesson-prev');
+        this.btnNext = document.getElementById('apt-lesson-next');
+
+        this.capsuleSummary = document.getElementById('apt-capsule-summary-text');
+        this.capsulePerceptual = document.getElementById('apt-capsule-perceptual');
+        this.capsuleCinema = document.getElementById('apt-capsule-cinema');
+        this.capsuleCaribbean = document.getElementById('apt-capsule-caribbean');
+
+        this.rigToggle = document.getElementById('apt-rig-toggle');
+        this.rigIntensity = document.getElementById('apt-rig-intensity');
+        this.rigIntensityVal = document.getElementById('apt-rig-intensity-val');
+        this.syncZonesToggle = document.getElementById('apt-sync-zones');
+        this.resetWarmBtn = document.getElementById('apt-reset-warm');
+        this.zonesList = document.getElementById('apt-zones-list');
+        this.zoneSummary = document.getElementById('apt-zone-summary');
+
+        this.viewpointsGrid = document.getElementById('apt-viewpoints-grid');
+        this.moodsGrid = document.getElementById('apt-moods-grid');
+        this.resetViewBtn = document.getElementById('apt-reset-view');
+        this.exportUnityHeaderBtn = document.getElementById('apt-export-unity');
+        this.exportUnityBtn = document.getElementById('apt-unity-export-btn');
+        this.unityFeedbackEl = document.getElementById('apt-unity-feedback');
+
+        this.switchPromptEl = document.getElementById('apt-switch-prompt');
+        this.renderStatusEl = document.getElementById('apt-render-status');
+        this.renderStatusText = this.renderStatusEl?.querySelector('.apt-status-text');
+        this.touchToggleBtn = document.getElementById('apt-touch-toggle');
+        this.joyPad = document.getElementById('apt-joy-move');
+        this.joyKnob = document.getElementById('apt-joy-knob');
+        this.lookPad = document.getElementById('apt-touch-look');
+    }
+
+    _isMobile() {
+        return typeof window !== 'undefined' && window.matchMedia('(max-width: 960px)').matches;
+    }
+
+    _bindLanguageSwitch() {
+        document.querySelectorAll('.apt-lang-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const nextLang = normalizeLanguage(btn.dataset.lang);
+                if (nextLang === this.lang) return;
+                this.applyLanguage(nextLang);
+            });
+        });
+    }
+
+    _bindHeaderActions() {
+        this.resetViewBtn?.addEventListener('click', () => {
+            this.teleportToViewpoint('spawn');
+        });
+
+        this.exportUnityHeaderBtn?.addEventListener('click', () => {
+            this.exportUnityPreset();
+        });
+
+        this.exportUnityBtn?.addEventListener('click', () => {
+            this.exportUnityPreset();
+        });
+    }
+
+    _bindViewpointsAndMoods() {
+        this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const vpId = btn.dataset.viewpoint;
+                if (vpId) this.teleportToViewpoint(vpId);
+            });
+        });
+
+        this.moodsGrid?.querySelectorAll('[data-mood]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const moodId = btn.dataset.mood;
+                if (moodId) this.applyMoodPreset(moodId);
+            });
+        });
+    }
+
+    teleportToViewpoint(viewpointId = 'spawn') {
+        const vp = APARTMENT.viewpoints?.[viewpointId] || APARTMENT.viewpoints?.spawn;
+        if (!vp || !this.walkController?.teleportTo) return false;
+
+        const ok = this.walkController.teleportTo(vp);
+        if (!ok) return false;
+
+        this._activeViewpoint = viewpointId;
+        this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
+            const active = btn.dataset.viewpoint === viewpointId;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+
+        if (this.onLook) this.onLook();
+        this.requestRender();
+        return true;
+    }
+
+    applyMoodPreset(moodId) {
+        if (!this.lightingController?.applyMoodPreset) return false;
+        const ok = this.lightingController.applyMoodPreset(moodId);
+        if (!ok) return false;
+        this.syncControlsFromLighting();
+        this.requestRender();
+        return true;
+    }
+
+    exportUnityPreset() {
+        const lightingState = this.lightingController.getState();
+        const cameraPose = this.getCameraPose
+            ? this.getCameraPose()
+            : {
+                  position: {
+                      x: this.walkController.position.x,
+                      y: this.walkController.eyeHeight,
+                      z: this.walkController.position.z
+                  },
+                  yaw: this.walkController.yaw,
+                  pitch: this.walkController.pitch
+              };
+
+        const payload = exportApartmentToUnityPreset({
+            lightingState,
+            cameraPose,
+            lessonId: lightingState.lessonId
+        });
+
+        const json = JSON.stringify(payload, null, 2);
+        try {
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `apartment4a-${lightingState.lessonId || 'preset'}.json`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+            // Silent fallback in non-browser test contexts
+        }
+
+        if (this.unityFeedbackEl) {
+            const copy = getApartmentCopy(this.lang);
+            this.unityFeedbackEl.textContent = copy.controls.unityExported;
+            this.unityFeedbackEl.hidden = false;
+            if (this._unityFeedbackTimer) clearTimeout(this._unityFeedbackTimer);
+            this._unityFeedbackTimer = setTimeout(() => {
+                if (this.unityFeedbackEl) this.unityFeedbackEl.hidden = true;
+            }, 5000);
+        }
+        return payload;
+    }
+
+    applyLanguage(lang) {
+        this.lang = normalizeLanguage(lang);
+        storeLanguage(this.lang);
+        applyApartmentTranslations(this.lang);
+
+        document.querySelectorAll('.apt-lang-btn').forEach((btn) => {
+            const active = btn.dataset.lang === this.lang;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+
+        this._renderLessonContent();
+        this._renderZoneCards();
+        this.syncControlsFromLighting();
+        if (this._lastSwitchPromptZone) {
+            const zone = this._lastSwitchPromptZone;
+            this._lastSwitchPromptZone = null;
+            this.setSwitchPrompt(zone);
+        }
+        this.setRenderActive(this._lastRenderActive ?? true);
+    }
+
+    _bindLessonControls() {
+        this.btnPrev?.addEventListener('click', () => {
+            const next =
+                (this.currentLessonIndex - 1 + this.presetIds.length) % this.presetIds.length;
+            this.selectLessonByIndex(next);
+        });
+
+        this.btnNext?.addEventListener('click', () => {
+            const next = (this.currentLessonIndex + 1) % this.presetIds.length;
+            this.selectLessonByIndex(next);
+        });
+
+        this._renderLessonPills();
+    }
+
+    _renderLessonPills() {
+        if (!this.lessonPills) return;
+        this.lessonPills.innerHTML = '';
+        this.presetIds.forEach((id, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'apt-lesson-dot';
+            btn.textContent = String(idx + 1);
+            btn.dataset.lessonId = id;
+            btn.addEventListener('click', () => this.selectLessonByIndex(idx));
+            this.lessonPills.appendChild(btn);
+        });
+    }
+
+    selectLessonByIndex(index, { durationMs = 500 } = {}) {
+        if (this.presetIds.length === 0) return;
+        this.currentLessonIndex =
+            ((index % this.presetIds.length) + this.presetIds.length) % this.presetIds.length;
+        const lessonId = this.presetIds[this.currentLessonIndex];
+
+        this.lightingController.setLesson(lessonId, { durationMs });
+        this.requestRender();
+
+        this._renderLessonContent();
+        this.syncControlsFromLighting();
+    }
+
+    _renderLessonContent() {
+        const lessonId = this.presetIds[this.currentLessonIndex] || 'hsv';
+        const preset = getPreset(lessonId, this.lang);
+
+        if (this.lessonCounter) {
+            this.lessonCounter.textContent = `${this.currentLessonIndex + 1} / ${this.presetIds.length}`;
+        }
+        if (this.lessonTitle) this.lessonTitle.textContent = preset.name;
+        if (this.lessonCategory) this.lessonCategory.textContent = preset.category;
+        if (this.lessonGoal) this.lessonGoal.textContent = preset.goal;
+        if (this.lessonTask) this.lessonTask.textContent = preset.practice?.task || '';
+        if (this.lessonExpected) {
+            this.lessonExpected.textContent = preset.practice?.expectedOutput || '';
+        }
+
+        if (this.capsuleSummary) {
+            this.capsuleSummary.textContent = preset.capsule?.summary || '';
+        }
+        if (this.capsulePerceptual) {
+            this.capsulePerceptual.textContent = preset.capsule?.perceptualNote || '';
+        }
+        if (this.capsuleCinema) {
+            this.capsuleCinema.textContent = preset.culturalReferences?.cinema || '';
+        }
+        if (this.capsuleCaribbean) {
+            this.capsuleCaribbean.textContent = preset.culturalReferences?.caribbean || '';
+        }
+
+        if (this.lessonObserve) {
+            this.lessonObserve.innerHTML = '';
+            (preset.whatToObserve || []).forEach((item) => {
+                const li = document.createElement('li');
+                li.textContent = item;
+                this.lessonObserve.appendChild(li);
+            });
+        }
+
+        if (this.lessonSwatches) {
+            this.lessonSwatches.innerHTML = '';
+            (preset.lights || []).forEach((l) => {
+                const dot = document.createElement('span');
+                dot.className = 'apt-swatch-dot';
+                dot.style.background = l.color;
+                dot.title = `${l.name}: ${l.color}`;
+                this.lessonSwatches.appendChild(dot);
+            });
+        }
+
+        this.lessonPills?.querySelectorAll('.apt-lesson-dot').forEach((dot, idx) => {
+            const active = idx === this.currentLessonIndex;
+            dot.classList.toggle('active', active);
+            dot.setAttribute('aria-current', active ? 'step' : 'false');
+        });
+    }
+
+    _bindLightingControls() {
+        this.rigToggle?.addEventListener('change', (e) => {
+            this.lightingController.setRigEnabled(e.target.checked);
+            this.requestRender();
+        });
+
+        this.rigIntensity?.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            this.lightingController.setRigIntensity(val);
+            if (this.rigIntensityVal) {
+                this.rigIntensityVal.textContent = `${Math.round(val * 100)}%`;
+            }
+            this.requestRender();
+        });
+
+        this.syncZonesToggle?.addEventListener('change', (e) => {
+            this.lightingController.setSyncZonesWithLesson(e.target.checked);
+            this.syncControlsFromLighting();
+            this.requestRender();
+        });
+
+        this.resetWarmBtn?.addEventListener('click', () => {
+            this.lightingController.resetWarmLighting();
+            this.syncControlsFromLighting();
+            this.requestRender();
+        });
+
+        this._renderZoneCards();
+    }
+
+    _renderZoneCards() {
+        if (!this.zonesList) return;
+        const copy = getApartmentCopy(this.lang);
+        const state = this.lightingController.getState();
+        this.zonesList.innerHTML = '';
+
+        ZONE_IDS.forEach((zoneId) => {
+            const meta = getZoneLabel(zoneId, this.lang);
+            const zState = state.zones[zoneId] || {
+                enabled: true,
+                intensity: 1,
+                color: '#ffc98a',
+                kelvin: null
+            };
+
+            const card = document.createElement('div');
+            card.className = `apt-zone-card${zState.enabled ? '' : ' off'}`;
+            card.dataset.zoneId = zoneId;
+
+            const head = document.createElement('div');
+            head.className = 'apt-zone-head';
+
+            const info = document.createElement('div');
+            info.className = 'apt-zone-info';
+            const title = document.createElement('h4');
+            title.className = 'apt-zone-name';
+            title.textContent = meta.name;
+            const desc = document.createElement('p');
+            desc.className = 'apt-zone-desc';
+            desc.textContent = meta.desc;
+            info.append(title, desc);
+
+            const toggle = document.createElement('input');
+            toggle.type = 'checkbox';
+            toggle.className = 'apt-switch';
+            toggle.checked = zState.enabled;
+            toggle.setAttribute('role', 'switch');
+            toggle.setAttribute('aria-label', `${meta.name} — ${copy.controls.zoneEnabled}`);
+            toggle.addEventListener('change', () => {
+                this.lightingController.setZoneEnabled(zoneId, toggle.checked);
+                card.classList.toggle('off', !toggle.checked);
+                this._updateZoneSummary();
+                this.requestRender();
+            });
+
+            head.append(info, toggle);
+
+            const sliderRow = document.createElement('div');
+            sliderRow.className = 'apt-slider-row';
+            const sliderLabel = document.createElement('span');
+            sliderLabel.textContent = copy.controls.zoneIntensity;
+            const readout = document.createElement('span');
+            readout.className = 'apt-num-readout';
+            readout.textContent = `${Math.round(zState.intensity * 100)}%`;
+            sliderRow.append(sliderLabel, readout);
+
+            const range = document.createElement('input');
+            range.type = 'range';
+            range.className = 'apt-range';
+            range.min = '0';
+            range.max = '2';
+            range.step = '0.05';
+            range.value = String(zState.intensity);
+            range.setAttribute('aria-label', `${meta.name} ${copy.controls.zoneIntensity}`);
+            range.addEventListener('input', () => {
+                const v = Number(range.value);
+                this.lightingController.setZoneIntensity(zoneId, v);
+                readout.textContent = `${Math.round(v * 100)}%`;
+                this.requestRender();
+            });
+
+            const kelvinRow = document.createElement('div');
+            kelvinRow.className = 'apt-kelvin-row';
+            const kelvinLabel = document.createElement('span');
+            kelvinLabel.textContent = copy.controls.kelvinLabel;
+            const kelvinReadout = document.createElement('span');
+            kelvinReadout.className = 'apt-kelvin-readout';
+            kelvinReadout.textContent = Number.isFinite(zState.kelvin)
+                ? `${zState.kelvin}K`
+                : zState.color.toUpperCase();
+            kelvinRow.append(kelvinLabel, kelvinReadout);
+
+            const colorRow = document.createElement('div');
+            colorRow.className = 'apt-zone-color-row';
+
+            const pills = document.createElement('div');
+            pills.className = 'apt-warmth-pills';
+            WARMTH_OPTIONS.forEach(({ key, kelvin, copyKey }) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'apt-warmth-btn';
+                btn.dataset.warmth = key;
+                btn.dataset.kelvin = String(kelvin);
+                btn.textContent = copy.controls[copyKey];
+                const isActive = Number.isFinite(zState.kelvin) && zState.kelvin === kelvin;
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-pressed', String(isActive));
+                btn.addEventListener('click', () => {
+                    this.lightingController.setZoneTemperature(zoneId, kelvin);
+                    this.syncControlsFromLighting();
+                    this.requestRender();
+                });
+                pills.appendChild(btn);
+            });
+
+            const colorInput = document.createElement('input');
+            colorInput.type = 'color';
+            colorInput.className = 'apt-color-input';
+            colorInput.value = zState.color;
+            colorInput.setAttribute('aria-label', `${meta.name} ${copy.controls.zoneColor}`);
+            colorInput.addEventListener('input', () => {
+                this.lightingController.setZoneColor(zoneId, colorInput.value, { durationMs: 0 });
+                this.syncControlsFromLighting();
+                this.requestRender();
+            });
+
+            colorRow.append(pills, colorInput);
+            card.append(head, sliderRow, range, kelvinRow, colorRow);
+            this.zonesList.appendChild(card);
+        });
+
+        this._updateZoneSummary();
+    }
+
+    _matchActiveMood(state) {
+        if (!state) return null;
+        for (const [moodId, mood] of Object.entries(MOOD_PRESETS)) {
+            if (Boolean(state.rigEnabled) !== Boolean(mood.rigEnabled)) continue;
+            if (Math.abs((state.rigIntensity ?? 0) - mood.rigIntensity) > 0.02) continue;
+
+            let zonesMatch = true;
+            for (const zoneId of ZONE_IDS) {
+                const actual = state.zones[zoneId];
+                const expected = mood.zones?.[zoneId];
+                if (!actual || !expected) {
+                    zonesMatch = false;
+                    break;
+                }
+                if (Boolean(actual.enabled) !== Boolean(expected.enabled)) {
+                    zonesMatch = false;
+                    break;
+                }
+                if (Math.abs((actual.intensity ?? 0) - expected.intensity) > 0.02) {
+                    zonesMatch = false;
+                    break;
+                }
+                if ((actual.kelvin ?? null) !== (expected.kelvin ?? null)) {
+                    zonesMatch = false;
+                    break;
+                }
+            }
+            if (zonesMatch) return moodId;
+        }
+        return null;
+    }
+
+    /**
+     * Synchronizes all rig, mood, and zone UI controls from lightingController.getState()
+     * without dispatching synthetic DOM change/input events (safe inside onChange).
+     */
+    syncControlsFromLighting() {
+        const state = this.lightingController.getState();
+
+        if (this.rigToggle) {
+            this.rigToggle.checked = Boolean(state.rigEnabled);
+        }
+        if (this.rigIntensity) {
+            this.rigIntensity.value = String(state.rigIntensity);
+        }
+        if (this.rigIntensityVal) {
+            this.rigIntensityVal.textContent = `${Math.round(state.rigIntensity * 100)}%`;
+        }
+        if (this.syncZonesToggle) {
+            this.syncZonesToggle.checked = Boolean(state.syncZonesWithLesson);
+        }
+
+        const activeMoodId = this._matchActiveMood(state);
+        this.moodsGrid?.querySelectorAll('[data-mood]').forEach((btn) => {
+            const active = btn.dataset.mood === activeMoodId;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+
+        this._syncZoneControlValues(state);
+    }
+
+    _syncZoneControlValues(state = this.lightingController.getState()) {
+        this.zonesList?.querySelectorAll('.apt-zone-card').forEach((card) => {
+            const zoneId = card.dataset.zoneId;
+            const zState = state.zones[zoneId];
+            if (!zState) return;
+            card.classList.toggle('off', !zState.enabled);
+            const toggle = card.querySelector('.apt-switch');
+            if (toggle) toggle.checked = Boolean(zState.enabled);
+            const range = card.querySelector('.apt-range');
+            if (range) range.value = String(zState.intensity);
+            const readout = card.querySelector('.apt-num-readout');
+            if (readout) readout.textContent = `${Math.round(zState.intensity * 100)}%`;
+            const kelvinReadout = card.querySelector('.apt-kelvin-readout');
+            if (kelvinReadout) {
+                kelvinReadout.textContent = Number.isFinite(zState.kelvin)
+                    ? `${zState.kelvin}K`
+                    : String(zState.color || '').toUpperCase();
+            }
+            card.querySelectorAll('.apt-warmth-btn').forEach((btn) => {
+                const k = Number(btn.dataset.kelvin);
+                const active = Number.isFinite(zState.kelvin) && zState.kelvin === k;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+            const colorInput = card.querySelector('.apt-color-input');
+            if (colorInput && /^#[0-9a-f]{6}$/i.test(zState.color)) {
+                colorInput.value = zState.color;
+            }
+        });
+        this._updateZoneSummary(state);
+    }
+
+    _updateZoneSummary(state = this.lightingController.getState()) {
+        if (!this.zoneSummary) return;
+        const onCount = ZONE_IDS.filter((id) => state.zones[id]?.enabled).length;
+        this.zoneSummary.textContent = `${onCount} / ${ZONE_IDS.length}`;
+    }
+
+    setSwitchPrompt(zoneId) {
+        if (!this.switchPromptEl) return;
+        if (!zoneId) {
+            if (this._lastSwitchPromptZone === null && this.switchPromptEl.hidden) return;
+            this._lastSwitchPromptZone = null;
+            this.switchPromptEl.hidden = true;
+            this.switchPromptEl.textContent = '';
+            return;
+        }
+        if (this._lastSwitchPromptZone === zoneId && !this.switchPromptEl.hidden) return;
+        this._lastSwitchPromptZone = zoneId;
+        const copy = getApartmentCopy(this.lang);
+        const zoneName = getZoneLabel(zoneId, this.lang).name;
+        this.switchPromptEl.textContent = copy.hud.switchPrompt.replace('{zone}', zoneName);
+        this.switchPromptEl.hidden = false;
+    }
+
+    _bindPanelsAndSheets() {
+        const togglePanel = (panel, snapBtn) => {
+            if (!panel) return;
+            if (this._isMobile()) {
+                const current = this.sheetSnaps[panel.id] || 'collapsed';
+                const next = current === 'collapsed' ? 'half' : 'collapsed';
+                this.setSheetSnap(panel.id, next);
+            } else {
+                const collapsed = panel.classList.toggle('desktop-collapsed');
+                snapBtn?.setAttribute('aria-expanded', String(!collapsed));
+            }
+        };
+
+        this.teachSnapBtn?.addEventListener('click', () =>
+            togglePanel(this.teachPanel, this.teachSnapBtn)
+        );
+        this.controlsSnapBtn?.addEventListener('click', () =>
+            togglePanel(this.controlsPanel, this.controlsSnapBtn)
+        );
+
+        document.querySelectorAll('[data-switch-sheet]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const targetId = btn.dataset.switchSheet;
+                if (!targetId) return;
+                this.setSheetSnap(targetId, 'half');
+            });
+        });
+
+        document.querySelectorAll('[data-sheet-handle]').forEach((handle) => {
+            this._attachSheetGesture(handle, handle.dataset.sheetHandle);
+        });
+
+        window.addEventListener('resize', () => this._syncSheetLayout());
+    }
+
+    setSheetSnap(sheetId, snap = 'collapsed') {
+        const validSnap = SNAP_ORDER.includes(snap) ? snap : 'collapsed';
+        const otherId = sheetId === 'teach-panel' ? 'controls-panel' : 'teach-panel';
+
+        this.activeSheetId = sheetId;
+        this.sheetSnaps[sheetId] = validSnap;
+        this.sheetSnaps[otherId] = 'collapsed';
+
+        this._syncSheetLayout();
+    }
+
+    _syncSheetLayout() {
+        const mobile = this._isMobile();
+        const panels = [
+            ['teach-panel', this.teachPanel, this.teachSnapBtn],
+            ['controls-panel', this.controlsPanel, this.controlsSnapBtn]
+        ];
+
+        for (const [id, el, btn] of panels) {
+            if (!el) continue;
+            if (!mobile) {
+                el.style.transform = '';
+                delete el.dataset.swiping;
+                el.dataset.active = 'true';
+                const expanded = !el.classList.contains('desktop-collapsed');
+                btn?.setAttribute('aria-expanded', String(expanded));
+            } else {
+                const isActive = id === this.activeSheetId;
+                const snap = isActive ? this.sheetSnaps[id] : 'collapsed';
+                el.dataset.active = String(isActive);
+                el.dataset.snap = snap;
+                el.style.transform = '';
+                btn?.setAttribute('aria-expanded', String(isActive && snap !== 'collapsed'));
+            }
+        }
+
+        const activeSnap = this.sheetSnaps[this.activeSheetId];
+        document.body.classList.toggle('apt-sheet-open', mobile && activeSnap !== 'collapsed');
+    }
+
+    _getSnapOffsets(sheet) {
+        const height = sheet.getBoundingClientRect().height || window.innerHeight * 0.78;
+        const halfVisible = window.innerHeight * 0.42;
+        const peekVisible = 68;
+        return {
+            expanded: 0,
+            half: Math.max(0, height - halfVisible),
+            collapsed: Math.max(0, height - peekVisible)
+        };
+    }
+
+    _attachSheetGesture(handle, sheetId) {
+        const sheet = document.getElementById(sheetId);
+        if (!sheet) return;
+
+        let pointerId = null;
+        let startClientY = 0;
+        let startTranslateY = 0;
+        let currentTranslateY = 0;
+        let lastClientY = 0;
+        let lastTime = 0;
+        let velocityY = 0;
+        let moved = false;
+        let offsets = null;
+
+        handle.addEventListener('pointerdown', (e) => {
+            if (!this._isMobile()) return;
+            pointerId = e.pointerId;
+            handle.setPointerCapture?.(pointerId);
+
+            offsets = this._getSnapOffsets(sheet);
+            const currentSnap = this.sheetSnaps[sheetId] || 'collapsed';
+            startTranslateY = offsets[currentSnap] ?? offsets.collapsed;
+            currentTranslateY = startTranslateY;
+            startClientY = e.clientY;
+            lastClientY = e.clientY;
+            lastTime = e.timeStamp || performance.now();
+            velocityY = 0;
+            moved = false;
+
+            sheet.dataset.swiping = 'true';
+            sheet.style.transform = `translate3d(0, ${startTranslateY}px, 0)`;
+        });
+
+        handle.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== pointerId || !offsets) return;
+            const dy = e.clientY - startClientY;
+            if (Math.abs(dy) > 5) moved = true;
+
+            const rawY = startTranslateY + dy;
+            if (rawY < offsets.expanded) {
+                currentTranslateY = offsets.expanded + (rawY - offsets.expanded) * 0.2;
+            } else if (rawY > offsets.collapsed) {
+                currentTranslateY = offsets.collapsed + (rawY - offsets.collapsed) * 0.2;
+            } else {
+                currentTranslateY = rawY;
+            }
+
+            const now = e.timeStamp || performance.now();
+            const dt = Math.max(1, now - lastTime);
+            velocityY = (e.clientY - lastClientY) / dt;
+            lastClientY = e.clientY;
+            lastTime = now;
+
+            sheet.style.transform = `translate3d(0, ${currentTranslateY}px, 0)`;
+        });
+
+        const finishDrag = (e) => {
+            if (e.pointerId !== pointerId) return;
+            pointerId = null;
+            handle.releasePointerCapture?.(e.pointerId);
+            delete sheet.dataset.swiping;
+            sheet.style.transform = '';
+
+            if (!moved) {
+                const curIdx = SNAP_ORDER.indexOf(this.sheetSnaps[sheetId] || 'collapsed');
+                const nextSnap = SNAP_ORDER[(curIdx + 1) % SNAP_ORDER.length];
+                this.setSheetSnap(sheetId, nextSnap);
+                return;
+            }
+
+            const currentSnap = this.sheetSnaps[sheetId] || 'collapsed';
+            const curIdx = SNAP_ORDER.indexOf(currentSnap);
+
+            let targetSnap;
+            if (velocityY < -0.45) {
+                targetSnap = SNAP_ORDER[Math.min(SNAP_ORDER.length - 1, curIdx + 1)];
+            } else if (velocityY > 0.45) {
+                targetSnap = SNAP_ORDER[Math.max(0, curIdx - 1)];
+            } else {
+                const projected = currentTranslateY + velocityY * 120;
+                targetSnap = SNAP_ORDER.reduce((best, snap) => {
+                    const bestDiff = Math.abs(offsets[best] - projected);
+                    const snapDiff = Math.abs(offsets[snap] - projected);
+                    return snapDiff < bestDiff ? snap : best;
+                }, 'collapsed');
+            }
+
+            this.setSheetSnap(sheetId, targetSnap);
+        };
+
+        handle.addEventListener('pointerup', finishDrag);
+        handle.addEventListener('pointercancel', finishDrag);
+    }
+
+    _bindTouchControls() {
+        const isCoarse =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(pointer: coarse)').matches;
+        const initialEnabled =
+            isCoarse || document.body.classList.contains('touch-controls-enabled');
+        document.body.classList.toggle('touch-controls-enabled', initialEnabled);
+        this.touchToggleBtn?.setAttribute('aria-pressed', String(initialEnabled));
+
+        this.touchToggleBtn?.addEventListener('click', () => {
+            const enabled = document.body.classList.toggle('touch-controls-enabled');
+            this.touchToggleBtn.setAttribute('aria-pressed', String(enabled));
+        });
+
+        // Left-thumb virtual joystick
+        if (this.joyPad && this.joyKnob) {
+            let joyPointerId = null;
+            let centerX = 0;
+            let centerY = 0;
+            const maxRadius = 36;
+
+            const updateJoy = (clientX, clientY) => {
+                const dx = clientX - centerX;
+                const dy = clientY - centerY;
+                const dist = Math.hypot(dx, dy);
+                const clampedDist = Math.min(dist, maxRadius);
+                const angle = Math.atan2(dy, dx);
+                const kx = dist > 0 ? Math.cos(angle) * clampedDist : 0;
+                const ky = dist > 0 ? Math.sin(angle) * clampedDist : 0;
+
+                this.joyKnob.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
+
+                const fx = -ky / maxRadius;
+                const fz = kx / maxRadius;
+                const sprint = clampedDist >= maxRadius * 0.88;
+                this.joyPad.classList.toggle('sprinting', sprint);
+                this.walkController.setVirtualInput(fx, fz, sprint);
+                this.requestRender();
+            };
+
+            this.joyPad.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                joyPointerId = e.pointerId;
+                this.joyPad.setPointerCapture?.(joyPointerId);
+                this.joyPad.classList.add('dragging');
+                const ring = this.joyPad.querySelector('.apt-joy-ring') || this.joyPad;
+                const rect = ring.getBoundingClientRect();
+                centerX = rect.left + rect.width / 2;
+                centerY = rect.top + rect.height / 2;
+                updateJoy(e.clientX, e.clientY);
+            });
+
+            this.joyPad.addEventListener('pointermove', (e) => {
+                if (e.pointerId !== joyPointerId) return;
+                e.preventDefault();
+                updateJoy(e.clientX, e.clientY);
+            });
+
+            const resetJoy = (e) => {
+                if (e.pointerId !== joyPointerId) return;
+                joyPointerId = null;
+                this.joyPad.releasePointerCapture?.(e.pointerId);
+                this.joyPad.classList.remove('dragging', 'sprinting');
+                this.joyKnob.style.transform = '';
+                this.walkController.setVirtualInput(0, 0, false);
+                this.requestRender();
+            };
+
+            this.joyPad.addEventListener('pointerup', resetJoy);
+            this.joyPad.addEventListener('pointercancel', resetJoy);
+        }
+
+        // Right-side touch-look pad
+        if (this.lookPad) {
+            let lookPointerId = null;
+            let lastX = 0;
+            let lastY = 0;
+
+            this.lookPad.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                lookPointerId = e.pointerId;
+                this.lookPad.setPointerCapture?.(lookPointerId);
+                this.lookPad.classList.add('dragging');
+                lastX = e.clientX;
+                lastY = e.clientY;
+            });
+
+            this.lookPad.addEventListener('pointermove', (e) => {
+                if (e.pointerId !== lookPointerId) return;
+                e.preventDefault();
+                const dx = e.clientX - lastX;
+                const dy = e.clientY - lastY;
+                lastX = e.clientX;
+                lastY = e.clientY;
+                this.walkController.setPointerLook(dx * 2.1, dy * 2.1);
+                if (this.onLook) this.onLook();
+                this.requestRender();
+            });
+
+            const endLook = (e) => {
+                if (e.pointerId !== lookPointerId) return;
+                lookPointerId = null;
+                this.lookPad.releasePointerCapture?.(e.pointerId);
+                this.lookPad.classList.remove('dragging');
+            };
+
+            this.lookPad.addEventListener('pointerup', endLook);
+            this.lookPad.addEventListener('pointercancel', endLook);
+        }
+    }
+
+    setRenderActive(active) {
+        if (!this.renderStatusEl) return;
+        const next = Boolean(active);
+        this._lastRenderActive = next;
+        this.renderStatusEl.dataset.state = next ? 'active' : 'idle';
+        if (this.renderStatusText) {
+            const copy = getApartmentCopy(this.lang);
+            this.renderStatusText.textContent = next
+                ? copy.header.renderActive
+                : copy.header.renderIdle;
+        }
+    }
+}

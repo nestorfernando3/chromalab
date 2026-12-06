@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChromaLab — Color &amp; Lighting Slideshow</title>
+    <script src="vendor/hyperframes-player.global.js"></script>
+    <script src="vendor/hyperframes-slideshow.global.js"></script>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0b10;
+      }
+      hyperframes-slideshow {
+        display: block;
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+      }
+      hyperframes-player {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <hyperframes-slideshow tabindex="0" notes-storage-key="chromalab-teaching-deck">
+      <hyperframes-player interactive src="index.html"></hyperframes-player>
+      <script type="application/hyperframes-slideshow+json">
+        {
+          "slides": [
+            {
+              "sceneId": "cover",
+              "notes": "Welcome learners. ChromaLab is an open, 100% static 3D color and lighting laboratory usable on desktop or mobile."
+            },
+            {
+              "sceneId": "hsv-oklch",
+              "fragments": [10.4, 10.7],
+              "notes": "Compare HSL lightness against perceptual OKLCH. Click the hotspot region to inspect the OKLCH math branch.",
+              "hotspots": [
+                {
+                  "id": "hs-oklch",
+                  "label": "Deep Dive: Why OKLCH beats HSL",
+                  "target": "oklch-deep-dive",
+                  "region": { "x": 8, "y": 74, "w": 42, "h": 14 }
+                }
+              ]
+            },
+            {
+              "sceneId": "complementary",
+              "fragments": [20.4, 20.7],
+              "notes": "Contrast teal-amber polarity in Blade Runner 2049 with Barranquilla pico hand-painted signage."
+            },
+            {
+              "sceneId": "analogous-triadic",
+              "fragments": [30.4, 30.7],
+              "notes": "Explain how 60-30-10 hierarchy turns a loud triad into structured visual architecture."
+            },
+            {
+              "sceneId": "simultaneous-contrast",
+              "fragments": [40.4, 40.7],
+              "notes": "Demonstrate Chevreul surround shift: keep lamps untouched and toggle backdrops while checking Mono mode."
+            },
+            {
+              "sceneId": "semiotics-temperature",
+              "fragments": [50.4, 50.7],
+              "notes": "Connect cultural context (cinema and Caribbean dusk sodium warmth) with 2700K vs 6500K spatial depth."
+            },
+            {
+              "sceneId": "cvd-accessibility",
+              "fragments": [60.4, 60.7],
+              "notes": "Run Protanopia, Deuteranopia, Tritanopia, and Mono checks before finalizing any lighting rig."
+            },
+            {
+              "sceneId": "apartment-4a",
+              "fragments": [70.4, 70.7],
+              "notes": "Show how studio three-point rigs interact with practical Living, Study, and Kitchen fixtures. Click the hotspot for zone specs.",
+              "hotspots": [
+                {
+                  "id": "hs-zones",
+                  "label": "Inspect Apartment 4A Zone Specs",
+                  "target": "apartment-zones",
+                  "region": { "x": 8, "y": 74, "w": 42, "h": 14 }
+                }
+              ]
+            },
+            {
+              "sceneId": "studio-workflow",
+              "fragments": [80.4, 80.7],
+              "notes": "Review Practice Sheet PNG export (HEX/HSL/OKLCH) and the optional keyless or BYOK Gemini Socratic tutor."
+            },
+            {
+              "sceneId": "closing",
+              "notes": "Bridge virtual polar angles and Key/Fill ratios straight onto real sets with diffusers and gels."
+            }
+          ],
+          "slideSequences": [
+            {
+              "id": "oklch-deep-dive",
+              "label": "Why OKLCH Matters",
+              "slides": [
+                {
+                  "sceneId": "oklch-math",
+                  "notes": "Branch slide: explain equal OKLCH L=68% across blue and yellow plus sRGB gamut bisection."
+                }
+              ]
+            },
+            {
+              "id": "apartment-zones",
+              "label": "Apartment 4A Zone Presets",
+              "slides": [
+                {
+                  "sceneId": "zone-specs",
+                  "notes": "Branch slide: detail Living, Study, Kitchen Kelvin presets and 0% idle GPU render stop."
+                }
+              ]
+            }
+          ]
+        }
+      </script>
+    </hyperframes-slideshow>
+  </body>
+</html>

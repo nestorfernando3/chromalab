@@ -28,18 +28,19 @@ export class LightControls {
         this.selectedLightId = light.id;
 
         // Update visual selection in lights list
-        document.querySelectorAll('.light-item').forEach(item => {
+        document.querySelectorAll('.light-item').forEach((item) => {
             item.classList.toggle('selected', item.dataset.lightId === light.id);
         });
 
         // Highlight in 3D scene
         const preset = this.getCurrentPreset();
-        preset.lights.forEach(l => {
+        preset.lights.forEach((l) => {
             this.lightingSystem.highlightLight(l.id, l.id === light.id);
         });
 
         // Show controls panel
         document.getElementById('controls-panel')?.classList.remove('collapsed');
+        document.getElementById('controls-toggle')?.setAttribute('aria-expanded', 'true');
         document.getElementById('drag-indicator')?.classList.remove('hidden');
 
         this.renderLightControls(light);
@@ -62,7 +63,7 @@ export class LightControls {
         }
 
         // Keep preset data in sync for diagram updates
-        const lightConfig = this.getCurrentPreset().lights.find(l => l.id === lightId);
+        const lightConfig = this.getCurrentPreset().lights.find((l) => l.id === lightId);
         if (lightConfig) {
             lightConfig.position.x = position.x;
             if (position.y != null) lightConfig.position.y = position.y;
@@ -79,17 +80,21 @@ export class LightControls {
         clearChildren(container);
         const lang = this.getLanguage();
 
-        preset.lights.forEach(light => {
+        preset.lights.forEach((light) => {
             const typeLabel = getLightTypeLabel(lang, light.freeLightType || light.type);
             const dot = createElement('span', {
                 className: 'light-select-dot',
                 style: { backgroundColor: light.color }
             });
 
-            const btn = createElement('button', {
-                className: 'light-select-btn' + (light.id === selectedId ? ' active' : ''),
-                'data-light-id': light.id
-            }, [dot, ` ${typeLabel}`]);
+            const btn = createElement(
+                'button',
+                {
+                    className: 'light-select-btn' + (light.id === selectedId ? ' active' : ''),
+                    'data-light-id': light.id
+                },
+                [dot, ` ${typeLabel}`]
+            );
 
             btn.addEventListener('click', () => this.selectLight(light));
             container.appendChild(btn);
@@ -106,7 +111,9 @@ export class LightControls {
         const labels = copy.lightControls;
 
         // -- Intensity row --
-        container.appendChild(this._makeSliderRow(labels.intensity, 'intensity', 0, 5, 0.1, light.intensity));
+        container.appendChild(
+            this._makeSliderRow(labels.intensity, 'intensity', 0, 5, 0.1, light.intensity)
+        );
 
         // -- Color row --
         container.appendChild(this._makeColorRow(labels.color, 'color', light.color));
@@ -118,31 +125,45 @@ export class LightControls {
 
         // -- Spot cone (sandbox spot only) --
         if (light.type === 'key' && light.freeLight) {
-            container.appendChild(this._makeSliderRow(labels.cone, 'cone', 5, 90, 1, light.coneAngle ?? 45, 0));
+            container.appendChild(
+                this._makeSliderRow(labels.cone, 'cone', 5, 90, 1, light.coneAngle ?? 45, 0)
+            );
         }
 
         // -- RectAreaLight dimensions --
         if (light.type === 'rect') {
-            container.appendChild(this._makeSliderRow(labels.width, 'width', 0.5, 5, 0.1, light.width ?? 2));
-            container.appendChild(this._makeSliderRow(labels.height, 'height', 0.5, 4, 0.1, light.height ?? 1.5));
+            container.appendChild(
+                this._makeSliderRow(labels.width, 'width', 0.5, 5, 0.1, light.width ?? 2)
+            );
+            container.appendChild(
+                this._makeSliderRow(labels.height, 'height', 0.5, 4, 0.1, light.height ?? 1.5)
+            );
         }
 
         // -- Action buttons row --
-        const resetBtn = createElement('button', {
-            className: 'reset-light-btn',
-            id: 'btn-reset-light',
-            title: labels.reset
-        }, ['⟳', ` ${labels.reset}`]);
+        const resetBtn = createElement(
+            'button',
+            {
+                className: 'reset-light-btn',
+                id: 'btn-reset-light',
+                title: labels.reset
+            },
+            ['⟳', ` ${labels.reset}`]
+        );
 
         const resetRow = createElement('div', { className: 'control-row reset-row' }, [resetBtn]);
 
         const preset = this.getCurrentPreset();
         if (preset?.isSandbox) {
-            const dupBtn = createElement('button', {
-                className: 'dup-light-btn',
-                id: 'btn-dup-light',
-                title: labels.duplicate
-            }, ['⧉', ` ${labels.duplicate}`]);
+            const dupBtn = createElement(
+                'button',
+                {
+                    className: 'dup-light-btn',
+                    id: 'btn-dup-light',
+                    title: labels.duplicate
+                },
+                ['⧉', ` ${labels.duplicate}`]
+            );
             resetRow.appendChild(dupBtn);
         }
 
@@ -155,9 +176,10 @@ export class LightControls {
 
     /** Build a labelled slider row */
     _makeSliderRow(label, prop, min, max, step, value, decimals = 1) {
-        const id = prop === 'intensity' || prop === 'cone' || prop === 'width' || prop === 'height'
-            ? `ctrl-${prop}`
-            : `ctrl-${prop}`;
+        const id =
+            prop === 'intensity' || prop === 'cone' || prop === 'width' || prop === 'height'
+                ? `ctrl-${prop}`
+                : `ctrl-${prop}`;
         const valId = id.replace('ctrl', 'val');
 
         const labelEl = createElement('span', { className: 'control-label' }, [label]);
@@ -195,12 +217,14 @@ export class LightControls {
 
         const updatePos = (axis) => (val) => {
             this.lightingSystem.updateLightPosition(lightId, axis, val);
-            const cfg = preset.lights.find(l => l.id === lightId);
+            const cfg = preset.lights.find((l) => l.id === lightId);
             if (cfg) cfg.position[axis] = val;
             this.onDiagramUpdate();
         };
 
-        bindSlider('ctrl-intensity', (val) => this.lightingSystem.updateLightIntensity(lightId, val));
+        bindSlider('ctrl-intensity', (val) =>
+            this.lightingSystem.updateLightIntensity(lightId, val)
+        );
         bindSlider('ctrl-x', updatePos('x'));
         bindSlider('ctrl-y', updatePos('y'));
         bindSlider('ctrl-z', updatePos('z'));
@@ -208,19 +232,24 @@ export class LightControls {
         // Color picker
         document.getElementById('ctrl-color')?.addEventListener('input', (e) => {
             this.lightingSystem.updateLightColor(lightId, e.target.value);
-            const cfg = preset.lights.find(l => l.id === lightId);
+            const cfg = preset.lights.find((l) => l.id === lightId);
             if (cfg) cfg.color = e.target.value;
+            this.onDiagramUpdate();
         });
 
         // Spot cone angle
-        bindSlider('ctrl-cone', (angleDeg) => {
-            const light = this.lightingSystem.lightObjects.get(lightId);
-            if (light?.isSpotLight) {
-                light.angle = (angleDeg * Math.PI) / 180;
-                if (light.userData.config) light.userData.config.coneAngle = angleDeg;
-            }
-            appEvents.emit('requestRender');
-        }, 0);
+        bindSlider(
+            'ctrl-cone',
+            (angleDeg) => {
+                const light = this.lightingSystem.lightObjects.get(lightId);
+                if (light?.isSpotLight) {
+                    light.angle = (angleDeg * Math.PI) / 180;
+                    if (light.userData.config) light.userData.config.coneAngle = angleDeg;
+                }
+                appEvents.emit('requestRender');
+            },
+            0
+        );
 
         // RectAreaLight dimensions
         bindSlider('ctrl-width', (v) => {
@@ -243,7 +272,7 @@ export class LightControls {
         // Reset position button
         document.getElementById('btn-reset-light')?.addEventListener('click', () => {
             this.lightingSystem.resetLightPosition(lightId);
-            const cfg = preset.lights.find(l => l.id === lightId);
+            const cfg = preset.lights.find((l) => l.id === lightId);
             if (cfg) {
                 this.renderLightControls(cfg);
                 this.onDiagramUpdate();

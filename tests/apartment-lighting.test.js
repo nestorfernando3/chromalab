@@ -1,0 +1,888 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import * as THREE from 'three';
+
+import { APARTMENT } from '../src/apartment/config.js';
+import { WalkController, createKeyboardTracker } from '../src/apartment/walk.js';
+import {
+    adaptPresetForApartment,
+    createRenderScheduler,
+    ApartmentLightingController,
+    ZONE_IDS,
+    kelvinToHex,
+    MOOD_PRESETS
+} from '../src/apartment/apartment-lighting.js';
+import { buildApartment } from '../src/apartment/builder.js';
+import { getApartmentCopy } from '../src/apartment/apartment-i18n.js';
+import { getAllPresets, getPresetNames } from '../src/presets.js';
+
+const ROOT_DIR = process.cwd();
+
+function createMockRenderer() {
+    return {
+        domElement: {
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+            classList: {
+                add: vi.fn(),
+                remove: vi.fn()
+            }
+        }
+    };
+}
+
+function createMockZones() {
+    const createZone = (id, baseColor) => ({
+        id,
+        lights: [
+            {
+                id: `${id}-practical`,
+                light: new THREE.PointLight(baseColor, 4, 6, 2),
+                baseIntensity: 4,
+                baseColor,
+                role: 'practical'
+            },
+            {
+                id: `${id}-can-1`,
+                light: new THREE.PointLight('#ffd9a8', 8, 9, 2),
+                baseIntensity: 8,
+                baseColor: '#ffd9a8',
+                role: 'can'
+            },
+            ...(id === 'living'
+                ? [
+                      {
+                          id: 'living-tv-glow',
+                          light: new THREE.PointLight('#6284c8', 2.5, 3.5, 2),
+                          baseIntensity: 2.5,
+                          baseColor: '#6284c8',
+                          role: 'accent'
+                      }
+                  ]
+                : [])
+        ],
+        emissives: [
+            {
+                id: `${id}-shade`,
+                material: new THREE.MeshStandardMaterial({
+                    color: '#1a1208',
+                    emissive: baseColor,
+                    emissiveIntensity: 1.2
+                }),
+                baseIntensity: 1.2,
+                baseColor
+            },
+            ...(id === 'living'
+                ? [
+                      {
+                          id: 'living-tv-screen',
+                          material: new THREE.MeshStandardMaterial({
+                              color: '#05070b',
+                              emissive: '#ffffff',
+                              emissiveIntensity: 0.55
+                          }),
+                          baseIntensity: 0.55,
+                          baseColor: '#ffffff'
+                      }
+                  ]
+                : [])
+        ]
+    });
+
+    return {
+        living: createZone('living', '#ffc98a'),
+        study: createZone('study', '#ffc27a'),
+        kitchen: createZone('kitchen', '#ffc98a')
+    };
+}
+
+function createMockEventTarget() {
+    const listeners = new Map();
+    return {
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, new Set());
+            listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+            listeners.get(type)?.delete(fn);
+        },
+        dispatch(type, event = {}) {
+            for (const fn of listeners.get(type) || []) {
+                fn(event);
+            }
+        }
+    };
+}
+
+function collectFilesRecursive(dir) {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+            out.push(...collectFilesRecursive(full));
+        } else {
+            out.push(full);
+        }
+    }
+    return out;
+}
+
+function assertNoNaNLightsAndZones(controller, zones) {
+    for (const light of controller.lightingSystem.getLights()) {
+        expect(Number.isFinite(light.intensity)).toBe(true);
+        expect(Number.isFinite(light.position.x)).toBe(true);
+        expect(Number.isFinite(light.position.y)).toBe(true);
+        expect(Number.isFinite(light.position.z)).toBe(true);
+        expect(Number.isFinite(light.color.r)).toBe(true);
+        expect(Number.isFinite(light.color.g)).toBe(true);
+        expect(Number.isFinite(light.color.b)).toBe(true);
+    }
+
+    for (const zoneId of ZONE_IDS) {
+        for (const entry of zones[zoneId].lights) {
+            expect(Number.isFinite(entry.light.intensity)).toBe(true);
+            expect(Number.isFinite(entry.light.color.r)).toBe(true);
+            expect(Number.isFinite(entry.light.color.g)).toBe(true);
+            expect(Number.isFinite(entry.light.color.b)).toBe(true);
+        }
+        for (const entry of zones[zoneId].emissives) {
+            expect(Number.isFinite(entry.material.emissiveIntensity)).toBe(true);
+            expect(Number.isFinite(entry.material.emissive.r)).toBe(true);
+            expect(Number.isFinite(entry.material.emissive.g)).toBe(true);
+            expect(Number.isFinite(entry.material.emissive.b)).toBe(true);
+        }
+    }
+}
+
+describe('adaptPresetForApartment & bounds safety', () => {
+    it('adapts all 8 studio presets with every light y <= 2.45 and (x, z) clamped inside APARTMENT.bounds', () => {
+        const presets = getAllPresets('en');
+        expect(presets).toHaveLength(8);
+        expect(APARTMENT.bounds.height).toBe(2.7);
+
+        for (const preset of presets) {
+            const adapted = adaptPresetForApartment(preset);
+            expect(adapted.id).toBe(preset.id);
+            expect(adapted.lights).toHaveLength(preset.lights.length);
+
+            for (const light of adapted.lights) {
+                expect(Number.isFinite(light.position.x)).toBe(true);
+                expect(Number.isFinite(light.position.y)).toBe(true);
+                expect(Number.isFinite(light.position.z)).toBe(true);
+                expect(Number.isFinite(light.intensity)).toBe(true);
+
+                expect(light.position.y).toBeLessThanOrEqual(2.45);
+                expect(light.position.y).toBeLessThan(APARTMENT.bounds.height);
+                expect(light.position.y).toBeGreaterThanOrEqual(0.85);
+
+                expect(light.position.x).toBeGreaterThanOrEqual(APARTMENT.bounds.minX);
+                expect(light.position.x).toBeLessThanOrEqual(APARTMENT.bounds.maxX);
+                expect(light.position.z).toBeGreaterThanOrEqual(APARTMENT.bounds.minZ);
+                expect(light.position.z).toBeLessThanOrEqual(APARTMENT.bounds.maxZ);
+            }
+        }
+    });
+
+    it('clamps extreme out-of-bounds positions and honors rigEnabled: false', () => {
+        const extremePreset = {
+            id: 'extreme',
+            lights: [
+                {
+                    id: 'far-high',
+                    type: 'key',
+                    position: { x: 250, y: 18, z: -250 },
+                    intensity: 3.0,
+                    color: '#ffaa44'
+                },
+                {
+                    id: 'far-low',
+                    type: 'fill',
+                    position: { x: -250, y: -5, z: 250 },
+                    intensity: 1.5,
+                    color: '#44aaff'
+                }
+            ]
+        };
+
+        const adapted = adaptPresetForApartment(extremePreset);
+        for (const light of adapted.lights) {
+            expect(light.position.y).toBeLessThanOrEqual(2.45);
+            expect(light.position.y).toBeGreaterThanOrEqual(0.85);
+            expect(light.position.x).toBeGreaterThan(APARTMENT.bounds.minX);
+            expect(light.position.x).toBeLessThan(APARTMENT.bounds.maxX);
+            expect(light.position.z).toBeGreaterThan(APARTMENT.bounds.minZ);
+            expect(light.position.z).toBeLessThan(APARTMENT.bounds.maxZ);
+            expect(light.enabled).toBe(true);
+            expect(light.intensity).toBeGreaterThan(0);
+        }
+
+        const disabled = adaptPresetForApartment(extremePreset, { rigEnabled: false });
+        for (const light of disabled.lights) {
+            expect(light.enabled).toBe(false);
+            expect(light.intensity).toBe(0);
+        }
+    });
+});
+
+describe('ApartmentLightingController', () => {
+    it('integrates LightingSystem with { enableDrag: false, showHelpers: false, shadowSize: 1024 }', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            studioTarget: APARTMENT.studioFocal,
+            maxRigY: 2.45
+        });
+
+        expect(controller.lightingSystem).toBeTruthy();
+        expect(controller.lightingSystem.enableDrag).toBe(false);
+        expect(controller.lightingSystem.showHelpers).toBe(false);
+        expect(controller.lightingSystem.shadowSize).toBe(1024);
+        expect(renderer.domElement.addEventListener).not.toHaveBeenCalled();
+
+        controller.setLesson('hsv', { durationMs: 0 });
+
+        const keyLight = controller.lightingSystem.getLight('hsv-key');
+        expect(keyLight).toBeDefined();
+        expect(keyLight.shadow.mapSize.width).toBe(1024);
+        expect(keyLight.shadow.mapSize.height).toBe(1024);
+        expect(keyLight.target.position.x).toBeCloseTo(APARTMENT.studioFocal.x, 5);
+        expect(keyLight.target.position.y).toBeCloseTo(APARTMENT.studioFocal.y, 5);
+        expect(keyLight.target.position.z).toBeCloseTo(APARTMENT.studioFocal.z, 5);
+
+        expect(controller.lightingSystem.helpers.length).toBeGreaterThan(0);
+        for (const helper of controller.lightingSystem.helpers) {
+            expect(helper.visible).toBe(false);
+        }
+    });
+
+    it('switches across all 8 lessons with smooth transitions that start active and settle without NaNs', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 400
+        });
+
+        const lessonIds = getPresetNames();
+        expect(lessonIds).toHaveLength(8);
+
+        // Initial synchronous load so the studio rig already has lights for smooth transitions
+        controller.setLesson(lessonIds[0], { durationMs: 0 });
+        expect(controller.isTransitioning).toBe(false);
+
+        const sequence = [...lessonIds.slice(1), lessonIds[0]];
+        for (const lessonId of sequence) {
+            const adapted = controller.setLesson(lessonId, { durationMs: 400 });
+            expect(controller.lessonId).toBe(lessonId);
+            expect(controller.isTransitioning).toBe(true);
+
+            for (const cfg of adapted.lights) {
+                expect(cfg.position.y).toBeLessThanOrEqual(2.45);
+            }
+
+            // Mid-transition frame
+            const stillGoing = controller.update(0.2);
+            expect(stillGoing).toBe(true);
+            expect(controller.isTransitioning).toBe(true);
+            assertNoNaNLightsAndZones(controller, zones);
+
+            // Step remaining duration to completion
+            for (let i = 0; i < 20; i++) {
+                controller.update(1 / 60);
+            }
+            expect(controller.isTransitioning).toBe(false);
+            assertNoNaNLightsAndZones(controller, zones);
+        }
+    });
+
+    it('toggles zones on/off, adjusts zone intensity and color, and toggles studio rig cleanly', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones
+        });
+        controller.setLesson('complementary', { durationMs: 0 });
+
+        for (const zoneId of ZONE_IDS) {
+            expect(controller.setZoneEnabled(zoneId, false, { durationMs: 200 })).toBe(true);
+            expect(controller.isTransitioning).toBe(true);
+
+            for (let i = 0; i < 16; i++) controller.update(1 / 60);
+            expect(controller.isTransitioning).toBe(false);
+            expect(controller.getState().zones[zoneId].enabled).toBe(false);
+
+            for (const entry of zones[zoneId].lights) {
+                expect(entry.light.intensity).toBe(0);
+                expect(entry.light.visible).toBe(false);
+            }
+
+            expect(controller.setZoneEnabled(zoneId, true, { durationMs: 0 })).toBe(true);
+            expect(controller.getState().zones[zoneId].enabled).toBe(true);
+            for (const entry of zones[zoneId].lights) {
+                expect(entry.light.intensity).toBeGreaterThan(0);
+                expect(entry.light.visible).toBe(true);
+            }
+        }
+
+        // Intensity and color updates
+        expect(controller.setZoneIntensity('study', 1.5, { durationMs: 0 })).toBe(true);
+        expect(controller.getState().zones.study.intensity).toBe(1.5);
+        expect(zones.study.lights[0].light.intensity).toBeCloseTo(
+            zones.study.lights[0].baseIntensity * 1.5,
+            5
+        );
+
+        expect(controller.setZoneColor('kitchen', '#00d4ff', { durationMs: 0 })).toBe(true);
+        expect(controller.getState().zones.kitchen.color).toBe('#00d4ff');
+        const expectedColor = new THREE.Color('#00d4ff');
+        expect(zones.kitchen.lights[0].light.color.r).toBeCloseTo(expectedColor.r, 4);
+        expect(zones.kitchen.lights[0].light.color.g).toBeCloseTo(expectedColor.g, 4);
+        expect(zones.kitchen.lights[0].light.color.b).toBeCloseTo(expectedColor.b, 4);
+
+        // Rig toggle off & on
+        controller.setRigEnabled(false, { durationMs: 0 });
+        expect(controller.getState().rigEnabled).toBe(false);
+        for (const light of controller.lightingSystem.getLights()) {
+            expect(light.intensity).toBe(0);
+            expect(light.visible).toBe(false);
+        }
+
+        controller.setRigIntensity(1.8, { durationMs: 0 });
+        controller.setRigEnabled(true, { durationMs: 0 });
+        expect(controller.getState().rigEnabled).toBe(true);
+        expect(controller.getState().rigIntensity).toBe(1.8);
+        expect(
+            controller.lightingSystem.getLights().some((l) => l.visible && l.intensity > 0)
+        ).toBe(true);
+
+        // Warm reset & re-sync
+        controller.resetWarmLighting({ durationMs: 0 });
+        expect(controller.getState().syncZonesWithLesson).toBe(false);
+        controller.setSyncZonesWithLesson(true, { durationMs: 0 });
+        expect(controller.getState().syncZonesWithLesson).toBe(true);
+        assertNoNaNLightsAndZones(controller, zones);
+    });
+});
+
+describe('WalkController virtual touch & idle rest + keyboard guard', () => {
+    const originalDocument = globalThis.document;
+
+    afterEach(() => {
+        globalThis.document = originalDocument;
+    });
+
+    it('moves player smoothly via setVirtualInput, reports hasActiveInput, and snaps velocity to 0 below 1e-4 so isIdle becomes true', () => {
+        const walk = new WalkController({ x: 0, z: 0, yaw: 0 });
+        expect(walk.hasActiveInput()).toBe(false);
+        expect(walk.isIdle).toBe(true);
+
+        // Forward stick input
+        walk.setVirtualInput(1, 0, false);
+        expect(walk.hasActiveInput()).toBe(true);
+        expect(walk.isIdle).toBe(false);
+
+        for (let i = 0; i < 30; i++) {
+            walk.update(1 / 60);
+        }
+        const walkDist = walk.position.x;
+        expect(walkDist).toBeGreaterThan(0.5);
+        expect(Math.abs(walk.position.z)).toBeLessThan(1e-6);
+
+        // Sprint stick input covers more ground than walk speed
+        const sprintWalk = new WalkController({ x: 0, z: 0, yaw: 0 });
+        sprintWalk.setVirtualInput(1, 0, true);
+        for (let i = 0; i < 30; i++) {
+            sprintWalk.update(1 / 60);
+        }
+        expect(sprintWalk.position.x).toBeGreaterThan(walkDist * 1.4);
+
+        // Releasing virtual input clears active input and decays velocity to exact zero snap
+        walk.setVirtualInput(0, 0, false);
+        expect(walk.hasActiveInput()).toBe(false);
+        expect(walk.isIdle).toBe(false); // still decelerating from residual velocity
+
+        // Step up to 2 seconds until velocity drops below 1e-4 and snaps to { x: 0, z: 0 }
+        let settledStep = -1;
+        for (let i = 0; i < 120; i++) {
+            walk.update(1 / 60);
+            if (walk.isIdle) {
+                settledStep = i;
+                break;
+            }
+        }
+        expect(settledStep).toBeGreaterThan(0);
+        expect(walk.velocity).toEqual({ x: 0, z: 0 });
+        expect(walk.isIdle).toBe(true);
+
+        // Sub-deadzone & non-finite virtual inputs are sanitized safely
+        walk.setVirtualInput(0.0005, Number.NaN, false);
+        expect(walk.hasActiveInput()).toBe(false);
+        expect(walk.isIdle).toBe(true);
+    });
+
+    it('createKeyboardTracker ignores keydowns in INPUT, TEXTAREA, SELECT, contentEditable, or open <dialog>', () => {
+        const target = createMockEventTarget();
+        const tracker = createKeyboardTracker(target);
+
+        const blockedTargets = [
+            { tagName: 'INPUT', isContentEditable: false },
+            { tagName: 'TEXTAREA', isContentEditable: false },
+            { tagName: 'SELECT', isContentEditable: false },
+            { tagName: 'DIV', isContentEditable: true },
+            {
+                tagName: 'BUTTON',
+                isContentEditable: false,
+                closest: (sel) => (sel === 'dialog[open]' ? {} : null)
+            }
+        ];
+
+        for (const el of blockedTargets) {
+            target.dispatch('keydown', { code: 'KeyW', target: el, preventDefault: vi.fn() });
+            expect(tracker.pressed('KeyW')).toBe(false);
+        }
+
+        // Open <dialog> anywhere in document also blocks navigation
+        globalThis.document = {
+            querySelector: (sel) => (sel === 'dialog[open]' ? { open: true } : null)
+        };
+        target.dispatch('keydown', {
+            code: 'KeyW',
+            target: { tagName: 'CANVAS', isContentEditable: false }
+        });
+        expect(tracker.pressed('KeyW')).toBe(false);
+
+        // Normal target with no open dialog activates pressed state and clears on keyup/blur
+        globalThis.document = { querySelector: () => null };
+        target.dispatch('keydown', {
+            code: 'KeyW',
+            target: { tagName: 'CANVAS', isContentEditable: false }
+        });
+        expect(tracker.pressed('KeyW')).toBe(true);
+
+        target.dispatch('keyup', { code: 'KeyW' });
+        expect(tracker.pressed('KeyW')).toBe(false);
+
+        target.dispatch('keydown', {
+            code: 'KeyD',
+            target: { tagName: 'BODY', isContentEditable: false }
+        });
+        expect(tracker.pressed('KeyD')).toBe(true);
+        target.dispatch('blur');
+        expect(tracker.pressed('KeyD')).toBe(false);
+
+        tracker.dispose();
+    });
+});
+
+describe('createRenderScheduler on-demand smart render', () => {
+    it('wakes on requestRender(), keeps scheduling while walking/transitioning, and stops completely once idle', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const walk = new WalkController({ x: 0, z: 0, yaw: 0 });
+        const lighting = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 250
+        });
+        lighting.setLesson('hsv', { durationMs: 0 });
+
+        let nextId = 1;
+        const queued = new Map();
+        const stateTransitions = [];
+        let renderedFrames = 0;
+
+        const scheduler = createRenderScheduler({
+            requestFrame: (cb) => {
+                const id = nextId++;
+                queued.set(id, cb);
+                return id;
+            },
+            cancelFrame: (id) => {
+                queued.delete(id);
+            },
+            onStateChange: (active) => stateTransitions.push(active),
+            onFrame: () => {
+                renderedFrames++;
+                walk.update(1 / 60);
+                lighting.update(1 / 60);
+                return !walk.isIdle || lighting.isTransitioning;
+            }
+        });
+
+        const flushFrame = (now = 0) => {
+            const first = queued.entries().next();
+            if (first.done) return false;
+            const [id, cb] = first.value;
+            queued.delete(id);
+            cb(now);
+            return true;
+        };
+
+        // Initially idle and unscheduled
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+
+        // Trigger both virtual stick movement and a lesson transition
+        walk.setVirtualInput(1, 0, false);
+        lighting.setLesson('triadic', { durationMs: 250 });
+        scheduler.requestRender();
+
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        expect(stateTransitions).toEqual([true]);
+
+        // Run a few active frames -> still scheduled
+        for (let i = 0; i < 5; i++) {
+            expect(flushFrame(i * 16.6)).toBe(true);
+            expect(scheduler.isScheduled).toBe(true);
+            expect(scheduler.isActive).toBe(true);
+        }
+
+        // Release stick and run frames until walk hits idle snap and transition completes
+        walk.setVirtualInput(0, 0, false);
+        let guard = 0;
+        while (scheduler.isScheduled && guard < 200) {
+            flushFrame((guard + 5) * 16.6);
+            guard++;
+        }
+
+        expect(walk.isIdle).toBe(true);
+        expect(lighting.isTransitioning).toBe(false);
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+        expect(queued.size).toBe(0);
+        expect(stateTransitions).toEqual([true, false]);
+
+        const countAtRest = renderedFrames;
+        // No frames run while idle
+        expect(flushFrame()).toBe(false);
+        expect(renderedFrames).toBe(countAtRest);
+
+        // Wakes cleanly on subsequent requestRender() and disposes cleanly
+        scheduler.requestRender();
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        scheduler.dispose();
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+        expect(queued.size).toBe(0);
+    });
+});
+
+describe('R1 Universal Non-Exclusivity Check (Apartment)', () => {
+    it('apartment.html and src/apartment/** contain zero UPCA-exclusive strings', () => {
+        const forbidden = /upca|pca\.edu\.co|polit[eé]cnico/i;
+        const filesToScan = [
+            resolve(ROOT_DIR, 'apartment.html'),
+            ...collectFilesRecursive(resolve(ROOT_DIR, 'src/apartment'))
+        ];
+
+        expect(filesToScan.length).toBeGreaterThan(5);
+        for (const filePath of filesToScan) {
+            const content = readFileSync(filePath, 'utf8');
+            expect(content, `Institutional string found in ${filePath}`).not.toMatch(forbidden);
+        }
+
+        for (const lang of ['es', 'en']) {
+            const serialized = JSON.stringify(getApartmentCopy(lang));
+            expect(serialized).not.toMatch(forbidden);
+        }
+    });
+
+    it('apartment.html provides #teach-panel, #controls-panel, #apt-joy-move, and #apt-touch-look', () => {
+        const html = readFileSync(resolve(ROOT_DIR, 'apartment.html'), 'utf8');
+        expect(html).toContain('id="teach-panel"');
+        expect(html).toContain('id="controls-panel"');
+        expect(html).toContain('id="apt-joy-move"');
+        expect(html).toContain('id="apt-touch-look"');
+    });
+});
+
+describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibration Trio & 3D wall switches', () => {
+    it('executes buildApartment(new THREE.Scene()) cleanly in Node and verifies fixed prop geometry & bounds', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+
+        expect(apt.group).toBeTruthy();
+        expect(apt.zones).toBeTruthy();
+        expect(apt.switches).toBeTruthy();
+        expect(typeof apt.updateSwitchVisual).toBe('function');
+
+        // 1. tvGlow strictly inside APARTMENT.bounds (not x < -6.0)
+        const tvGlow = apt.group.getObjectByName('living-tv-glow');
+        expect(tvGlow).toBeDefined();
+        expect(tvGlow.isPointLight).toBe(true);
+        expect(tvGlow.position.x).toBeGreaterThan(APARTMENT.bounds.minX);
+        expect(tvGlow.position.x).toBeLessThan(APARTMENT.bounds.maxX);
+        expect(tvGlow.position.z).toBeGreaterThan(APARTMENT.bounds.minZ);
+        expect(tvGlow.position.z).toBeLessThan(APARTMENT.bounds.maxZ);
+        expect(tvGlow.position.x).toBeCloseTo(-5.08, 3);
+
+        // 2. tvScreen geometry is (1.52, 0.86)
+        const tvScreen = apt.group.getObjectByName('tv-screen');
+        expect(tvScreen).toBeDefined();
+        expect(tvScreen.geometry.parameters.width).toBeCloseTo(1.52, 5);
+        expect(tvScreen.geometry.parameters.height).toBeCloseTo(0.86, 5);
+
+        // 3. monitor-frame & monitor-screen face +Z
+        const monitorFrame = apt.group.getObjectByName('monitor-frame');
+        const monitorScreen = apt.group.getObjectByName('monitor-screen');
+        expect(monitorFrame).toBeDefined();
+        expect(monitorScreen).toBeDefined();
+        expect(monitorFrame.geometry.parameters.width).toBeGreaterThan(
+            monitorFrame.geometry.parameters.depth
+        );
+        expect(monitorScreen.rotation.y).toBeCloseTo(0, 5);
+        expect(monitorScreen.position.z).toBeGreaterThan(monitorFrame.position.z);
+
+        // 4. office-chair-back is on +Z side of seat
+        const chairSeat = apt.group.getObjectByName('office-chair-seat');
+        const chairBack = apt.group.getObjectByName('office-chair-back');
+        expect(chairSeat).toBeDefined();
+        expect(chairBack).toBeDefined();
+        expect(chairBack.position.z).toBeGreaterThan(chairSeat.position.z);
+
+        // 5. microwave-window is on -X face of microwave
+        const microwave = apt.group.getObjectByName('microwave');
+        const microwaveWindow = apt.group.getObjectByName('microwave-window');
+        expect(microwave).toBeDefined();
+        expect(microwaveWindow).toBeDefined();
+        expect(microwaveWindow.position.x).toBeLessThan(microwave.position.x);
+        expect(microwaveWindow.rotation.y).toBeCloseTo(-Math.PI / 2, 4);
+
+        // 6. Calibration Trio props on coffeeTable & studioFocal unchanged
+        expect(APARTMENT.studioFocal).toEqual({ x: 1.5, y: 0.9, z: 0.2 });
+        expect(apt.group.getObjectByName('calibration-pedestal')).toBeDefined();
+        expect(apt.group.getObjectByName('calibration-matte-sphere')).toBeDefined();
+        expect(apt.group.getObjectByName('calibration-metal-cylinder')).toBeDefined();
+        expect(apt.group.getObjectByName('calibration-gray-card')).toBeDefined();
+    });
+
+    it('keeps castShadow === false and target.parent === group on all 5 SpotLights', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+
+        const spotNames = [
+            'study-desk-lamp',
+            'study-whiteboard-spot',
+            'kitchen-hood-spot',
+            'kitchen-pendant-spot-1',
+            'kitchen-pendant-spot-2'
+        ];
+
+        const foundSpots = [];
+        apt.group.traverse((obj) => {
+            if (obj.isSpotLight) foundSpots.push(obj);
+        });
+        expect(foundSpots).toHaveLength(5);
+
+        for (const name of spotNames) {
+            const spot = apt.group.getObjectByName(name);
+            expect(spot, `Missing SpotLight ${name}`).toBeDefined();
+            expect(spot.isSpotLight).toBe(true);
+            expect(spot.castShadow).toBe(false);
+            expect(spot.target.parent).toBe(apt.group);
+        }
+    });
+
+    it('creates physical 3D wall switches, updates rocker tilt, and syncs ${zoneId}-switch-led emissives', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const apt = buildApartment(scene);
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones: apt.zones
+        });
+        controller.setLesson('complementary', { durationMs: 0 });
+
+        for (const zoneId of ZONE_IDS) {
+            const sw = apt.switches[zoneId];
+            expect(sw, `Missing wall switch for ${zoneId}`).toBeDefined();
+            expect(sw.hitTarget.userData.zoneSwitch).toBe(zoneId);
+            expect(sw.rocker.userData.zoneSwitch).toBe(zoneId);
+
+            // updateSwitchVisual tilts rocker.rotation.x
+            expect(apt.updateSwitchVisual(zoneId, false)).toBe(true);
+            const offRotX = sw.rocker.rotation.x;
+            expect(apt.updateSwitchVisual(zoneId, true)).toBe(true);
+            const onRotX = sw.rocker.rotation.x;
+            expect(onRotX).not.toBe(offRotX);
+
+            // switch-led emissive exists and syncs when zone toggles on/off
+            const ledEntry = apt.zones[zoneId].emissives.find(
+                (e) => e.id === `${zoneId}-switch-led`
+            );
+            expect(ledEntry, `Missing ${zoneId}-switch-led emissive`).toBeDefined();
+            expect(ledEntry.material.emissiveIntensity).toBeGreaterThan(0);
+
+            expect(controller.toggleZone(zoneId, { durationMs: 0 })).toBe(true);
+            expect(controller.getState().zones[zoneId].enabled).toBe(false);
+            expect(ledEntry.material.emissiveIntensity).toBe(0);
+
+            expect(controller.toggleZone(zoneId, { durationMs: 0 })).toBe(true);
+            expect(controller.getState().zones[zoneId].enabled).toBe(true);
+            expect(ledEntry.material.emissiveIntensity).toBeGreaterThan(0);
+        }
+
+        expect(controller.toggleZone('nonexistent', { durationMs: 0 })).toBe(false);
+    });
+});
+
+describe('Kelvin temperature mapping & architectural MOOD_PRESETS', () => {
+    it('kelvinToHex matches WARMTH_PRESETS anchors and clamps [1800, 10000]', () => {
+        expect(kelvinToHex(2700)).toBe('#ffc98a');
+        expect(kelvinToHex(4000)).toBe('#fff1e0');
+        expect(kelvinToHex(6500)).toBe('#c9e0ff');
+
+        expect(kelvinToHex(500)).toBe(kelvinToHex(1800));
+        expect(kelvinToHex(25000)).toBe(kelvinToHex(10000));
+        expect(kelvinToHex(Number.NaN)).toBe('#fff1e0');
+    });
+
+    it('setZoneTemperature updates color and kelvin; direct setZoneColor clears kelvin to null', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones
+        });
+        controller.setLesson('hsv', { durationMs: 0 });
+
+        expect(controller.setZoneTemperature('living', 2700, { durationMs: 0 })).toBe(true);
+        expect(controller.getState().zones.living.kelvin).toBe(2700);
+        expect(controller.getState().zones.living.color).toBe('#ffc98a');
+
+        expect(controller.setZoneTemperature('study', 99999, { durationMs: 0 })).toBe(true);
+        expect(controller.getState().zones.study.kelvin).toBe(10000);
+        expect(controller.getState().zones.study.color).toBe(kelvinToHex(10000));
+
+        // Direct setZoneColor must clear kelvin to null
+        expect(controller.setZoneColor('living', '#00d4ff', { durationMs: 0 })).toBe(true);
+        expect(controller.getState().zones.living.color).toBe('#00d4ff');
+        expect(controller.getState().zones.living.kelvin).toBeNull();
+    });
+
+    it('applyMoodPreset applies all 4 mood presets, disables syncZonesWithLesson, rejects unknown IDs, and stays NaN-free across update()', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 300
+        });
+        controller.setLesson('hsv', { durationMs: 0 });
+
+        expect(controller.applyMoodPreset('unknown_mood')).toBe(false);
+        expect(controller.getState().syncZonesWithLesson).toBe(true);
+
+        const moodIds = ['cozy_2700k', 'gallery_4000k', 'daylight_6500k', 'warm_cool_split'];
+        for (const moodId of moodIds) {
+            expect(MOOD_PRESETS[moodId]).toBeDefined();
+            controller.setSyncZonesWithLesson(true, { durationMs: 0 });
+
+            expect(controller.applyMoodPreset(moodId, { durationMs: 300 })).toBe(true);
+            const state = controller.getState();
+            expect(state.syncZonesWithLesson).toBe(false);
+
+            for (const zoneId of ZONE_IDS) {
+                expect(state.zones[zoneId].kelvin).toBe(MOOD_PRESETS[moodId].zones[zoneId].kelvin);
+                expect(state.zones[zoneId].color).toBe(MOOD_PRESETS[moodId].zones[zoneId].color);
+            }
+
+            controller.update(0.15);
+            assertNoNaNLightsAndZones(controller, zones);
+            for (let i = 0; i < 20; i++) controller.update(1 / 60);
+            expect(controller.isTransitioning).toBe(false);
+            assertNoNaNLightsAndZones(controller, zones);
+        }
+    });
+
+    it('rejects prototype-pollution keys and invalid hex colors without mutating Object.prototype', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones
+        });
+        controller.setLesson('hsv', { durationMs: 0 });
+        controller.setZoneColor('living', '#ffc98a', { durationMs: 0 });
+        const beforeState = controller.getState();
+
+        const beforeProtoDesc = Object.fromEntries(
+            ['__proto__', 'toString', 'constructor'].map((k) => [
+                k,
+                Object.getOwnPropertyDescriptor(Object.prototype, k)
+            ])
+        );
+
+        for (const badZone of ['__proto__', 'toString', 'constructor']) {
+            expect(controller.toggleZone(badZone, { durationMs: 0 })).toBe(false);
+            expect(controller.setZoneEnabled(badZone, false, { durationMs: 0 })).toBe(false);
+            expect(controller.setZoneIntensity(badZone, 0.5, { durationMs: 0 })).toBe(false);
+            expect(controller.setZoneColor(badZone, '#ffffff', { durationMs: 0 })).toBe(false);
+            expect(controller.setZoneTemperature(badZone, 4000, { durationMs: 0 })).toBe(false);
+            expect(Object.getOwnPropertyDescriptor(Object.prototype, badZone)).toEqual(
+                beforeProtoDesc[badZone]
+            );
+            expect({}.enabled).toBeUndefined();
+            expect({}.intensity).toBeUndefined();
+            expect({}.color).toBeUndefined();
+            expect({}.kelvin).toBeUndefined();
+        }
+
+        for (const badMood of ['__proto__', 'toString']) {
+            expect(controller.applyMoodPreset(badMood)).toBe(false);
+            expect(controller.getState().syncZonesWithLesson).toBe(beforeState.syncZonesWithLesson);
+            expect(controller.getState().rigEnabled).toBe(beforeState.rigEnabled);
+            expect(controller.getState().rigIntensity).toBe(beforeState.rigIntensity);
+        }
+
+        expect(controller.setZoneColor('living', 'not-a-hex', { durationMs: 0 })).toBe(false);
+        expect(controller.getState().zones.living.color).toBe('#ffc98a');
+    });
+});

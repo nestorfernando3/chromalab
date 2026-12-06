@@ -1,21 +1,28 @@
 {
-    "name": "ChromaLab - UPCA",
-    "short_name": "ChromaLab",
-    "description": "Laboratorio interactivo 3D para aprender teoría del color",
-    "start_url": "/",
-    "display": "standalone",
-    "background_color": "#050508",
-    "theme_color": "#C41E3A",
-    "icons": [
-        {
-            "src": "/icons/icon-192.png",
-            "sizes": "192x192",
-            "type": "image/png"
-        },
-        {
-            "src": "/icons/icon-512.png",
-            "sizes": "512x512",
-            "type": "image/png"
-        }
-    ]
+  "name": "ChromaLab — Color & Lighting Lab",
+  "short_name": "ChromaLab",
+  "description": "Open virtual 3D laboratory for learning color theory, perceptual harmony, and studio lighting",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0F0F12",
+  "theme_color": "#C41E3A",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

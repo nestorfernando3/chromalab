@@ -1,0 +1,21 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": ["apartment.html"],
+        "createdAt": "2026-12-06T18:04:46.692Z",
+        "reason": "Existing ChromaLab design system uses Inter in both index.html and original apartment.html; kept for cross-page visual consistency"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-06T18:18:00.579Z",
+        "reason": "Pre-existing M3 Studio font in index.html; kept consistent with style.css"
+      }
+    ]
+  }
+}

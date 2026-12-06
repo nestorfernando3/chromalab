@@ -1,275 +1,768 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      name="description"
+      content="Laboratorio virtual interactivo y abierto para aprender teoría del color, armonía perceptual OKLCH e iluminación 3D."
+    />
+    <meta name="author" content="Néstor De León" />
+    <meta name="theme-color" content="#0F0F12" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta property="og:title" content="ChromaLab — Color & Lighting Lab" />
+    <meta
+      property="og:description"
+      content="Open interactive 3D laboratory for learning color theory, OKLCH harmony, and studio lighting."
+    />
+    <meta property="og:image" content="./og-image.png" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>ChromaLab — Laboratorio Virtual de Color e Iluminación</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
 
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
-  <meta name="description"
-    content="Aprende teoría del color de forma interactiva con iluminación 3D. ChromaLab — Laboratorio virtual educativo.">
-  <meta name="author" content="Néstor De León - UPCA">
-  <meta name="theme-color" content="#C41E3A">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>ChromaLab — UPCA</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@350;400;450;500;550;600;700&display=swap"
-    rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
-</head>
+  <body>
+    <!-- Visually hidden SVG filter definitions (never display:none so Chromium/WebKit apply feColorMatrix) -->
+    <svg id="cvd-filter-defs" class="svg-filter-defs" aria-hidden="true">
+      <defs>
+        <filter id="cvd-protanopia" color-interpolation-filters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.567 0.433 0 0 0 0.558 0.442 0 0 0 0 0.242 0.758 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-deuteranopia" color-interpolation-filters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.625 0.375 0 0 0 0.7 0.3 0 0 0 0 0.3 0.7 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-tritanopia" color-interpolation-filters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.95 0.05 0 0 0 0 0.433 0.567 0 0 0 0.475 0.525 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-monochrome" color-interpolation-filters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"
+          />
+        </filter>
+      </defs>
+    </svg>
 
-<body>
-  <canvas id="scene-canvas"></canvas>
+    <canvas id="scene-canvas"></canvas>
 
-  <div id="app">
-    <!-- Header -->
-    <header class="app-header">
-      <div class="header-left">
-        <div class="app-icon">🎨</div>
-        <div class="header-title">
-          <h1>ChromaLab</h1>
-          <span class="header-subtitle" data-i18n="header.subtitle">Teoría del Color</span>
-        </div>
-      </div>
-
-      <div class="header-center">
-        <div class="upca-badge">UPCA</div>
-      </div>
-
-      <div class="header-right">
-        <div class="language-switch" role="group" data-i18n-aria="header.languageLabel" aria-label="Language">
-          <button class="language-btn active" type="button" data-lang="es" aria-pressed="true">ES</button>
-          <button class="language-btn" type="button" data-lang="en" aria-pressed="false">EN</button>
-        </div>
-        <button class="icon-button" id="btn-help" data-i18n-title="header.helpTitle" data-i18n-aria="header.helpAria">?</button>
-        <button class="icon-button" id="btn-screenshot" data-i18n-title="header.screenshotTitle"
-          data-i18n-aria="header.screenshotAria">📷</button>
-      </div>
-    </header>
-
-    <!-- Progress -->
-    <div class="progress-bar" id="progress-bar">
-      <div class="progress-fill" id="progress-fill"></div>
-    </div>
-
-    <!-- Teaching Panel -->
-    <aside class="teach-panel" id="teach-panel">
-      <div class="lesson-header">
-        <div class="lesson-number" id="lesson-number">1</div>
-        <div class="lesson-meta">
-          <span class="lesson-category" id="lesson-category">Fundamentos</span>
-          <h2 class="lesson-title" id="lesson-title">Matiz, Saturación y Valor</h2>
-        </div>
-        <div class="difficulty-badge" id="difficulty-badge">
-          <span class="dot active"></span>
-          <span class="dot"></span>
-          <span class="dot"></span>
-        </div>
-      </div>
-
-      <div class="panel-scroll">
-        <div class="goal-section">
-          <div class="section-label">
-            <span class="icon">🎯</span>
-            <span class="label-text" data-i18n="sections.goal">Tu Objetivo</span>
+    <div id="app">
+      <!-- Header -->
+      <header class="app-header">
+        <div class="header-left">
+          <div class="app-icon" aria-hidden="true">🎨</div>
+          <div class="header-title">
+            <h1>ChromaLab</h1>
+            <span class="header-subtitle" data-i18n="header.subtitle">Color e Iluminación 3D</span>
           </div>
-          <p id="goal-text">Aprende teoría del color de forma interactiva.</p>
+          <span class="lab-badge" data-i18n="header.badge">Lab Abierto</span>
         </div>
 
-        <div class="observe-section">
-          <div class="section-label">
-            <span class="icon">👁️</span>
-            <span class="label-text" data-i18n="sections.observe">Qué Observar</span>
+        <div class="header-center">
+          <div
+            class="vision-sim-bar"
+            id="vision-sim-bar"
+            role="group"
+            data-i18n-aria="vision.label"
+            aria-label="Simulación visual"
+          >
+            <button
+              type="button"
+              class="vision-btn active"
+              data-cvd="normal"
+              aria-pressed="true"
+              data-i18n="vision.normal"
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              class="vision-btn"
+              data-cvd="protanopia"
+              aria-pressed="false"
+              data-i18n="vision.protanopia"
+            >
+              Protanopia
+            </button>
+            <button
+              type="button"
+              class="vision-btn"
+              data-cvd="deuteranopia"
+              aria-pressed="false"
+              data-i18n="vision.deuteranopia"
+            >
+              Deuteranopia
+            </button>
+            <button
+              type="button"
+              class="vision-btn"
+              data-cvd="tritanopia"
+              aria-pressed="false"
+              data-i18n="vision.tritanopia"
+            >
+              Tritanopia
+            </button>
+            <button
+              type="button"
+              class="vision-btn"
+              data-cvd="monochrome"
+              aria-pressed="false"
+              data-i18n="vision.monochrome"
+            >
+              Mono
+            </button>
           </div>
-          <ul class="observe-list" id="observe-list"></ul>
         </div>
 
-        <div class="practice-section">
-          <div class="section-label">
-            <span class="icon">📝</span>
-            <span class="label-text" data-i18n="sections.practice">Práctica</span>
+        <div class="header-right">
+          <div
+            class="language-switch"
+            role="group"
+            data-i18n-aria="header.languageLabel"
+            aria-label="Language"
+          >
+            <button class="language-btn active" type="button" data-lang="es" aria-pressed="true">
+              ES
+            </button>
+            <button class="language-btn" type="button" data-lang="en" aria-pressed="false">
+              EN
+            </button>
           </div>
-          <div class="practice-card">
-            <div class="practice-block">
-              <span class="practice-label" data-i18n="practice.task">Tarea</span>
-              <p id="task-text"></p>
+          <button
+            type="button"
+            class="icon-button"
+            id="btn-tutor"
+            data-i18n-title="header.tutorTitle"
+            data-i18n-aria="header.tutorAria"
+          >
+            ✦
+          </button>
+          <a
+            class="icon-button"
+            id="btn-apartment"
+            href="apartment.html"
+            data-i18n-title="header.apartmentTitle"
+            data-i18n-aria="header.apartmentAria"
+            aria-label="Abrir el apartamento 3D"
+            >🏠</a
+          >
+          <button
+            type="button"
+            class="icon-button"
+            id="btn-help"
+            data-i18n-title="header.helpTitle"
+            data-i18n-aria="header.helpAria"
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            id="btn-screenshot"
+            data-i18n-title="header.screenshotTitle"
+            data-i18n-aria="header.screenshotAria"
+          >
+            📷
+          </button>
+        </div>
+      </header>
+
+      <!-- Progress -->
+      <div class="progress-bar" id="progress-bar">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+
+      <!-- Teaching Panel -->
+      <aside class="teach-panel" id="teach-panel">
+        <div class="lesson-header">
+          <div class="lesson-number" id="lesson-number">1</div>
+          <div class="lesson-meta">
+            <span class="lesson-category" id="lesson-category">Fundamentos</span>
+            <h2 class="lesson-title" id="lesson-title">Matiz, Saturación y Valor</h2>
+          </div>
+          <div class="difficulty-badge" id="difficulty-badge">
+            <span class="dot active"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </div>
+          <button
+            type="button"
+            class="panel-collapse-btn"
+            id="teach-toggle"
+            aria-expanded="true"
+            aria-controls="teach-panel-scroll"
+            data-i18n-aria="header.teachToggleAria"
+          >
+            ▾
+          </button>
+        </div>
+
+        <div class="panel-scroll" id="teach-panel-scroll">
+          <div class="goal-section">
+            <div class="section-label">
+              <span class="icon" aria-hidden="true">🎯</span>
+              <span class="label-text" data-i18n="sections.goal">Tu Objetivo</span>
             </div>
-            <div class="practice-block">
-              <span class="practice-label" data-i18n="practice.output">Qué entregar</span>
-              <p id="output-text"></p>
+            <p id="goal-text">Aprende teoría del color de forma interactiva.</p>
+          </div>
+
+          <div class="observe-section">
+            <div class="section-label">
+              <span class="icon" aria-hidden="true">👁️</span>
+              <span class="label-text" data-i18n="sections.observe">Qué Observar</span>
+            </div>
+            <ul class="observe-list" id="observe-list"></ul>
+          </div>
+
+          <div class="practice-section">
+            <div class="section-label">
+              <span class="icon" aria-hidden="true">📝</span>
+              <span class="label-text" data-i18n="sections.practice">Práctica</span>
+            </div>
+            <div class="practice-card">
+              <div class="practice-block">
+                <span class="practice-label" data-i18n="practice.task">Tarea</span>
+                <p id="task-text"></p>
+              </div>
+              <div class="practice-block">
+                <span class="practice-label" data-i18n="practice.output">Qué entregar</span>
+                <p id="output-text"></p>
+              </div>
+            </div>
+          </div>
+
+          <details class="capsule-section" id="capsule-section">
+            <summary class="capsule-summary-toggle">
+              <span class="icon" aria-hidden="true">🎞️</span>
+              <span class="label-text" data-i18n="sections.capsule">Referentes y Cápsula</span>
+            </summary>
+            <div class="capsule-body">
+              <p class="capsule-lead" id="capsule-summary"></p>
+              <p class="capsule-note" id="capsule-note"></p>
+              <div class="capsule-refs">
+                <div class="capsule-ref-item">
+                  <span class="capsule-ref-label" data-i18n="capsule.cinema"
+                    >Cine y fotografía</span
+                  >
+                  <p id="capsule-cinema"></p>
+                </div>
+                <div class="capsule-ref-item">
+                  <span class="capsule-ref-label" data-i18n="capsule.caribbean"
+                    >Gráfica popular y Caribe</span
+                  >
+                  <p id="capsule-caribbean"></p>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="diagram-section">
+            <div class="section-label diagram-header-row">
+              <span class="diagram-label-left">
+                <span class="icon" aria-hidden="true">📐</span>
+                <span class="label-text" data-i18n="sections.diagram">Rueda Cromática y Rig</span>
+              </span>
+              <div class="diagram-toolbar">
+                <div class="segmented-pill compact" role="group">
+                  <button
+                    type="button"
+                    class="pill-btn active"
+                    id="diagram-space-hsl"
+                    aria-pressed="true"
+                  >
+                    HSL
+                  </button>
+                  <button
+                    type="button"
+                    class="pill-btn"
+                    id="diagram-space-oklch"
+                    aria-pressed="false"
+                  >
+                    OKLCH
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="lock-icon-btn active"
+                  id="diagram-lock-btn"
+                  aria-pressed="true"
+                  data-i18n-title="diagram.lockTitle"
+                  title="Bloquear ángulos de armonía"
+                >
+                  🔒
+                </button>
+              </div>
+            </div>
+            <div class="diagram-container">
+              <svg class="diagram-svg" viewBox="0 0 200 200" id="lighting-diagram"></svg>
+            </div>
+          </div>
+
+          <div class="lights-overview">
+            <div class="section-label">
+              <span class="icon" aria-hidden="true">💡</span>
+              <span class="label-text" data-i18n="sections.lights">Luces en Escena</span>
+              <span class="light-drag-hint" data-i18n="sandbox.dragHint">Arrastra en 3D</span>
+            </div>
+            <div class="lights-list" id="lights-overview-list"></div>
+            <div class="sandbox-toolbar hidden" id="sandbox-toolbar">
+              <div class="section-label small">
+                <span class="label-text" data-i18n="sections.addLight">Agregar Luz</span>
+              </div>
+              <div class="sandbox-add-buttons">
+                <button
+                  type="button"
+                  class="sandbox-add-btn"
+                  data-type="spot"
+                  data-i18n-title="sandbox.addSpotTitle"
+                  title="Foco concentrado"
+                >
+                  <span class="add-icon" aria-hidden="true">🔦</span>
+                  <span class="add-label" data-i18n="sandbox.addSpot">Spot</span>
+                </button>
+                <button
+                  type="button"
+                  class="sandbox-add-btn"
+                  data-type="point"
+                  data-i18n-title="sandbox.addPointTitle"
+                  title="Luz puntual omnidireccional"
+                >
+                  <span class="add-icon" aria-hidden="true">💡</span>
+                  <span class="add-label" data-i18n="sandbox.addPoint">Point</span>
+                </button>
+                <button
+                  type="button"
+                  class="sandbox-add-btn"
+                  data-type="directional"
+                  data-i18n-title="sandbox.addDirectionalTitle"
+                  title="Luz direccional tipo sol"
+                >
+                  <span class="add-icon" aria-hidden="true">☀️</span>
+                  <span class="add-label" data-i18n="sandbox.addDirectional">Directional</span>
+                </button>
+                <button
+                  type="button"
+                  class="sandbox-add-btn"
+                  data-type="rect"
+                  data-i18n-title="sandbox.addRectTitle"
+                  title="Panel de luz suave (softbox)"
+                >
+                  <span class="add-icon" aria-hidden="true">🟥</span>
+                  <span class="add-label" data-i18n="sandbox.addRect">Softbox</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="diagram-section">
-          <div class="section-label">
-            <span class="icon">📐</span>
-            <span class="label-text" data-i18n="sections.diagram">Rueda Cromática</span>
-          </div>
-          <div class="diagram-container">
-            <svg class="diagram-svg" viewBox="0 0 200 200" id="lighting-diagram"></svg>
-          </div>
+        <div class="lesson-nav">
+          <button type="button" class="nav-button prev" id="btn-prev" disabled>
+            <span class="arrow" aria-hidden="true">←</span>
+            <span data-i18n="buttons.prev">Anterior</span>
+          </button>
+          <div class="lesson-dots" id="lesson-dots"></div>
+          <button type="button" class="nav-button next" id="btn-next">
+            <span data-i18n="buttons.next">Siguiente</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
         </div>
+      </aside>
 
-        <div class="lights-overview">
-          <div class="section-label">
-            <span class="icon">💡</span>
-            <span class="label-text" data-i18n="sections.lights">Luces en Escena</span>
-            <span class="light-drag-hint" data-i18n="sandbox.dragHint">Arrastra en 3D</span>
+      <!-- Controls Panel -->
+      <aside class="controls-panel" id="controls-panel">
+        <button
+          type="button"
+          class="controls-toggle"
+          id="controls-toggle"
+          aria-expanded="true"
+          aria-controls="controls-content"
+          data-i18n-aria="header.controlsToggleAria"
+        >
+          <span class="toggle-icon" aria-hidden="true">⚙️</span>
+          <span class="toggle-label" data-i18n="sections.controls">Controles</span>
+        </button>
+
+        <div class="controls-content" id="controls-content">
+          <div
+            class="drag-mode-indicator hidden"
+            id="drag-indicator"
+            data-i18n="controls.dragIndicator"
+          >
+            Ajusta matiz, saturación, posición y luminosidad
           </div>
-          <div class="lights-list" id="lights-overview-list"></div>
-          <div class="sandbox-toolbar hidden" id="sandbox-toolbar">
+
+          <div class="control-section" id="harmony-controls-section">
             <div class="section-label small">
-              <span class="label-text" data-i18n="sections.addLight">Agregar Luz</span>
+              <span aria-hidden="true">🎨</span>
+              <span data-i18n="sections.harmony">Armonía Cromática</span>
             </div>
-            <div class="sandbox-add-buttons">
-              <button class="sandbox-add-btn" data-type="spot" data-i18n-title="sandbox.addSpotTitle" title="Foco concentrado">
-                <span class="add-icon">🔦</span> <span class="add-label" data-i18n="sandbox.addSpot">Spot</span>
-              </button>
-              <button class="sandbox-add-btn" data-type="point" data-i18n-title="sandbox.addPointTitle" title="Luz puntual omnidireccional">
-                <span class="add-icon">💡</span> <span class="add-label" data-i18n="sandbox.addPoint">Point</span>
-              </button>
-              <button class="sandbox-add-btn" data-type="directional" data-i18n-title="sandbox.addDirectionalTitle" title="Luz direccional tipo sol">
-                <span class="add-icon">☀️</span> <span class="add-label" data-i18n="sandbox.addDirectional">Directional</span>
-              </button>
-              <button class="sandbox-add-btn" data-type="rect" data-i18n-title="sandbox.addRectTitle" title="Panel de luz suave (softbox)">
-                <span class="add-icon">🟥</span> <span class="add-label" data-i18n="sandbox.addRect">Softbox</span>
-              </button>
+            <div id="harmony-controls-content"></div>
+          </div>
+
+          <div class="control-section">
+            <div class="section-label small">
+              <span data-i18n="sections.selectedLight">Luz Seleccionada</span>
+            </div>
+            <div class="light-selector" id="light-selector"></div>
+          </div>
+
+          <div class="control-section" id="light-controls"></div>
+
+          <div class="control-section">
+            <div class="section-label small">
+              <span data-i18n="sections.ambient">Ambiente</span>
+            </div>
+            <div class="control-row compact">
+              <span class="control-label" id="exposure-label" data-i18n="controls.exposure"
+                >Exposición</span
+              >
+              <input
+                type="range"
+                class="control-slider"
+                id="exposure"
+                min="0.5"
+                max="2"
+                step="0.05"
+                value="1.5"
+                aria-labelledby="exposure-label"
+              />
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="lesson-nav">
-        <button class="nav-button prev" id="btn-prev" disabled>
-          <span class="arrow">←</span>
-          <span data-i18n="buttons.prev">Anterior</span>
-        </button>
-        <div class="lesson-dots" id="lesson-dots"></div>
-        <button class="nav-button next" id="btn-next">
-          <span data-i18n="buttons.next">Siguiente</span>
-          <span class="arrow">→</span>
-        </button>
-      </div>
-    </aside>
+          <div class="control-section">
+            <div class="section-label small">
+              <span aria-hidden="true">🎨</span> <span data-i18n="sections.background">Fondo</span>
+            </div>
+            <div class="bg-swatches" id="bg-swatches"></div>
+            <div class="control-row compact">
+              <span class="control-label" data-i18n="sections.custom">Personalizado</span>
+              <input type="color" class="control-color" id="bg-custom-color" value="#080810" />
+            </div>
+          </div>
 
-    <!-- Controls Panel -->
-    <aside class="controls-panel" id="controls-panel">
-      <button class="controls-toggle" id="controls-toggle" aria-expanded="true" aria-controls="controls-content">
-        <span class="toggle-icon">⚙️</span>
-        <span class="toggle-label" data-i18n="sections.controls">Controles</span>
-      </button>
-
-      <div class="controls-content" id="controls-content">
-        <div class="drag-mode-indicator hidden" id="drag-indicator" data-i18n="controls.dragIndicator">
-          🖱️ Arrastra la luz en la escena 3D
-        </div>
-
-        <div class="control-section">
-          <div class="section-label small"><span data-i18n="sections.selectedLight">Luz Seleccionada</span></div>
-          <div class="light-selector" id="light-selector"></div>
-        </div>
-
-        <div class="control-section" id="light-controls"></div>
-
-        <div class="control-section">
-          <div class="section-label small"><span data-i18n="sections.ambient">Ambiente</span></div>
-          <div class="control-row compact">
-            <span class="control-label" id="exposure-label" data-i18n="controls.exposure">Exposición</span>
-            <input type="range" class="control-slider" id="exposure" min="0.5" max="2" step="0.05" value="1.2"
-              aria-labelledby="exposure-label">
+          <div class="control-section">
+            <div class="section-label small">
+              <span aria-hidden="true">👤</span> <span data-i18n="sections.model">Modelo</span>
+            </div>
+            <div class="model-selector" id="model-selector"></div>
           </div>
         </div>
+      </aside>
 
-        <div class="control-section">
-          <div class="section-label small"><span>🎨</span> <span data-i18n="sections.background">Fondo</span></div>
-          <div class="bg-swatches" id="bg-swatches"></div>
-          <div class="control-row compact">
-            <span class="control-label" data-i18n="sections.custom">Personalizado</span>
-            <input type="color" class="control-color" id="bg-custom-color" value="#080810">
+      <!-- Mobile Drawer Trigger Bar -->
+      <div class="mobile-panel-bar" id="mobile-panel-bar">
+        <button
+          type="button"
+          class="mobile-tab-btn"
+          id="mobile-btn-teach"
+          aria-expanded="false"
+          aria-controls="teach-panel"
+        >
+          <span aria-hidden="true">📚</span>
+          <span data-i18n="sections.lessonTab">Lección</span>
+        </button>
+        <button
+          type="button"
+          class="mobile-tab-btn"
+          id="mobile-btn-controls"
+          aria-expanded="false"
+          aria-controls="controls-panel"
+        >
+          <span aria-hidden="true">⚙️</span>
+          <span data-i18n="sections.controlsTab">Controles</span>
+        </button>
+      </div>
+
+      <!-- Floating Tip -->
+      <div class="floating-tip" id="floating-tip">
+        <div class="tip-content" id="tip-content">
+          <span class="tip-icon" aria-hidden="true">💡</span>
+          <span class="tip-text" data-i18n="tips.drag"
+            >Arrastra para rotar la vista • Arrastra los puntos de luz en 3D o en la rueda</span
+          >
+        </div>
+        <button type="button" class="tip-close" id="tip-close" data-i18n-aria="controls.closeTip">
+          ×
+        </button>
+      </div>
+
+      <!-- Universal Footer -->
+      <footer class="copyright-footer">
+        <span data-i18n="footer.by">Desarrollado por</span> <strong>Néstor De León</strong> ·
+        <span data-i18n="footer.for">Laboratorio abierto bajo licencia MIT</span>
+      </footer>
+
+      <!-- Practice Export Dialog -->
+      <dialog
+        id="export-modal"
+        class="modal export-modal"
+        closedby="any"
+        aria-labelledby="export-modal-title"
+      >
+        <div class="modal-header">
+          <h1 id="export-modal-title" data-i18n="exportModal.title">Exportar Ficha de Práctica</h1>
+          <button
+            type="button"
+            class="modal-close"
+            id="export-modal-close"
+            data-i18n-aria="exportModal.closeAria"
+            aria-label="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+        <form method="dialog" class="modal-body export-form" id="export-form">
+          <label class="form-field">
+            <span class="form-label" data-i18n="exportModal.authorLabel"
+              >Autoría o título del estudio (opcional)</span
+            >
+            <input
+              type="text"
+              id="export-author"
+              class="form-input"
+              maxlength="120"
+              data-i18n-placeholder="exportModal.authorPlaceholder"
+              placeholder="Ej. Estudio de retrato cálido-frío"
+            />
+          </label>
+
+          <label class="form-field">
+            <span class="form-label" data-i18n="exportModal.justificationLabel"
+              >Justificación semiótica y cromática</span
+            >
+            <textarea
+              id="export-justification"
+              class="form-textarea"
+              rows="4"
+              maxlength="600"
+              autofocus
+              data-i18n-placeholder="exportModal.justificationPlaceholder"
+              placeholder="Explica por qué elegiste estos matices, ángulos de luz y contrastes..."
+            ></textarea>
+          </label>
+
+          <label class="form-checkbox">
+            <input type="checkbox" id="export-include-cvd" checked />
+            <span data-i18n="exportModal.includeCvd"
+              >Aplicar simulación visual activa en la captura 3D</span
+            >
+          </label>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-ghost"
+              id="btn-export-cancel"
+              data-i18n="exportModal.cancel"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              id="btn-download-sheet"
+              data-i18n="exportModal.download"
+            >
+              Descargar Ficha (PNG)
+            </button>
           </div>
-        </div>
+        </form>
+      </dialog>
 
-        <div class="control-section">
-          <div class="section-label small"><span>👤</span> <span data-i18n="sections.model">Modelo</span></div>
-          <div class="model-selector" id="model-selector"></div>
+      <!-- Optional BYOK AI Tutor Dialog -->
+      <dialog
+        id="tutor-modal"
+        class="modal tutor-modal"
+        closedby="any"
+        aria-labelledby="tutor-modal-title"
+      >
+        <div class="modal-header">
+          <h1 id="tutor-modal-title" data-i18n="tutorModal.title">Tutor Formativo (Opcional)</h1>
+          <button
+            type="button"
+            class="modal-close"
+            id="tutor-modal-close"
+            data-i18n-aria="tutorModal.closeAria"
+            aria-label="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+        <form method="dialog" class="modal-body tutor-form" id="tutor-form">
+          <p class="tutor-intro" data-i18n="tutorModal.intro">
+            ChromaLab funciona al 100% sin claves ni servidor. Aquí tienes una autocrítica local
+            basada en tu escena; si quieres diálogo con Gemini, pega tu propia clave (BYOK).
+          </p>
+
+          <div class="tutor-context-summary" id="tutor-context-summary"></div>
+
+          <label class="form-field">
+            <span class="form-label" data-i18n="tutorModal.hypothesisLabel"
+              >Tu hipótesis visual o semiótica</span
+            >
+            <textarea
+              id="tutor-hypothesis"
+              class="form-textarea"
+              rows="2"
+              maxlength="500"
+              data-i18n-placeholder="tutorModal.hypothesisPlaceholder"
+              placeholder="Ej. Busco una tensión fría-cálida donde la luz lateral marque distancia emocional..."
+            ></textarea>
+          </label>
+
+          <div class="tutor-feedback-output" id="tutor-feedback-output" aria-live="polite"></div>
+
+          <details class="tutor-byok-box">
+            <summary data-i18n="tutorModal.byokToggle">
+              Conectar clave propia de Gemini (opcional)
+            </summary>
+            <div class="tutor-byok-fields">
+              <label class="form-field">
+                <span class="form-label" data-i18n="tutorModal.keyLabel"
+                  >Clave API de Google AI Studio</span
+                >
+                <input
+                  type="password"
+                  id="tutor-api-key"
+                  class="form-input"
+                  autocomplete="off"
+                  spellcheck="false"
+                  data-i18n-placeholder="tutorModal.keyPlaceholder"
+                  placeholder="AIza..."
+                />
+              </label>
+              <div class="tutor-byok-row">
+                <label class="form-checkbox">
+                  <input type="checkbox" id="tutor-remember-key" />
+                  <span data-i18n="tutorModal.rememberKey">Recordar en este dispositivo</span>
+                </label>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  id="btn-tutor-clear-key"
+                  data-i18n="tutorModal.clearKey"
+                >
+                  Borrar clave
+                </button>
+              </div>
+            </div>
+          </details>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-ghost"
+              id="btn-tutor-offline"
+              data-i18n="tutorModal.offlineBtn"
+            >
+              Actualizar autocrítica local
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              id="btn-tutor-ask"
+              data-i18n="tutorModal.askBtn"
+            >
+              Consultar Tutor Gemini
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- Onboarding -->
+      <div class="onboarding-overlay" id="onboarding">
+        <div class="onboarding-card">
+          <div class="onboarding-logo">
+            <div class="logo-icon" aria-hidden="true">🎨</div>
+          </div>
+          <h2 data-i18n="onboarding.title">ChromaLab</h2>
+          <p class="subtitle" data-i18n="onboarding.subtitle">
+            Laboratorio Virtual Abierto de Color e Iluminación 3D
+          </p>
+          <p data-i18n="onboarding.intro">
+            Aprende teoría del color de forma interactiva. Visualiza en 3D cómo las armonías
+            cromáticas, la temperatura y la dirección de la luz transforman la percepción.
+          </p>
+
+          <div class="overview-section">
+            <div class="section-label small">
+              <span class="icon" aria-hidden="true">📘</span>
+              <span data-i18n="overview.title">Sobre este laboratorio</span>
+            </div>
+            <p data-i18n="overview.description">
+              ChromaLab es un laboratorio virtual abierto para aprender teoría del color mediante
+              exploración cromática, armonías perceptuales e iluminación 3D.
+            </p>
+            <ul class="overview-list">
+              <li data-i18n="overview.points.0">
+                Explora armonías cromáticas y modelos de luz antes de llevarlos a tu estudio o
+                proyecto.
+              </li>
+              <li data-i18n="overview.points.1">
+                Usa objetivos breves, la rueda interactiva y el simulador de daltonismo para
+                entrenar la mirada.
+              </li>
+              <li data-i18n="overview.points.2">
+                Exporta fichas de práctica con valores HEX, HSL y OKLCH junto con tu justificación
+                visual.
+              </li>
+            </ul>
+          </div>
+
+          <div class="onboarding-features">
+            <div class="feature">
+              <span class="feature-icon" aria-hidden="true">🎨</span>
+              <span data-i18n="features.0.label">8 Lecciones</span>
+            </div>
+            <div class="feature">
+              <span class="feature-icon" aria-hidden="true">🌈</span>
+              <span data-i18n="features.1.label">HSL y OKLCH</span>
+            </div>
+            <div class="feature">
+              <span class="feature-icon" aria-hidden="true">🌍</span>
+              <span data-i18n="features.2.label">Acceso Abierto</span>
+            </div>
+          </div>
+
+          <button type="button" class="cta-button" id="btn-start">
+            <span data-i18n="buttons.start">Comenzar</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
+
+          <p class="onboarding-hint" data-i18n="onboarding.hint">
+            Usa ← → para navegar entre lecciones
+          </p>
         </div>
       </div>
-    </aside>
 
-    <!-- Floating Tip -->
-    <div class="floating-tip" id="floating-tip">
-      <div class="tip-content" id="tip-content">
-        <span class="tip-icon" aria-hidden="true">💡</span>
-        <span class="tip-text" data-i18n="tips.drag">Arrastra para rotar la vista • Click en luz para moverla</span>
+      <!-- Loading -->
+      <div id="loading" class="loading">
+        <div class="loading-spinner"></div>
+        <p data-i18n="loader">Preparando el laboratorio...</p>
       </div>
-      <button class="tip-close" id="tip-close" data-i18n-aria="controls.closeTip">×</button>
     </div>
 
-    <!-- Copyright Footer -->
-    <footer class="copyright-footer">
-      <span data-i18n="footer.by">Desarrollado por</span> <strong>Néstor De León</strong><br>
-      <span data-i18n="footer.for">Para uso libre dentro de la</span><br>
-      <a href="https://pca.edu.co" target="_blank" rel="noopener">Corporación Universitaria Politécnico de la
-        Costa</a><br>
-      © 2026 UPCA
-    </footer>
-
-    <!-- Onboarding -->
-    <div class="onboarding-overlay" id="onboarding">
-      <div class="onboarding-card">
-        <div class="onboarding-logo">
-          <div class="logo-icon">🎨</div>
-        </div>
-        <h2 data-i18n="onboarding.title">ChromaLab</h2>
-        <p class="subtitle" data-i18n="onboarding.subtitle">Corporación Universitaria Politécnico de la Costa</p>
-        <p data-i18n="onboarding.intro">Aprende teoría del color de forma interactiva. Visualiza en 3D cómo diferentes armonías cromáticas afectan la iluminación de un retrato.</p>
-
-        <div class="overview-section">
-          <div class="section-label small">
-            <span class="icon">📘</span>
-            <span data-i18n="overview.title">Sobre este laboratorio</span>
-          </div>
-          <p data-i18n="overview.description">ChromaLab es un laboratorio web 3D para aprender teoría del color mediante metas guiadas, observación comparativa y práctica virtual-a-real.</p>
-          <ul class="overview-list">
-            <li data-i18n="overview.points.0">Explora setups clásicos antes de pasar al estudio físico.</li>
-            <li data-i18n="overview.points.1">Usa objetivos breves y tareas concretas para enfocar la práctica.</li>
-            <li data-i18n="overview.points.2">Compara la escena 3D con una réplica real para consolidar el aprendizaje.</li>
-          </ul>
-        </div>
-
-        <div class="onboarding-features">
-          <div class="feature">
-            <span class="feature-icon">🎨</span>
-            <span data-i18n="features.0.label">8 Lecciones</span>
-          </div>
-          <div class="feature">
-            <span class="feature-icon">🖱️</span>
-            <span data-i18n="features.1.label">Interactivo</span>
-          </div>
-          <div class="feature">
-            <span class="feature-icon">📚</span>
-            <span data-i18n="features.2.label">Educativo</span>
-          </div>
-        </div>
-
-        <button class="cta-button" id="btn-start">
-          <span data-i18n="buttons.start">Comenzar</span>
-          <span class="arrow" aria-hidden="true">→</span>
-        </button>
-
-        <p class="onboarding-hint" data-i18n="onboarding.hint">Usa ← → para navegar entre lecciones</p>
-      </div>
-    </div>
-
-    <!-- Loading -->
-    <div id="loading" class="loading">
-      <div class="loading-spinner"></div>
-      <p data-i18n="loader">Preparando el laboratorio...</p>
-    </div>
-  </div>
-
-  <script type="module" src="/main.js"></script>
-</body>
-
+    <script type="module" src="/main.js"></script>
+  </body>
 </html>

@@ -1,15 +1,155 @@
-import { Group, MeshStandardMaterial, Mesh, CylinderGeometry, SphereGeometry, Color, BackSide, CircleGeometry, AmbientLight, FogExp2, Vector2 } from 'three';
+import {
+    Group,
+    MeshStandardMaterial,
+    Mesh,
+    CylinderGeometry,
+    SphereGeometry,
+    Color,
+    BackSide,
+    CircleGeometry,
+    AmbientLight,
+    FogExp2,
+    Vector2
+} from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { appEvents } from './utils/events.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from './runtime.js';
 
-// ====== Model registry — add more GLB models here ======
+export const TEXTURE_MAP_KEYS = [
+    'map',
+    'normalMap',
+    'roughnessMap',
+    'metalnessMap',
+    'aoMap',
+    'emissiveMap',
+    'alphaMap',
+    'bumpMap',
+    'displacementMap',
+    'envMap',
+    'lightMap',
+    'clearcoatMap',
+    'clearcoatNormalMap',
+    'clearcoatRoughnessMap',
+    'sheenColorMap',
+    'specularMap'
+];
+
+export function disposeMaterial(material, retainTextures = new Set()) {
+    if (!material) return;
+    const mats = Array.isArray(material) ? material : [material];
+    mats.forEach((mat) => {
+        if (!mat) return;
+        for (const key of TEXTURE_MAP_KEYS) {
+            const tex = mat[key];
+            if (tex && typeof tex.dispose === 'function' && !retainTextures.has(tex)) {
+                tex.dispose();
+            }
+        }
+        if (typeof mat.dispose === 'function') {
+            mat.dispose();
+        }
+    });
+}
+
+export function disposeObject3D(
+    root,
+    { retainTextures = new Set(), ignoreGeometries = new Set() } = {}
+) {
+    if (!root) return;
+    const disposedGeometries = new Set();
+    const disposedMaterials = new Set();
+    const disposedTextures = new Set();
+
+    const visit = (node) => {
+        if (!node) return;
+        if (
+            node.geometry &&
+            typeof node.geometry.dispose === 'function' &&
+            !ignoreGeometries.has(node.geometry) &&
+            !disposedGeometries.has(node.geometry)
+        ) {
+            disposedGeometries.add(node.geometry);
+            node.geometry.dispose();
+        }
+
+        if (node.material) {
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            for (const mat of mats) {
+                if (!mat || disposedMaterials.has(mat)) continue;
+                disposedMaterials.add(mat);
+                for (const key of TEXTURE_MAP_KEYS) {
+                    const tex = mat[key];
+                    if (
+                        tex &&
+                        typeof tex.dispose === 'function' &&
+                        !retainTextures.has(tex) &&
+                        !disposedTextures.has(tex)
+                    ) {
+                        disposedTextures.add(tex);
+                        tex.dispose();
+                    }
+                }
+                if (typeof mat.dispose === 'function') {
+                    mat.dispose();
+                }
+            }
+        }
+
+        if (Array.isArray(node.children)) {
+            for (const child of node.children) {
+                visit(child);
+            }
+        }
+    };
+
+    if (typeof root.traverse === 'function') {
+        root.traverse((child) => {
+            if (
+                child.geometry &&
+                typeof child.geometry.dispose === 'function' &&
+                !ignoreGeometries.has(child.geometry) &&
+                !disposedGeometries.has(child.geometry)
+            ) {
+                disposedGeometries.add(child.geometry);
+                child.geometry.dispose();
+            }
+            if (child.material) {
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                for (const mat of mats) {
+                    if (!mat || disposedMaterials.has(mat)) continue;
+                    disposedMaterials.add(mat);
+                    for (const key of TEXTURE_MAP_KEYS) {
+                        const tex = mat[key];
+                        if (
+                            tex &&
+                            typeof tex.dispose === 'function' &&
+                            !retainTextures.has(tex) &&
+                            !disposedTextures.has(tex)
+                        ) {
+                            disposedTextures.add(tex);
+                            tex.dispose();
+                        }
+                    }
+                    if (typeof mat.dispose === 'function') {
+                        mat.dispose();
+                    }
+                }
+            }
+        });
+    } else {
+        visit(root);
+    }
+}
+
+// ====== Model registry — Meshopt + WebP optimized GLBs ======
 export const MODEL_REGISTRY = [
     {
         id: 'head',
         name: { es: 'Rostro Humano', en: 'Human Face' },
         icon: '🧑',
         path: './models/head.glb',
+        thumbnail: './thumbnails/models/head.png',
         scale: 0.26,
         positionY: 1.6,
         skinColor: 0xd4a574,
@@ -21,18 +161,23 @@ export const MODEL_REGISTRY = [
         id: 'marble_bust',
         name: { es: 'Busto Mármol', en: 'Marble Bust' },
         icon: '🏛️',
-        path: './models/marble_bust_01/marble_bust_01_1k.gltf',
+        path: './models/marble_bust.glb',
+        thumbnail: './thumbnails/models/marble_bust.png',
         scale: 4.0,
         positionY: 0.0,
         hideBase: true,
         preserveMaterial: true,
-        description: { es: 'Busto clásico de mármol — Poly Haven CC0', en: 'Classic marble bust - Poly Haven CC0' }
+        description: {
+            es: 'Busto clásico de mármol — Poly Haven CC0',
+            en: 'Classic marble bust - Poly Haven CC0'
+        }
     },
     {
         id: 'nefertiti',
         name: { es: 'Nefertiti', en: 'Nefertiti' },
         icon: '👑',
         path: './models/female_head.glb',
+        thumbnail: './thumbnails/models/female_head.png',
         scale: 0.07,
         positionY: 0.25,
         hideBase: true,
@@ -44,23 +189,61 @@ export const MODEL_REGISTRY = [
         id: 'croissant',
         name: { es: 'Croissant', en: 'Croissant' },
         icon: '🥐',
-        path: './models/croissant/croissant_1k.gltf',
+        path: './models/croissant.glb',
+        thumbnail: './thumbnails/models/croissant.png',
         scale: 12.0,
         positionY: 1.05,
         hideBase: false,
         preserveMaterial: true,
-        description: { es: 'Croissant — iluminación de producto / Poly Haven CC0', en: 'Croissant - product lighting / Poly Haven CC0' }
+        description: {
+            es: 'Croissant — iluminación de producto / Poly Haven CC0',
+            en: 'Croissant - product lighting / Poly Haven CC0'
+        }
     },
     {
         id: 'duck',
         name: { es: 'Pato de Goma', en: 'Rubber Duck' },
         icon: '🦆',
-        path: './models/rubber_duck_toy/rubber_duck_toy_1k.gltf',
+        path: './models/rubber_duck_toy.glb',
+        thumbnail: './thumbnails/models/rubber_duck_toy.png',
         scale: 4.5,
         positionY: 1.05,
         hideBase: false,
         preserveMaterial: true,
-        description: { es: 'Pato de goma — iluminación de producto / Poly Haven CC0', en: 'Rubber duck - product lighting / Poly Haven CC0' }
+        description: {
+            es: 'Pato de goma — iluminación de producto / Poly Haven CC0',
+            en: 'Rubber duck - product lighting / Poly Haven CC0'
+        }
+    },
+    {
+        id: 'oklch_solid',
+        name: { es: 'Sólido OKLCH / Munsell', en: 'OKLCH / Munsell Solid' },
+        icon: '🟣',
+        path: './models/oklch_solid.glb',
+        thumbnail: './thumbnails/models/oklch_solid.png',
+        scale: 0.95,
+        positionY: 1.05,
+        hideBase: false,
+        preserveMaterial: true,
+        description: {
+            es: 'Sólido perceptual 3D de matiz, croma y luminosidad OKLCH',
+            en: '3D perceptual OKLCH hue, chroma, and lightness solid'
+        }
+    },
+    {
+        id: 'studio_still_life',
+        name: { es: 'Bodegón de Estudio', en: 'Studio Still Life' },
+        icon: '🏺',
+        path: './models/studio_still_life.glb',
+        thumbnail: './thumbnails/models/studio_still_life.png',
+        scale: 1.25,
+        positionY: 0.0,
+        hideBase: true,
+        preserveMaterial: true,
+        description: {
+            es: 'Esfera mate, cilindro metálico cepillado y paño de estudio con AO',
+            en: 'Matte sphere, brushed metal cylinder, and draped studio cloth with AO'
+        }
     }
 ];
 
@@ -83,18 +266,19 @@ function localizeModelEntry(model, lang) {
 }
 
 export function getModelRegistry(lang = null) {
-    return lang ? MODEL_REGISTRY.map(model => localizeModelEntry(model, lang)) : MODEL_REGISTRY;
+    return lang ? MODEL_REGISTRY.map((model) => localizeModelEntry(model, lang)) : MODEL_REGISTRY;
 }
-
 
 class ModelManager {
     constructor(scene) {
         this.scene = scene;
         this.loader = new GLTFLoader();
+        this.loader.setMeshoptDecoder(MeshoptDecoder);
         this.modelGroup = new Group();
         this.currentHead = null;
         this.currentModelId = null;
         this.isLoading = false;
+        this.pendingRequestId = 0;
         this.baseDisk = null;
         this.bustCylinder = null;
 
@@ -109,10 +293,7 @@ class ModelManager {
             roughness: 0.9,
             metalness: 0.1
         });
-        this.baseDisk = new Mesh(
-            new CylinderGeometry(0.6, 0.7, 0.25, 32),
-            baseMat
-        );
+        this.baseDisk = new Mesh(new CylinderGeometry(0.6, 0.7, 0.25, 32), baseMat);
         this.baseDisk.position.y = 0.125;
         this.baseDisk.receiveShadow = true;
         this.modelGroup.add(this.baseDisk);
@@ -122,10 +303,7 @@ class ModelManager {
             roughness: 0.7,
             metalness: 0.1
         });
-        this.bustCylinder = new Mesh(
-            new CylinderGeometry(0.35, 0.5, 0.8, 24),
-            bustMat
-        );
+        this.bustCylinder = new Mesh(new CylinderGeometry(0.35, 0.5, 0.8, 24), bustMat);
         this.bustCylinder.position.y = 0.65;
         this.bustCylinder.castShadow = true;
         this.bustCylinder.receiveShadow = true;
@@ -134,30 +312,36 @@ class ModelManager {
         this.modelGroup.rotation.y = Math.PI / 16;
     }
 
-    loadModel(modelId) {
-        const config = MODEL_REGISTRY.find(m => m.id === modelId);
-        if (!config || this.isLoading || modelId === this.currentModelId) return;
+    _removePlaceholder() {
+        const ph = this.modelGroup.getObjectByName('placeholder');
+        if (ph) {
+            this.modelGroup.remove(ph);
+            disposeObject3D(ph);
+        }
+    }
 
+    loadModel(modelId) {
+        const config = MODEL_REGISTRY.find((m) => m.id === modelId);
+        if (!config || (modelId === this.currentModelId && !this.isLoading && this.currentHead))
+            return;
+
+        const requestId = ++this.pendingRequestId;
         this.isLoading = true;
         this.currentModelId = modelId;
 
         if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
         if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
 
-        const loading = document.getElementById('loading');
+        const loading = typeof document !== 'undefined' ? document.getElementById('loading') : null;
         if (loading) loading.classList.remove('hidden');
 
         if (this.currentHead) {
             this.modelGroup.remove(this.currentHead);
-            this.currentHead.traverse(child => {
-                child.geometry?.dispose();
-                if (child.material) {
-                    (Array.isArray(child.material) ? child.material : [child.material])
-                        .forEach(m => m.dispose());
-                }
-            });
+            disposeObject3D(this.currentHead);
             this.currentHead = null;
         }
+
+        this._removePlaceholder();
 
         // Placeholder wireframe while loading
         const placeholder = new Mesh(
@@ -171,14 +355,14 @@ class ModelManager {
         this.loader.load(
             config.path,
             (gltf) => {
-                const head = gltf.scene;
-
-                const ph = this.modelGroup.getObjectByName('placeholder');
-                if (ph) {
-                    this.modelGroup.remove(ph);
-                    if (ph.geometry) ph.geometry.dispose();
-                    if (ph.material) ph.material.dispose();
+                // Abort and dispose stale async loads when user switched quickly
+                if (requestId !== this.pendingRequestId) {
+                    disposeObject3D(gltf.scene);
+                    return;
                 }
+
+                const head = gltf.scene;
+                this._removePlaceholder();
 
                 head.scale.set(config.scale, config.scale, config.scale);
                 head.position.set(0, config.positionY, 0);
@@ -191,28 +375,34 @@ class ModelManager {
 
                         if (!config.preserveMaterial) {
                             const orig = child.material;
+                            const firstOrig = Array.isArray(orig) ? orig[0] : orig;
+                            const retainedMap = firstOrig?.map || null;
+                            const retainedNormal = firstOrig?.normalMap || null;
+                            const retainSet = new Set();
+                            if (retainedMap) retainSet.add(retainedMap);
+                            if (retainedNormal) retainSet.add(retainedNormal);
+
                             child.material = new MeshStandardMaterial({
                                 color: config.skinColor,
                                 roughness: 0.5,
                                 metalness: 0.0,
-                                map: orig?.map || null,
-                                normalMap: orig?.normalMap || null,
+                                map: retainedMap,
+                                normalMap: retainedNormal,
                                 normalScale: matNormalScale
                             });
+
+                            disposeMaterial(orig, retainSet);
                         } else if (config.materialBoost) {
-                            // Universal brightness boost — works on any material type
                             const mats = Array.isArray(child.material)
-                                ? child.material : [child.material];
-                            mats.forEach(mat => {
+                                ? child.material
+                                : [child.material];
+                            mats.forEach((mat) => {
                                 if (!mat) return;
-                                // Force roughness down for more light reflection
                                 if ('roughness' in mat) mat.roughness = 0.25;
-                                // Add emissive if supported
                                 if ('emissive' in mat) {
                                     mat.emissive = new Color(0x261808);
                                     mat.emissiveIntensity = 0.6;
                                 }
-                                // Boost all diffuse colors by lightening
                                 if ('color' in mat && mat.color) {
                                     mat.color.multiplyScalar(1.4);
                                 }
@@ -231,14 +421,10 @@ class ModelManager {
             },
             null,
             (error) => {
+                if (requestId !== this.pendingRequestId) return;
                 console.error('Error loading model:', error);
                 this.isLoading = false;
-                const ph = this.modelGroup.getObjectByName('placeholder');
-                if (ph) {
-                    this.modelGroup.remove(ph);
-                    if (ph.geometry) ph.geometry.dispose();
-                    if (ph.material) ph.material.dispose();
-                }
+                this._removePlaceholder();
                 if (loading) loading.classList.add('hidden');
             }
         );
@@ -248,7 +434,6 @@ class ModelManager {
         return this.modelGroup;
     }
 }
-
 
 // Singleton
 let modelManager = null;
@@ -271,30 +456,23 @@ export function switchModelForLighting() {
     return Promise.resolve();
 }
 
-
 export function createEnvironment(scene) {
-    // Basic settings for gray backdrop
-    const defaultColor = 0x737373; // Gris 18%
+    const defaultColor = 0x737373; // 18% gray
     const envRoughness = 0.98;
 
-    // Smooth Photography Cyc Wall (curved backdrop)
-    // We create a curved plane using CylinderGeometry (inside out)
     const cycGeo = new CylinderGeometry(15, 15, 20, 48, 1, true, Math.PI * 0.5, Math.PI);
     const cycMat = new MeshStandardMaterial({
         color: defaultColor,
         roughness: envRoughness,
         metalness: 0.05,
-        side: BackSide // Render the inside of the cylinder
+        side: BackSide
     });
 
     const backdrop = new Mesh(cycGeo, cycMat);
-    // Position it so the back of the cylinder is behind the camera target
-    // and the floor of the cylinder is almost at y=0, then we blend it with the ground
     backdrop.position.set(0, 5, 5);
     backdrop.receiveShadow = true;
     scene.add(backdrop);
 
-    // Ground (seamless with cyc wall)
     const groundGeo = new CircleGeometry(15, 64);
     const groundMat = new MeshStandardMaterial({
         color: defaultColor,
@@ -307,14 +485,12 @@ export function createEnvironment(scene) {
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Ambient light
     const ambientLight = new AmbientLight(0x404060, 0.5);
     scene.add(ambientLight);
 
     return { ground, backdrop, ambientLight };
 }
 
-// Background color presets for color testing
 export const BACKGROUND_PRESETS = [
     { name: { es: 'Negro', en: 'Black' }, color: '#080810' },
     { name: { es: 'Gris 18%', en: '18% Gray' }, color: '#737373' },
@@ -326,21 +502,20 @@ export const BACKGROUND_PRESETS = [
 
 export function getBackgroundPresets(lang = null) {
     if (!lang) return BACKGROUND_PRESETS;
-    return BACKGROUND_PRESETS.map(preset => ({
+    return BACKGROUND_PRESETS.map((preset) => ({
         ...preset,
         name: localizeValue(preset.name, lang)
     }));
 }
 
-// Change backdrop and scene background color
 export function setBackdropColor(scene, environment, colorHex) {
     const color = new Color(colorHex);
     scene.background = color;
     scene.fog = new FogExp2(color, 0.04);
-    if (environment.backdrop) {
+    if (environment?.backdrop) {
         environment.backdrop.material.color.set(color);
     }
-    if (environment.ground) {
+    if (environment?.ground) {
         environment.ground.material.color.set(color);
     }
     appEvents.emit('requestRender');

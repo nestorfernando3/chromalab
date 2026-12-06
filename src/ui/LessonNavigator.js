@@ -5,6 +5,16 @@
 import { clearChildren, setText } from '../utils/dom.js';
 import { appEvents } from '../utils/events.js';
 
+function isTypingOrModalTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName ? target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (target.isContentEditable) return true;
+    if (typeof target.closest === 'function' && target.closest('dialog[open]')) return true;
+    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return true;
+    return false;
+}
+
 export class LessonNavigator {
     /**
      * @param {string[]} presetNames
@@ -19,8 +29,6 @@ export class LessonNavigator {
         this._setupNavigation();
         this._setupKeyboardShortcuts();
     }
-
-    // ── Public API ────────────────────────────────────────────────────────────
 
     updateProgress(index) {
         const fill = document.getElementById('progress-fill');
@@ -51,7 +59,7 @@ export class LessonNavigator {
         if (!list) return;
 
         clearChildren(list);
-        (preset.whatToObserve || []).forEach(item => {
+        (preset.whatToObserve || []).forEach((item) => {
             const li = document.createElement('li');
             li.textContent = item;
             list.appendChild(li);
@@ -74,6 +82,7 @@ export class LessonNavigator {
 
         document.querySelectorAll('.lesson-dot').forEach((dot, i) => {
             dot.classList.toggle('active', i === index);
+            dot.setAttribute('aria-current', i === index ? 'step' : 'false');
         });
     }
 
@@ -85,15 +94,16 @@ export class LessonNavigator {
         this.currentIndex = val;
     }
 
-    // ── Private ───────────────────────────────────────────────────────────────
-
     _createLessonDots() {
         const container = document.getElementById('lesson-dots');
         if (!container) return;
 
+        clearChildren(container);
         this.presetNames.forEach((_, index) => {
-            const dot = document.createElement('div');
+            const dot = document.createElement('button');
+            dot.type = 'button';
             dot.className = 'lesson-dot' + (index === 0 ? ' active' : '');
+            dot.setAttribute('aria-label', `${index + 1}`);
             dot.addEventListener('click', () => this.onLessonLoad(index));
             container.appendChild(dot);
         });
@@ -113,7 +123,8 @@ export class LessonNavigator {
 
     _setupKeyboardShortcuts() {
         document.addEventListener('keydown', (e) => {
-            if (e.target.tagName === 'INPUT') return;
+            if (isTypingOrModalTarget(e.target)) return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
 
             switch (e.key) {
                 case 'ArrowLeft':
@@ -126,11 +137,12 @@ export class LessonNavigator {
                         this.onLessonLoad(this.currentIndex + 1);
                     }
                     break;
-                case 'r': case 'R':
+                case 'r':
+                case 'R':
                     appEvents.emit('resetControls');
                     break;
                 default: {
-                    const idx = parseInt(e.key) - 1;
+                    const idx = parseInt(e.key, 10) - 1;
                     if (!isNaN(idx) && idx >= 0 && idx < this.presetNames.length) {
                         this.onLessonLoad(idx);
                     }

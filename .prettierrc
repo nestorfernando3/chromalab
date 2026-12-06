@@ -1,0 +1,18 @@
+{
+    "useTabs": false,
+    "tabWidth": 4,
+    "printWidth": 100,
+    "singleQuote": true,
+    "trailingComma": "none",
+    "semi": true,
+    "arrowParens": "always",
+    "overrides": [
+        {
+            "files": ["*.css", "*.html", "*.json", "*.md"],
+            "options": {
+                "tabWidth": 2,
+                "singleQuote": false
+            }
+        }
+    ]
+}

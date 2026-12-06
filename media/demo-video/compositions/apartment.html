@@ -1,0 +1,127 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0b0b10;
+      font-family: "Inter", sans-serif;
+    }
+    .apt-stage {
+      position: absolute;
+      inset: 0;
+      padding: 96px 140px;
+      display: grid;
+      grid-template-columns: 1fr 540px;
+      align-items: center;
+      gap: 48px;
+      background:
+        radial-gradient(circle at 25% 25%, rgba(255, 195, 113, 0.16), transparent 50%), #0b0b10;
+    }
+    .apt-frame {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      background: #08080e;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    }
+    .apt-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .apt-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .apt-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      color: #ffcf86;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .apt-title {
+      font-size: 56px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      color: #f4f4f8;
+    }
+    .apt-text {
+      font-size: 29px;
+      line-height: 1.42;
+      color: #c6c6d6;
+    }
+    .apt-metrics {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .apt-metric {
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 28px;
+      font-weight: 600;
+      color: #f2f2f7;
+    }
+  </style>
+
+  <div id="root" data-composition-id="apartment" data-width="1920" data-height="1080">
+    <div id="apt-clip" class="clip apt-stage" data-start="0" data-duration="4">
+      <div id="apt-frame" class="apt-frame" data-layout-allow-overflow="true">
+        <img
+          id="apt-img"
+          class="apt-img"
+          src="assets/apartment-walk.png"
+          alt="Apartment 4A 3D Lighting Mode"
+        />
+      </div>
+
+      <div id="apt-copy" class="apt-copy">
+        <span class="apt-kicker">03 · Apartment 4A</span>
+        <h2 class="apt-title">Architectural Space &amp; Zone Lamps</h2>
+        <p class="apt-text">
+          Walk living, study, and kitchen zones while all 8 lessons transition overhead.
+        </p>
+        <div class="apt-metrics">
+          <div id="apt-m1" class="apt-metric">2700K to 6500K practical fixtures</div>
+          <div id="apt-m2" class="apt-metric">0% idle GPU &amp; mobile touch sheets</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#apt-frame",
+      { x: -36, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.1
+    );
+    tl.fromTo(
+      "#apt-copy",
+      { x: 36, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.18
+    );
+    tl.fromTo("#apt-img", { scale: 1 }, { scale: 1.06, duration: 3.6, ease: "none" }, 0.15);
+    tl.fromTo(
+      ["#apt-m1", "#apt-m2"],
+      { y: 16, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.4, stagger: 0.18, ease: "power2.out" },
+      0.65
+    );
+    tl.to("#apt-frame, #apt-copy", { opacity: 0, duration: 0.3, ease: "power2.in" }, 3.65);
+    window.__timelines["apartment"] = tl;
+  </script>
+</template>

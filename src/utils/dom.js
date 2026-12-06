@@ -17,9 +17,7 @@ export function createElement(tag, attrs = {}, children = []) {
         if (key === 'className') {
             el.className = value;
         } else if (key.startsWith('data-')) {
-            const datasetKey = key
-                .slice(5)
-                .replace(/-([a-z])/g, (_, char) => char.toUpperCase());
+            const datasetKey = key.slice(5).replace(/-([a-z])/g, (_, char) => char.toUpperCase());
             el.dataset[datasetKey] = value;
         } else if (key.startsWith('aria-')) {
             el.setAttribute(key, value);
@@ -49,15 +47,6 @@ export function createElement(tag, attrs = {}, children = []) {
  * @param {number} value - The new value
  * @param {number} [decimals=1] - Decimal places for the display text
  */
-export function setSliderValue(sliderId, value, decimals = 1) {
-    const slider = document.getElementById(sliderId);
-    const displayId = sliderId.replace('ctrl', 'val');
-    const display = document.getElementById(displayId);
-
-    if (slider) slider.value = value;
-    if (display) display.textContent = Number(value).toFixed(decimals);
-}
-
 /**
  * Bind an input event listener to a range slider.
  * @param {string} id - The slider element ID
@@ -95,8 +84,4 @@ export function setText(id, text) {
  * Clear all children from a container element.
  * @param {HTMLElement} container
  */
-export function clearChildren(container) {
-    while (container.firstChild) {
-        container.removeChild(container.firstChild);
-    }
-}
+export const clearChildren = (container) => container.replaceChildren();

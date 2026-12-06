@@ -1,0 +1,123 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0b0b10;
+      font-family: "Inter", sans-serif;
+    }
+    .outro-stage {
+      position: absolute;
+      inset: 0;
+      padding: 96px 140px;
+      display: grid;
+      grid-template-columns: 1.02fr 0.98fr;
+      align-items: center;
+      gap: 52px;
+      background:
+        radial-gradient(circle at 75% 30%, rgba(196, 30, 58, 0.24), transparent 52%), #0b0b10;
+    }
+    .outro-card {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      background: #09090f;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    }
+    .outro-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .outro-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .outro-kicker {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      color: #ff7a90;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .outro-title {
+      font-size: 60px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      color: #f6f6fa;
+    }
+    .outro-sub {
+      font-size: 30px;
+      line-height: 1.4;
+      color: #c6c6d6;
+    }
+    .outro-cta {
+      align-self: flex-start;
+      padding: 16px 28px;
+      border-radius: 14px;
+      background: #c41e3a;
+      color: #ffffff;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .outro-meta {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      color: #9e9eb4;
+    }
+  </style>
+
+  <div id="root" data-composition-id="outro" data-width="1920" data-height="1080">
+    <div id="outro-clip" class="clip outro-stage" data-start="0" data-duration="4.5">
+      <div id="outro-card" class="outro-card" data-layout-allow-overflow="true">
+        <img
+          id="outro-img"
+          class="outro-img"
+          src="assets/studio-tutor.png"
+          alt="Keyless Self-Critique and Practice Sheet"
+        />
+      </div>
+
+      <div id="outro-copy" class="outro-copy">
+        <span class="outro-kicker">04 · Open Pedagogy</span>
+        <h2 class="outro-title">Export Sheets &amp; Self-Critique</h2>
+        <p class="outro-sub">Export HEX/OKLCH practice sheets or try the keyless tutor.</p>
+        <div id="outro-cta" class="outro-cta">ChromaLab — Open Lab</div>
+        <div class="outro-meta">Static PWA · ES / EN · MIT</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#outro-card",
+      { scale: 0.94, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.08
+    );
+    tl.fromTo(
+      "#outro-copy",
+      { y: 24, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.16
+    );
+    tl.fromTo(
+      "#outro-cta",
+      { scale: 0.96, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(1.4)" },
+      0.55
+    );
+    tl.fromTo("#outro-img", { scale: 1 }, { scale: 1.04, duration: 3.8, ease: "none" }, 0.2);
+    window.__timelines["outro"] = tl;
+  </script>
+</template>

@@ -3,42 +3,101 @@ import { DEFAULT_LANGUAGE, normalizeLanguage } from './runtime.js';
 const COPY = {
     es: {
         page: {
-            title: 'ChromaLab - UPCA',
-            description: 'Aprende teoría del color de forma interactiva. Software educativo de la Corporación Universitaria Politécnico de la Costa.'
+            title: 'ChromaLab — Laboratorio Virtual de Color e Iluminación',
+            description:
+                'Laboratorio virtual abierto para aprender teoría del color, armonía perceptual OKLCH e iluminación 3D, con un apartamento recorrible para practicar luz arquitectónica.'
         },
         header: {
-            subtitle: 'Teoría del Color',
+            subtitle: 'Color e Iluminación 3D',
+            badge: 'Lab Abierto',
             languageLabel: 'Idioma',
             helpTitle: 'Ayuda',
             helpAria: 'Mostrar ayuda',
-            screenshotTitle: 'Captura de pantalla',
-            screenshotAria: 'Tomar captura de pantalla'
+            screenshotTitle: 'Exportar ficha de práctica',
+            screenshotAria: 'Exportar ficha de práctica',
+            apartmentTitle: 'Explorar el apartamento 3D',
+            apartmentAria: 'Abrir el apartamento 3D',
+            tutorTitle: 'Tutor formativo y autocrítica',
+            tutorAria: 'Abrir tutor formativo',
+            teachToggleAria: 'Alternar panel de lección',
+            controlsToggleAria: 'Alternar panel de controles'
+        },
+        vision: {
+            label: 'Simulación visual',
+            normal: 'Normal',
+            protanopia: 'Protanopia',
+            deuteranopia: 'Deuteranopia',
+            tritanopia: 'Tritanopia',
+            monochrome: 'Mono'
+        },
+        apartment: {
+            back: 'Volver al laboratorio',
+            subtitle: 'Apartamento 4A: laboratorio arquitectónico de color y luz',
+            prompt: 'Haz clic para explorar',
+            move: 'moverse',
+            sprint: 'correr',
+            look: 'mirar',
+            release: 'soltar el cursor',
+            touchNote: 'Usa los controles táctiles en pantalla para moverte y mirar alrededor.',
+            loading: 'Construyendo el apartamento...'
         },
         sections: {
             goal: 'Tu Objetivo',
             observe: 'Qué Observar',
             practice: 'Práctica',
-            diagram: 'Rueda Cromática',
+            capsule: 'Referentes y Cápsula',
+            diagram: 'Rueda Cromática y Rig',
             lights: 'Luces en Escena',
+            harmony: 'Armonía Cromática',
             selectedLight: 'Luz Seleccionada',
             ambient: 'Ambiente',
             background: 'Fondo',
             custom: 'Personalizado',
             model: 'Modelo',
             controls: 'Controles',
-            addLight: 'Agregar Luz'
+            addLight: 'Agregar Luz',
+            lessonTab: 'Lección',
+            controlsTab: 'Controles'
+        },
+        diagram: {
+            lockTitle: 'Bloquear ángulos de armonía',
+            unlockTitle: 'Desbloquear matices individuales',
+            locked: 'Bloqueado',
+            unlocked: 'Libre',
+            rigTitle: 'Posición superior Key / Fill / Rim',
+            cameraLabel: 'CÁM'
+        },
+        harmony: {
+            hue: 'Matiz base',
+            saturation: 'Saturación',
+            chroma: 'Croma',
+            lightness: 'Luminosidad',
+            syncBackdrop: 'Teñir fondo con armonía',
+            types: {
+                complementary: 'Complementarios',
+                analogous: 'Análogos',
+                triadic: 'Triádicos',
+                split: 'Comp. dividido',
+                tetradic: 'Tetrádicos',
+                monochromatic: 'Monocromático'
+            }
         },
         practice: {
             task: 'Tarea',
             output: 'Qué entregar'
         },
+        capsule: {
+            cinema: 'Cine y fotografía',
+            caribbean: 'Gráfica popular y Caribe'
+        },
         overview: {
             title: 'Sobre este laboratorio',
-            description: 'ChromaLab es un laboratorio interactivo para aprender teoría del color mediante exploración cromática y simulación 3D.',
+            description:
+                'ChromaLab es un laboratorio virtual abierto y gratuito para cualquier escuela, docente o persona que aprende por su cuenta. Funciona en el navegador, sin cuentas ni servidores, y une un estudio 3D con el Apartamento 4A, un espacio doméstico recorrible.',
             points: [
-                'Explora armonías cromáticas antes de aplicarlas al diseño real.',
-                'Usa objetivos breves y tareas concretas para enfocar la práctica.',
-                'Compara distintas paletas y descubre cómo el color afecta la percepción visual.'
+                'Prueba armonías cromáticas y montajes de luz antes de llevarlos a tu set, aula o proyecto.',
+                'En el Apartamento 4A, alterna zonas con interruptores de pared, cambia ambientes Kelvin y calibra tu mirada con el trío de esfera, cilindro y tarjeta gris.',
+                'Comprueba cada decisión en Mono y con el simulador de daltonismo, y exporta fichas con HEX, HSL y OKLCH.'
             ]
         },
         buttons: {
@@ -50,19 +109,15 @@ const COPY = {
             remove: 'Eliminar luz'
         },
         tips: {
-            drag: 'Arrastra para rotar la vista • Usa los controles para cambiar colores'
+            drag: 'Arrastra para rotar la vista • Arrastra los puntos de luz en 3D o en la rueda'
         },
         onboarding: {
             title: 'ChromaLab',
-            subtitle: 'Corporación Universitaria Politécnico de la Costa',
-            intro: 'Aprende teoría del color de forma interactiva. Visualiza en 3D cómo diferentes armonías cromáticas afectan la percepción visual.',
-            hint: 'Usa ← → para navegar entre lecciones'
+            subtitle: 'Laboratorio Virtual Abierto de Color e Iluminación 3D',
+            intro: 'Aprende teoría del color observando antes de nombrar: mira en 3D cómo la armonía, la temperatura y la dirección de la luz transforman lo que ves, y ponlo a prueba en el Apartamento 4A.',
+            hint: 'Usa las flechas izquierda y derecha del teclado para cambiar de lección'
         },
-        features: [
-            { label: '8 Lecciones' },
-            { label: 'Interactivo' },
-            { label: 'Educativo' }
-        ],
+        features: [{ label: '8 Lecciones' }, { label: 'HSL y OKLCH' }, { label: 'Acceso Abierto' }],
         loader: 'Preparando el laboratorio...',
         sandbox: {
             addSpot: 'Spot',
@@ -78,9 +133,9 @@ const COPY = {
             dragHint: 'Arrastra en 3D'
         },
         controls: {
-            dragIndicator: 'Ajusta matiz, saturación y luminosidad',
+            dragIndicator: 'Ajusta matiz, saturación, posición y luminosidad',
             exposure: 'Exposición',
-            closeTip: 'Cerrar tip'
+            closeTip: 'Cerrar sugerencia'
         },
         lightControls: {
             intensity: 'Intensidad',
@@ -94,50 +149,137 @@ const COPY = {
             reset: 'Resetear Posición',
             duplicate: 'Duplicar luz'
         },
+        exportModal: {
+            title: 'Exportar Ficha de Práctica',
+            closeAria: 'Cerrar diálogo de exportación',
+            authorLabel: 'Autoría o título del estudio (opcional)',
+            authorPlaceholder: 'Ej. Estudio de retrato cálido-frío — Ana Pérez',
+            justificationLabel: 'Justificación semiótica y cromática',
+            justificationPlaceholder:
+                'Explica por qué elegiste estos matices, ángulos de luz y contrastes para comunicar la atmósfera o emoción deseada...',
+            includeCvd: 'Aplicar simulación visual activa en la captura 3D',
+            cancel: 'Cancelar',
+            download: 'Descargar Ficha (PNG)'
+        },
+        tutorModal: {
+            title: 'Tutor Formativo (Opcional)',
+            closeAria: 'Cerrar diálogo del tutor',
+            intro: 'ChromaLab funciona al 100% sin claves ni servidor. Aquí tienes una autocrítica local basada en tu escena; si quieres diálogo con Gemini, pega tu propia clave (BYOK).',
+            hypothesisLabel: 'Tu hipótesis visual o semiótica',
+            hypothesisPlaceholder:
+                'Ej. Busco una tensión fría-cálida donde la luz lateral marque distancia emocional...',
+            byokToggle: 'Conectar clave propia de Gemini (opcional)',
+            keyLabel: 'Clave API de Google AI Studio',
+            keyPlaceholder: 'AIza...',
+            rememberKey: 'Recordar en este dispositivo',
+            clearKey: 'Borrar clave',
+            offlineBtn: 'Actualizar autocrítica local',
+            askBtn: 'Consultar Tutor Gemini'
+        },
         footer: {
             by: 'Desarrollado por',
-            for: 'Para uso libre dentro de la'
+            for: 'Laboratorio abierto bajo licencia MIT'
         },
-        goLabDescription: 'Laboratorio interactivo para aprender teoría del color mediante exploración cromática y simulación 3D.'
+        goLabDescription:
+            'Laboratorio virtual abierto de teoría del color e iluminación 3D, con estudio y apartamento recorrible.'
     },
     en: {
         page: {
-            title: 'ChromaLab - UPCA',
-            description: 'Interactive way to learn color theory. Educational software from Corporacion Universitaria Politecnico de la Costa.'
+            title: 'ChromaLab — Open 3D Color & Lighting Lab',
+            description:
+                'Open virtual laboratory for learning color theory, perceptual OKLCH harmony, and 3D lighting, with a walkable apartment for architectural lighting practice.'
         },
         header: {
-            subtitle: 'Color Theory',
+            subtitle: '3D Color & Lighting',
+            badge: 'Open Lab',
             languageLabel: 'Language',
             helpTitle: 'Help',
             helpAria: 'Show help',
-            screenshotTitle: 'Screenshot',
-            screenshotAria: 'Take a screenshot'
+            screenshotTitle: 'Export practice sheet',
+            screenshotAria: 'Export practice sheet',
+            apartmentTitle: 'Explore the 3D apartment',
+            apartmentAria: 'Open the 3D apartment',
+            tutorTitle: 'Formative tutor and self-critique',
+            tutorAria: 'Open formative tutor',
+            teachToggleAria: 'Toggle lesson panel',
+            controlsToggleAria: 'Toggle controls panel'
+        },
+        vision: {
+            label: 'Vision simulation',
+            normal: 'Normal',
+            protanopia: 'Protanopia',
+            deuteranopia: 'Deuteranopia',
+            tritanopia: 'Tritanopia',
+            monochrome: 'Mono'
+        },
+        apartment: {
+            back: 'Back to the lab',
+            subtitle: 'Apartment 4A: architectural color and lighting lab',
+            prompt: 'Click to explore',
+            move: 'move',
+            sprint: 'sprint',
+            look: 'look around',
+            release: 'release cursor',
+            touchNote: 'Use the on-screen touch controls to walk and look around.',
+            loading: 'Building the apartment...'
         },
         sections: {
             goal: 'Your Goal',
             observe: 'What to Observe',
             practice: 'Practice',
-            diagram: 'Color Wheel',
+            capsule: 'References & Capsule',
+            diagram: 'Color Wheel & Rig',
             lights: 'Lights in Scene',
+            harmony: 'Color Harmony',
             selectedLight: 'Selected Light',
             ambient: 'Ambient',
             background: 'Background',
             custom: 'Custom',
             model: 'Model',
             controls: 'Controls',
-            addLight: 'Add Light'
+            addLight: 'Add Light',
+            lessonTab: 'Lesson',
+            controlsTab: 'Controls'
+        },
+        diagram: {
+            lockTitle: 'Lock harmony angles',
+            unlockTitle: 'Unlock individual hues',
+            locked: 'Locked',
+            unlocked: 'Free',
+            rigTitle: 'Top-down Key / Fill / Rim rig',
+            cameraLabel: 'CAM'
+        },
+        harmony: {
+            hue: 'Base Hue',
+            saturation: 'Saturation',
+            chroma: 'Chroma',
+            lightness: 'Lightness',
+            syncBackdrop: 'Tint backdrop with harmony',
+            types: {
+                complementary: 'Complementary',
+                analogous: 'Analogous',
+                triadic: 'Triadic',
+                split: 'Split Comp.',
+                tetradic: 'Tetradic',
+                monochromatic: 'Monochromatic'
+            }
         },
         practice: {
             task: 'Task',
             output: 'What to Produce'
         },
+        capsule: {
+            cinema: 'Cinema & Photography',
+            caribbean: 'Caribbean & Popular Graphics'
+        },
         overview: {
             title: 'About this lab',
-            description: 'ChromaLab is an interactive lab for learning color theory through chromatic exploration and 3D simulation.',
+            description:
+                'ChromaLab is a free, open virtual lab for any school, educator, or independent learner. It runs in the browser with no accounts or servers, pairing a 3D studio with Apartment 4A, a walkable domestic space.',
             points: [
-                'Explore chromatic harmonies before applying them to real design.',
-                'Use short goals and concrete tasks to focus student work.',
-                'Compare different palettes and discover how color affects visual perception.'
+                'Test color harmonies and lighting rigs before taking them to a real set, classroom, or project.',
+                'In Apartment 4A, flip wall switches, switch Kelvin moods, and calibrate your eye with the matte sphere, metal cylinder, and gray-card trio.',
+                'Check every setup in Mono and CVD simulation, then export practice sheets with HEX, HSL, and OKLCH readouts.'
             ]
         },
         buttons: {
@@ -149,19 +291,15 @@ const COPY = {
             remove: 'Remove light'
         },
         tips: {
-            drag: 'Drag to rotate the view • Use controls to change colors'
+            drag: 'Drag to orbit the view • Drag light nodes in 3D or on the wheel'
         },
         onboarding: {
             title: 'ChromaLab',
-            subtitle: 'Corporacion Universitaria Politecnico de la Costa',
-            intro: 'Learn color theory interactively. Visualize in 3D how different color harmonies affect visual perception.',
-            hint: 'Use ← → to move between lessons'
+            subtitle: 'Open Virtual 3D Color & Lighting Laboratory',
+            intro: 'Learn color theory by observing before naming: see in 3D how harmony, color temperature, and light direction reshape what you see, then test it in Apartment 4A.',
+            hint: 'Use the left and right arrow keys to switch lessons'
         },
-        features: [
-            { label: '8 Lessons' },
-            { label: 'Interactive' },
-            { label: 'Educational' }
-        ],
+        features: [{ label: '8 Lessons' }, { label: 'HSL & OKLCH' }, { label: 'Open Access' }],
         loader: 'Preparing the lab...',
         sandbox: {
             addSpot: 'Spot',
@@ -177,7 +315,7 @@ const COPY = {
             dragHint: 'Drag in 3D'
         },
         controls: {
-            dragIndicator: 'Adjust hue, saturation and lightness',
+            dragIndicator: 'Adjust hue, saturation, position and lightness',
             exposure: 'Exposure',
             closeTip: 'Close tip'
         },
@@ -193,11 +331,39 @@ const COPY = {
             reset: 'Reset Position',
             duplicate: 'Duplicate light'
         },
+        exportModal: {
+            title: 'Export Practice Sheet',
+            closeAria: 'Close export dialog',
+            authorLabel: 'Author or study title (optional)',
+            authorPlaceholder: 'e.g. Warm-Cool Portrait Study — Alex Rivera',
+            justificationLabel: 'Semiotic & Chromatic Justification',
+            justificationPlaceholder:
+                'Explain why you chose these hues, light angles, and contrast ratios to communicate the intended mood or meaning...',
+            includeCvd: 'Apply active vision simulation to the 3D render',
+            cancel: 'Cancel',
+            download: 'Download Sheet (PNG)'
+        },
+        tutorModal: {
+            title: 'Formative Tutor (Optional)',
+            closeAria: 'Close tutor dialog',
+            intro: 'ChromaLab works 100% keyless and offline. Below is a local self-critique derived from your rig; paste your own Gemini API key (BYOK) anytime for live dialogue.',
+            hypothesisLabel: 'Your visual or semiotic hypothesis',
+            hypothesisPlaceholder:
+                'e.g. Looking for a warm-cool polarity where side lighting conveys emotional distance...',
+            byokToggle: 'Connect your own Gemini API key (optional)',
+            keyLabel: 'Google AI Studio API Key',
+            keyPlaceholder: 'AIza...',
+            rememberKey: 'Remember on this device',
+            clearKey: 'Clear key',
+            offlineBtn: 'Refresh local self-critique',
+            askBtn: 'Ask Gemini Tutor'
+        },
         footer: {
             by: 'Developed by',
-            for: 'Free use within'
+            for: 'Open lab under the MIT License'
         },
-        goLabDescription: 'Interactive lab for learning color theory through chromatic exploration and 3D simulation.'
+        goLabDescription:
+            'Open virtual laboratory for color theory and 3D lighting, with a studio and a walkable apartment.'
     }
 };
 
@@ -242,7 +408,11 @@ const SANDBOX_TYPE_LABELS = {
 function lookup(source, path) {
     return String(path || '')
         .split('.')
-        .reduce((value, key) => (value && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined), source);
+        .reduce(
+            (value, key) =>
+                value && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined,
+            source
+        );
 }
 
 export function getAppCopy(lang = DEFAULT_LANGUAGE) {
@@ -255,7 +425,8 @@ export function getLightTypeLabel(lang, type) {
 }
 
 export function getSandboxTypeLabel(lang, type) {
-    const copy = SANDBOX_TYPE_LABELS[normalizeLanguage(lang)] || SANDBOX_TYPE_LABELS[DEFAULT_LANGUAGE];
+    const copy =
+        SANDBOX_TYPE_LABELS[normalizeLanguage(lang)] || SANDBOX_TYPE_LABELS[DEFAULT_LANGUAGE];
     return copy[type] || type;
 }
 
@@ -290,6 +461,11 @@ export function applyStaticTranslations(lang = DEFAULT_LANGUAGE) {
     document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
         const text = lookup(copy, el.dataset.i18nAria);
         if (typeof text === 'string') el.setAttribute('aria-label', text);
+    });
+
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+        const text = lookup(copy, el.dataset.i18nPlaceholder);
+        if (typeof text === 'string') el.setAttribute('placeholder', text);
     });
 
     return copy;

@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      name="description"
+      content="Explora un apartamento 3D recorrible como laboratorio abierto de teoría del color, armonías e iluminación arquitectónica."
+    />
+    <meta name="author" content="Néstor De León" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#05070f" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#05070f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Apartamento 4A — Laboratorio Virtual de Color e Iluminación | ChromaLab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/apartment/apartment.css" />
+  </head>
+
+  <body class="apartment-mode">
+    <canvas id="apartment-canvas"></canvas>
+
+    <div id="apt-hud">
+      <!-- Top Bar -->
+      <header class="apt-topbar">
+        <a
+          class="apt-back"
+          href="./"
+          data-i18n-aria="header.back"
+          aria-label="Volver al laboratorio"
+        >
+          <svg
+            class="apt-svg-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </svg>
+          <span class="apt-back-full" data-i18n="header.back">Volver al laboratorio</span>
+          <span class="apt-back-short" data-i18n="header.backShort">Lab</span>
+        </a>
+
+        <div class="apt-title">
+          <h1 class="apt-title-name" data-i18n="header.title">4A</h1>
+          <span class="apt-title-sub" data-i18n="header.subtitle"
+            >Laboratorio Arquitectónico de Color y Luz</span
+          >
+        </div>
+
+        <div class="apt-topbar-actions">
+          <span
+            class="apt-render-status"
+            id="apt-render-status"
+            data-state="active"
+            aria-live="polite"
+          >
+            <span class="apt-status-dot" aria-hidden="true"></span>
+            <span class="apt-status-text" data-i18n="header.renderActive">Render activo</span>
+          </span>
+
+          <button
+            type="button"
+            class="apt-icon-btn"
+            id="apt-reset-view"
+            data-i18n-title="header.resetView"
+            data-i18n-aria="header.resetViewAria"
+            title="Reiniciar vista"
+            aria-label="Volver al punto de vista de entrada y reiniciar la cámara"
+          >
+            <svg
+              class="apt-svg-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="apt-icon-btn apt-export-unity-header"
+            id="apt-export-unity"
+            data-i18n-title="header.exportUnity"
+            data-i18n-aria="header.exportUnityAria"
+            title="Exportar a Unity"
+            aria-label="Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)"
+          >
+            <svg
+              class="apt-svg-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" x2="12" y1="15" y2="3" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="apt-icon-btn"
+            id="apt-touch-toggle"
+            aria-pressed="false"
+            data-i18n-title="header.touchToggle"
+            data-i18n-aria="header.touchToggleAria"
+            title="Controles táctiles"
+            aria-label="Mostrar u ocultar controles táctiles"
+          >
+            <svg
+              class="apt-svg-icon"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="6" x2="10" y1="12" y2="12" />
+              <line x1="8" x2="8" y1="10" y2="14" />
+              <circle cx="15" cy="13" r="0.8" fill="currentColor" />
+              <circle cx="18" cy="11" r="0.8" fill="currentColor" />
+              <rect width="20" height="12" x="2" y="6" rx="4" />
+            </svg>
+          </button>
+
+          <div
+            class="apt-lang-switch"
+            role="group"
+            data-i18n-aria="header.languageLabel"
+            aria-label="Idioma"
+          >
+            <button type="button" class="apt-lang-btn active" data-lang="es" aria-pressed="true">
+              ES
+            </button>
+            <button type="button" class="apt-lang-btn" data-lang="en" aria-pressed="false">
+              EN
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="apt-crosshair" id="apt-crosshair" hidden></div>
+
+      <div class="apt-switch-prompt" id="apt-switch-prompt" hidden aria-live="polite"></div>
+
+      <button type="button" class="apt-prompt" id="apt-prompt" data-i18n="hud.prompt">
+        Haz clic para explorar en primera persona
+      </button>
+
+      <div class="apt-help" id="apt-help" hidden>
+        <span><kbd>W A S D</kbd><em data-i18n="hud.move">moverse</em></span>
+        <span><kbd>Shift</kbd><em data-i18n="hud.sprint">correr</em></span>
+        <span><kbd>E</kbd><em data-i18n="panels.controlsTitle">Zonas y Luces</em></span>
+        <span><kbd>Esc</kbd><em data-i18n="hud.release">soltar cursor</em></span>
+      </div>
+
+      <!-- Virtual Dual-Stick Touch Controls -->
+      <div class="apt-touch-controls" id="apt-touch-controls">
+        <div
+          class="apt-joy-pad"
+          id="apt-joy-move"
+          role="application"
+          data-i18n-aria="touch.moveLabel"
+          aria-label="Mover"
+        >
+          <div class="apt-joy-ring">
+            <div class="apt-joy-knob" id="apt-joy-knob"></div>
+          </div>
+          <span class="apt-touch-caption" data-i18n="touch.moveLabel">Mover</span>
+        </div>
+
+        <div
+          class="apt-look-pad"
+          id="apt-touch-look"
+          role="application"
+          data-i18n-aria="touch.lookLabel"
+          aria-label="Mirar"
+        >
+          <svg
+            class="apt-look-icon"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="3" />
+            <line x1="12" x2="12" y1="3" y2="5" />
+            <line x1="12" x2="12" y1="19" y2="21" />
+            <line x1="3" x2="5" y1="12" y2="12" />
+            <line x1="19" x2="21" y1="12" y2="12" />
+          </svg>
+          <span class="apt-look-hint" data-i18n="touch.lookHint">Desliza para mirar</span>
+        </div>
+      </div>
+
+      <!-- Educational Lessons Panel / Mobile Bottom Sheet -->
+      <aside
+        class="apt-panel apt-teach-panel"
+        id="teach-panel"
+        data-snap="collapsed"
+        data-active="true"
+      >
+        <div class="apt-sheet-handle" data-sheet-handle="teach-panel">
+          <span class="apt-handle-bar" aria-hidden="true"></span>
+        </div>
+
+        <div class="apt-panel-header">
+          <div class="apt-panel-heading">
+            <span class="apt-lesson-counter" id="apt-lesson-counter">1 / 8</span>
+            <h2 class="apt-panel-title" data-i18n="panels.teachTitle">Lecciones de Color</h2>
+          </div>
+
+          <div class="apt-panel-header-actions">
+            <button
+              type="button"
+              class="apt-sheet-switch"
+              data-switch-sheet="controls-panel"
+              data-i18n="panels.controlsTab"
+            >
+              Zonas y Luces
+            </button>
+            <button
+              type="button"
+              class="apt-panel-btn"
+              id="apt-teach-snap-btn"
+              aria-expanded="false"
+              data-i18n-aria="panels.teachToggleAria"
+            >
+              <svg
+                class="apt-chevron-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="apt-panel-body" id="apt-teach-body">
+          <div class="apt-lesson-stepper">
+            <button type="button" class="apt-step-btn" id="apt-lesson-prev">
+              <svg
+                class="apt-svg-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              <span data-i18n="teach.prev">Anterior</span>
+            </button>
+            <div class="apt-lesson-pills" id="apt-lesson-pills"></div>
+            <button type="button" class="apt-step-btn" id="apt-lesson-next">
+              <span data-i18n="teach.next">Siguiente</span>
+              <svg
+                class="apt-svg-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="apt-lesson-meta-row">
+            <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
+            <div class="apt-palette-swatches" id="apt-lesson-swatches"></div>
+          </div>
+
+          <h3 class="apt-lesson-heading" id="apt-lesson-title">Matiz, Saturación y Valor</h3>
+
+          <section class="apt-card">
+            <h4 class="apt-card-label" data-i18n="teach.goal">Objetivo</h4>
+            <p class="apt-card-text" id="apt-lesson-goal"></p>
+          </section>
+
+          <section class="apt-card">
+            <h4 class="apt-card-label" data-i18n="teach.observe">Qué observar en el espacio</h4>
+            <ul class="apt-observe-list" id="apt-lesson-observe"></ul>
+          </section>
+
+          <section class="apt-card">
+            <h4 class="apt-card-label" data-i18n="teach.practice">Práctica espacial</h4>
+            <p class="apt-sub-label" data-i18n="teach.task">Tarea</p>
+            <p class="apt-card-text" id="apt-lesson-task"></p>
+            <p class="apt-sub-label" data-i18n="teach.expected">Resultado esperado</p>
+            <p class="apt-card-text muted" id="apt-lesson-expected"></p>
+          </section>
+
+          <details class="apt-capsule-section" id="apt-capsule-section">
+            <summary class="apt-capsule-summary">
+              <svg
+                class="apt-svg-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M7 3v18" />
+                <path d="M17 3v18" />
+                <path d="M3 12h18" />
+              </svg>
+              <span data-i18n="teach.capsuleHeading">Referentes y cápsula</span>
+              <svg
+                class="apt-chevron-icon apt-capsule-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </summary>
+            <div class="apt-capsule-body">
+              <p class="apt-card-text" id="apt-capsule-summary-text"></p>
+              <div class="apt-capsule-item">
+                <span class="apt-sub-label" data-i18n="teach.perceptualNote">Nota perceptual</span>
+                <p class="apt-card-text muted" id="apt-capsule-perceptual"></p>
+              </div>
+              <div class="apt-capsule-item">
+                <span class="apt-sub-label" data-i18n="teach.cinemaRef">Cine y fotografía</span>
+                <p class="apt-card-text muted" id="apt-capsule-cinema"></p>
+              </div>
+              <div class="apt-capsule-item">
+                <span class="apt-sub-label" data-i18n="teach.caribbeanRef"
+                  >Gráfica popular y Caribe</span
+                >
+                <p class="apt-card-text muted" id="apt-capsule-caribbean"></p>
+              </div>
+            </div>
+          </details>
+        </div>
+      </aside>
+
+      <!-- Zone Lamps & Rig Controls Panel / Mobile Bottom Sheet -->
+      <aside
+        class="apt-panel apt-controls-panel"
+        id="controls-panel"
+        data-snap="collapsed"
+        data-active="false"
+      >
+        <div class="apt-sheet-handle" data-sheet-handle="controls-panel">
+          <span class="apt-handle-bar" aria-hidden="true"></span>
+        </div>
+
+        <div class="apt-panel-header">
+          <div class="apt-panel-heading">
+            <span class="apt-zone-summary" id="apt-zone-summary">3 / 3</span>
+            <h2 class="apt-panel-title" data-i18n="panels.controlsTitle">Zonas y Luces</h2>
+          </div>
+
+          <div class="apt-panel-header-actions">
+            <button
+              type="button"
+              class="apt-sheet-switch"
+              data-switch-sheet="teach-panel"
+              data-i18n="panels.lessonTab"
+            >
+              Lección
+            </button>
+            <button
+              type="button"
+              class="apt-panel-btn"
+              id="apt-controls-snap-btn"
+              aria-expanded="false"
+              data-i18n-aria="panels.controlsToggleAria"
+            >
+              <svg
+                class="apt-chevron-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="apt-panel-body" id="apt-controls-body">
+          <section class="apt-card">
+            <h3 class="apt-card-label" data-i18n="controls.viewpointsHeading">Puntos de vista</h3>
+            <div class="apt-pill-grid" id="apt-viewpoints-grid">
+              <button
+                type="button"
+                class="apt-pill-btn active"
+                data-viewpoint="spawn"
+                aria-pressed="true"
+                data-i18n="controls.viewpoints.spawn"
+              >
+                Entrada
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-viewpoint="living"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.living"
+              >
+                Sala de estar
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-viewpoint="study"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.study"
+              >
+                Rincón de estudio
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-viewpoint="kitchen"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.kitchen"
+              >
+                Cocina e isla
+              </button>
+            </div>
+          </section>
+
+          <section class="apt-card">
+            <h3 class="apt-card-label" data-i18n="controls.moodHeading">Ambientes de luz</h3>
+            <div class="apt-pill-grid" id="apt-moods-grid">
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-mood="cozy_2700k"
+                aria-pressed="false"
+                data-i18n="controls.moods.cozy_2700k"
+              >
+                Hogar cálido 2700K
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-mood="gallery_4000k"
+                aria-pressed="false"
+                data-i18n="controls.moods.gallery_4000k"
+              >
+                Galería neutra 4000K
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-mood="daylight_6500k"
+                aria-pressed="false"
+                data-i18n="controls.moods.daylight_6500k"
+              >
+                Luz de día 6500K
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-mood="warm_cool_split"
+                aria-pressed="false"
+                data-i18n="controls.moods.warm_cool_split"
+              >
+                Contraste cálido y frío
+              </button>
+            </div>
+          </section>
+
+          <section class="apt-card">
+            <div class="apt-section-top">
+              <h3 class="apt-card-label" data-i18n="controls.rigHeading">Rig de Estudio (Sala)</h3>
+              <label class="apt-switch-label">
+                <input
+                  type="checkbox"
+                  class="apt-switch"
+                  id="apt-rig-toggle"
+                  checked
+                  role="switch"
+                  data-i18n-aria="controls.rigToggle"
+                />
+              </label>
+            </div>
+
+            <div class="apt-slider-row">
+              <label for="apt-rig-intensity" data-i18n="controls.rigIntensity"
+                >Intensidad del rig</label
+              >
+              <span class="apt-num-readout" id="apt-rig-intensity-val">135%</span>
+            </div>
+            <input
+              type="range"
+              class="apt-range"
+              id="apt-rig-intensity"
+              min="0"
+              max="2.5"
+              step="0.05"
+              value="1.35"
+            />
+
+            <div class="apt-toggle-row">
+              <label for="apt-sync-zones" data-i18n="controls.syncZones"
+                >Teñir zonas según lección</label
+              >
+              <input type="checkbox" class="apt-switch" id="apt-sync-zones" checked role="switch" />
+            </div>
+
+            <button
+              type="button"
+              class="apt-secondary-btn"
+              id="apt-reset-warm"
+              data-i18n="controls.resetWarm"
+            >
+              Restaurar luz cálida hogar
+            </button>
+          </section>
+
+          <section class="apt-zones-section">
+            <h3 class="apt-card-label" data-i18n="controls.zonesHeading">Zonas Prácticas</h3>
+            <div class="apt-zones-list" id="apt-zones-list"></div>
+          </section>
+
+          <section class="apt-card apt-unity-card">
+            <h3 class="apt-card-label" data-i18n="controls.unityTitle">
+              Puente a Unity (opcional)
+            </h3>
+            <p class="apt-card-text muted" data-i18n="controls.unityDesc">
+              Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara
+              para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y
+              licencia de Unity; el apartamento web funciona completo sin ella.
+            </p>
+            <button
+              type="button"
+              class="apt-secondary-btn"
+              id="apt-unity-export-btn"
+              data-i18n="controls.unityExportBtn"
+            >
+              Exportar preset JSON
+            </button>
+            <p class="apt-unity-feedback" id="apt-unity-feedback" aria-live="polite" hidden></p>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <div id="apt-loading">
+      <div class="apt-spinner"></div>
+      <p data-i18n="hud.loading">Construyendo el apartamento...</p>
+    </div>
+
+    <script type="module" src="/src/apartment/apartment-main.js"></script>
+  </body>
+</html>

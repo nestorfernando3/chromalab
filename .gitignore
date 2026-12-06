@@ -19,8 +19,16 @@ build/
 !.vscode/extensions.json
 .idea
 .DS_Store
+/Icon?
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+
+# Local caches, deployment state & Python bytecode
+.herenow/
+.impeccable/hook.cache.json
+.hyperframes/
+__pycache__/
+*.pyc

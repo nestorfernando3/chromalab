@@ -1,5 +1,24 @@
-// color.js — Utilities for color conversion, harmonies, and contrast
+// color.js — Utilities for color conversion (HSL, OKLab, OKLCH), harmonies, contrast, and rig geometry
 // Synchronous, pure functions. No Three.js dependency.
+
+function finiteOrZero(v) {
+    return Number.isFinite(v) ? v : 0;
+}
+
+function clamp01(v) {
+    if (!Number.isFinite(v)) return 0;
+    return Math.max(0, Math.min(1, v));
+}
+
+function clamp255(v) {
+    if (!Number.isFinite(v)) return 0;
+    return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+function normalizeHue(h) {
+    if (!Number.isFinite(h)) return 0;
+    return ((h % 360) + 360) % 360;
+}
 
 /**
  * Convert HSL to RGB
@@ -9,21 +28,44 @@
  * @returns {{r:number,g:number,b:number}} 0-255
  */
 export function hslToRgb(h, s, l) {
-    const c = (1 - Math.abs(2 * l - 1)) * s;
-    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-    const m = l - c / 2;
-    let r = 0, g = 0, b = 0;
-    const hh = ((h % 360) + 360) % 360;
-    if (hh < 60) { r = c; g = x; b = 0; }
-    else if (hh < 120) { r = x; g = c; b = 0; }
-    else if (hh < 180) { r = 0; g = c; b = x; }
-    else if (hh < 240) { r = 0; g = x; b = c; }
-    else if (hh < 300) { r = x; g = 0; b = c; }
-    else { r = c; g = 0; b = x; }
+    const hh = normalizeHue(h);
+    const ss = finiteOrZero(s);
+    const ll = finiteOrZero(l);
+    const c = (1 - Math.abs(2 * ll - 1)) * ss;
+    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+    const m = ll - c / 2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (hh < 60) {
+        r = c;
+        g = x;
+        b = 0;
+    } else if (hh < 120) {
+        r = x;
+        g = c;
+        b = 0;
+    } else if (hh < 180) {
+        r = 0;
+        g = c;
+        b = x;
+    } else if (hh < 240) {
+        r = 0;
+        g = x;
+        b = c;
+    } else if (hh < 300) {
+        r = x;
+        g = 0;
+        b = c;
+    } else {
+        r = c;
+        g = 0;
+        b = x;
+    }
     return {
-        r: Math.round((r + m) * 255),
-        g: Math.round((g + m) * 255),
-        b: Math.round((b + m) * 255)
+        r: clamp255((r + m) * 255),
+        g: clamp255((g + m) * 255),
+        b: clamp255((b + m) * 255)
     };
 }
 
@@ -35,20 +77,35 @@ export function hslToRgb(h, s, l) {
  * @returns {{h:number,s:number,l:number}}
  */
 export function rgbToHsl(r, g, b) {
-    r /= 255; g /= 255; b /= 255;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    let h = 0, s = 0, l = (max + min) / 2;
+    r = finiteOrZero(r) / 255;
+    g = finiteOrZero(g) / 255;
+    b = finiteOrZero(b) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
     const d = max - min;
     if (d !== 0) {
         s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
         switch (max) {
-            case r: h = ((g - b) / d + (g < b ? 6 : 0)); break;
-            case g: h = ((b - r) / d + 2); break;
-            case b: h = ((r - g) / d + 4); break;
+            case r:
+                h = (g - b) / d + (g < b ? 6 : 0);
+                break;
+            case g:
+                h = (b - r) / d + 2;
+                break;
+            case b:
+                h = (r - g) / d + 4;
+                break;
         }
         h *= 60;
     }
-    return { h: Math.round(h), s: Math.round(s * 100) / 100, l: Math.round(l * 100) / 100 };
+    return {
+        h: Math.round(h),
+        s: Math.round(s * 100) / 100,
+        l: Math.round(l * 100) / 100
+    };
 }
 
 /**
@@ -59,22 +116,24 @@ export function rgbToHsl(r, g, b) {
  * @returns {string}
  */
 export function rgbToHex(r, g, b) {
-    const toHex = (n) => n.toString(16).padStart(2, '0');
+    const toHex = (n) => clamp255(n).toString(16).padStart(2, '0');
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
 /**
  * Convert hex to RGB
  * @param {string} hex
- * @returns {{r:number,g:number,b:number}} or null
+ * @returns {{r:number,g:number,b:number}|null}
  */
 export function hexToRgb(hex) {
     const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16)
-    } : null;
+    return result
+        ? {
+              r: parseInt(result[1], 16),
+              g: parseInt(result[2], 16),
+              b: parseInt(result[3], 16)
+          }
+        : null;
 }
 
 /**
@@ -98,6 +157,220 @@ export function hexToHsl(hex) {
 export function hslToHex(h, s, l) {
     const rgb = hslToRgb(h, s, l);
     return rgbToHex(rgb.r, rgb.g, rgb.b);
+}
+
+/**
+ * IEC 61966-2-1 sRGB transfer function (gamma to linear)
+ * @param {number} c Normalized channel 0..1
+ * @returns {number}
+ */
+export function srgbToLinear(c) {
+    if (!Number.isFinite(c)) return 0;
+    const sign = c < 0 ? -1 : 1;
+    const abs = Math.abs(c);
+    if (abs <= 0.04045) return c / 12.92;
+    return sign * Math.pow((abs + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * IEC 61966-2-1 inverse sRGB transfer function (linear to gamma)
+ * @param {number} c Linear channel 0..1
+ * @returns {number}
+ */
+export function linearToSrgb(c) {
+    if (!Number.isFinite(c)) return 0;
+    const sign = c < 0 ? -1 : 1;
+    const abs = Math.abs(c);
+    if (abs <= 0.0031308) return 12.92 * c;
+    return sign * (1.055 * Math.pow(abs, 1 / 2.4) - 0.055);
+}
+
+function oklabToLinearSrgbRaw(L, a, b) {
+    const lVal = finiteOrZero(L);
+    const aVal = finiteOrZero(a);
+    const bVal = finiteOrZero(b);
+    const l_ = lVal + 0.3963377774 * aVal + 0.2158037573 * bVal;
+    const m_ = lVal - 0.1055613458 * aVal - 0.0638541728 * bVal;
+    const s_ = lVal - 0.0894841775 * aVal - 1.291485548 * bVal;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    return {
+        r: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        g: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        b: -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+    };
+}
+
+function isLinearSrgbInGamut(rgb, eps = 1e-6) {
+    return (
+        rgb.r >= -eps &&
+        rgb.r <= 1 + eps &&
+        rgb.g >= -eps &&
+        rgb.g <= 1 + eps &&
+        rgb.b >= -eps &&
+        rgb.b <= 1 + eps
+    );
+}
+
+/**
+ * Convert sRGB (0..255) to perceptual OKLab (Björn Ottosson / CSS Color 4)
+ * @param {number} r 0-255
+ * @param {number} g 0-255
+ * @param {number} b 0-255
+ * @returns {{L:number,a:number,b:number}}
+ */
+export function rgbToOklab(r, g, b) {
+    const lr = srgbToLinear(finiteOrZero(r) / 255);
+    const lg = srgbToLinear(finiteOrZero(g) / 255);
+    const lb = srgbToLinear(finiteOrZero(b) / 255);
+
+    const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+    const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+    const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+
+    return {
+        L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    };
+}
+
+/**
+ * Convert OKLab to sRGB (0..255), bisecting chroma onto the sRGB gamut boundary if out of gamut
+ * so perceptual lightness (L) and hue remain accurate.
+ * @param {number} L 0..1
+ * @param {number} a
+ * @param {number} b
+ * @returns {{r:number,g:number,b:number}}
+ */
+export function oklabToRgb(L, a, b) {
+    const lVal = finiteOrZero(L);
+    const aVal = finiteOrZero(a);
+    const bVal = finiteOrZero(b);
+    if (lVal <= 0) return { r: 0, g: 0, b: 0 };
+    if (lVal >= 1) return { r: 255, g: 255, b: 255 };
+
+    let linear = oklabToLinearSrgbRaw(lVal, aVal, bVal);
+    if (!isLinearSrgbInGamut(linear, 0)) {
+        let low = 0;
+        let high = 1;
+        for (let i = 0; i < 20; i++) {
+            const mid = (low + high) * 0.5;
+            const candidate = oklabToLinearSrgbRaw(lVal, aVal * mid, bVal * mid);
+            if (isLinearSrgbInGamut(candidate, 0)) {
+                low = mid;
+                linear = candidate;
+            } else {
+                high = mid;
+            }
+        }
+        if (!isLinearSrgbInGamut(linear, 0)) {
+            linear = oklabToLinearSrgbRaw(lVal, aVal * low, bVal * low);
+        }
+    }
+
+    return {
+        r: clamp255(clamp01(linearToSrgb(clamp01(linear.r))) * 255),
+        g: clamp255(clamp01(linearToSrgb(clamp01(linear.g))) * 255),
+        b: clamp255(clamp01(linearToSrgb(clamp01(linear.b))) * 255)
+    };
+}
+
+/**
+ * Convert OKLab to OKLCH
+ * @param {number} L 0..1
+ * @param {number} a
+ * @param {number} b
+ * @returns {{L:number,C:number,h:number}}
+ */
+export function oklabToOklch(L, a, b) {
+    const lVal = finiteOrZero(L);
+    const aVal = finiteOrZero(a);
+    const bVal = finiteOrZero(b);
+    const C = Math.hypot(aVal, bVal);
+    const h = C < 1e-6 ? 0 : normalizeHue((Math.atan2(bVal, aVal) * 180) / Math.PI);
+    return { L: lVal, C, h };
+}
+
+/**
+ * Convert OKLCH to OKLab
+ * @param {number} L 0..1
+ * @param {number} C >= 0
+ * @param {number} h degrees 0..360
+ * @returns {{L:number,a:number,b:number}}
+ */
+export function oklchToOklab(L, C, h) {
+    const lVal = finiteOrZero(L);
+    const cVal = finiteOrZero(C);
+    const rad = (normalizeHue(h) * Math.PI) / 180;
+    return {
+        L: lVal,
+        a: cVal * Math.cos(rad),
+        b: cVal * Math.sin(rad)
+    };
+}
+
+/**
+ * Convert sRGB (0..255) to OKLCH
+ * @param {number} r 0-255
+ * @param {number} g 0-255
+ * @param {number} b 0-255
+ * @returns {{L:number,C:number,h:number}}
+ */
+export function rgbToOklch(r, g, b) {
+    const lab = rgbToOklab(r, g, b);
+    return oklabToOklch(lab.L, lab.a, lab.b);
+}
+
+/**
+ * Convert OKLCH to sRGB (0..255) with gamut-safe chroma bisection
+ * @param {number} L 0..1
+ * @param {number} C >= 0
+ * @param {number} h degrees 0..360
+ * @returns {{r:number,g:number,b:number}}
+ */
+export function oklchToRgb(L, C, h) {
+    const lab = oklchToOklab(L, Math.max(0, finiteOrZero(C)), h);
+    return oklabToRgb(lab.L, lab.a, lab.b);
+}
+
+/**
+ * Convert hex color to OKLCH
+ * @param {string} hex
+ * @returns {{L:number,C:number,h:number}}
+ */
+export function hexToOklch(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return { L: 0, C: 0, h: 0 };
+    return rgbToOklch(rgb.r, rgb.g, rgb.b);
+}
+
+/**
+ * Convert OKLCH to gamut-safe hex string
+ * @param {number} L 0..1
+ * @param {number} C >= 0
+ * @param {number} h degrees 0..360
+ * @returns {string}
+ */
+export function oklchToHex(L, C, h) {
+    const rgb = oklchToRgb(L, C, h);
+    return rgbToHex(rgb.r, rgb.g, rgb.b);
+}
+
+/**
+ * Format a hex color as a CSS Color 4 OKLCH string, e.g. "oklch(62.8% 0.258 29.2°)"
+ * @param {string} hex
+ * @returns {string}
+ */
+export function hexToCssOklch(hex) {
+    const { L, C, h } = hexToOklch(hex);
+    const lPct = (clamp01(L) * 100).toFixed(1);
+    const cVal = Math.max(0, finiteOrZero(C)).toFixed(3);
+    const hDeg = normalizeHue(h).toFixed(1);
+    return `oklch(${lPct}% ${cVal} ${hDeg}°)`;
 }
 
 /**
@@ -150,7 +423,47 @@ export function tetradicHues(hue, offset = 60) {
 }
 
 /**
- * Compute harmony colors from a base hue
+ * Return normalized harmony hue angles (0..360) for a given harmony type or custom angle offsets
+ * @param {number} baseHue
+ * @param {string} type 'complementary' | 'analogous' | 'triadic' | 'split' | 'tetradic' | 'monochromatic'
+ * @param {number[]|null} customAngles Optional relative angle offsets in degrees
+ * @returns {number[]}
+ */
+export function getHarmonyHues(baseHue, type, customAngles = null) {
+    const base = normalizeHue(baseHue);
+    if (Array.isArray(customAngles) && customAngles.length > 0) {
+        return customAngles.map((offset) => normalizeHue(base + offset));
+    }
+
+    let hues;
+    switch (type) {
+        case 'complementary':
+            hues = [base, complementaryHue(base)];
+            break;
+        case 'analogous':
+            hues = analogousHues(base);
+            break;
+        case 'triadic':
+            hues = triadicHues(base);
+            break;
+        case 'split':
+            hues = splitComplementaryHues(base);
+            break;
+        case 'tetradic':
+            hues = tetradicHues(base);
+            break;
+        case 'monochromatic':
+        case 'mono':
+            hues = [base];
+            break;
+        default:
+            hues = [base];
+    }
+    return hues.map(normalizeHue);
+}
+
+/**
+ * Compute harmony colors from a base hue (HSL)
  * @param {number} baseHue
  * @param {string} type 'complementary' | 'analogous' | 'triadic' | 'split' | 'tetradic'
  * @param {number} s saturation 0-1
@@ -158,16 +471,70 @@ export function tetradicHues(hue, offset = 60) {
  * @returns {string[]} array of hex colors
  */
 export function getHarmonyColors(baseHue, type, s = 0.7, l = 0.5) {
-    let hues = [];
-    switch (type) {
-        case 'complementary': hues = [baseHue, complementaryHue(baseHue)]; break;
-        case 'analogous': hues = analogousHues(baseHue); break;
-        case 'triadic': hues = triadicHues(baseHue); break;
-        case 'split': hues = splitComplementaryHues(baseHue); break;
-        case 'tetradic': hues = tetradicHues(baseHue); break;
-        default: hues = [baseHue];
-    }
-    return hues.map(h => hslToHex(((h % 360) + 360) % 360, s, l));
+    const hues = getHarmonyHues(baseHue, type);
+    return hues.map((h) => hslToHex(h, s, l));
+}
+
+/**
+ * Compute harmony colors in perceptual OKLCH at uniform lightness and chroma
+ * @param {number} baseHue
+ * @param {string} type
+ * @param {number} C chroma (default 0.16)
+ * @param {number} L lightness (default 0.68)
+ * @returns {string[]} array of hex colors
+ */
+export function getHarmonyColorsOklch(baseHue, type, C = 0.16, L = 0.68) {
+    const hues = getHarmonyHues(baseHue, type);
+    return hues.map((h) => oklchToHex(L, C, h));
+}
+
+/**
+ * Normalize 3D light (x, z) positions into top-down polar rig coordinates for diagram overlays.
+ * Supports both preset light configs and Three.js Light instances.
+ * @param {Array} lights
+ * @returns {Array<{id:string,type:string,label:string|object,angleDeg:number,radiusNorm:number,color:string,intensity:number,enabled:boolean}>}
+ */
+export function computeLightRigAngles(lights = []) {
+    if (!Array.isArray(lights)) return [];
+    const maxRadius = 4;
+
+    return lights.map((light, index) => {
+        const id = light.id || light.userData?.key || light.name || `light-${index}`;
+        const type = light.userData?.type || light.type || 'point';
+        const label = light.userData?.displayName || light.name || id;
+        const pos = light.position || { x: 0, y: 0, z: 0 };
+        const x = Number(pos.x) || 0;
+        const z = Number(pos.z) || 0;
+        const dist = Math.hypot(x, z);
+        const radiusNorm = Math.min(1, dist / maxRadius);
+        const angleDeg = dist < 1e-6 ? 0 : normalizeHue((Math.atan2(x, -z) * 180) / Math.PI);
+
+        let color = '#ffffff';
+        if (typeof light.color === 'string') {
+            color = light.color;
+        } else if (light.color && typeof light.color.getHexString === 'function') {
+            color = `#${light.color.getHexString()}`;
+        }
+
+        const intensity = typeof light.intensity === 'number' ? light.intensity : 1;
+        const enabled =
+            light.userData?.enabled !== undefined
+                ? Boolean(light.userData.enabled)
+                : light.visible !== undefined
+                  ? Boolean(light.visible)
+                  : light.enabled !== false;
+
+        return {
+            id,
+            type,
+            label,
+            angleDeg,
+            radiusNorm,
+            color,
+            intensity,
+            enabled
+        };
+    });
 }
 
 /**
@@ -178,9 +545,9 @@ export function getHarmonyColors(baseHue, type, s = 0.7, l = 0.5) {
  * @returns {number}
  */
 export function relativeLuminance(r, g, b) {
-    const [rs, gs, bs] = [r, g, b].map(c => {
-        c /= 255;
-        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    const [rs, gs, bs] = [r, g, b].map((c) => {
+        const v = finiteOrZero(c) / 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     });
     return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
 }
@@ -208,7 +575,7 @@ export function contrastRatio(hex1, hex2) {
  * @returns {string} 'warm' | 'cool' | 'neutral'
  */
 export function hueTemperature(hue) {
-    const h = ((hue % 360) + 360) % 360;
+    const h = normalizeHue(hue);
     if (h >= 330 || h <= 30) return 'warm';
     if (h >= 90 && h <= 150) return 'cool';
     if (h >= 210 && h <= 270) return 'cool';
@@ -224,17 +591,35 @@ export function hueTemperature(hue) {
  * @returns {string}
  */
 export function hueName(hue, lang = 'es') {
-    const h = ((hue % 360) + 360) % 360;
+    const h = normalizeHue(hue);
     const names = {
         es: [
-            [0, 'Rojo'], [30, 'Naranja'], [60, 'Amarillo'], [90, 'Verde lima'],
-            [120, 'Verde'], [150, 'Verde mar'], [180, 'Cian'], [210, 'Azul cielo'],
-            [240, 'Azul'], [270, 'Violeta'], [300, 'Magenta'], [330, 'Rosa']
+            [0, 'Rojo'],
+            [30, 'Naranja'],
+            [60, 'Amarillo'],
+            [90, 'Verde lima'],
+            [120, 'Verde'],
+            [150, 'Verde mar'],
+            [180, 'Cian'],
+            [210, 'Azul cielo'],
+            [240, 'Azul'],
+            [270, 'Violeta'],
+            [300, 'Magenta'],
+            [330, 'Rosa']
         ],
         en: [
-            [0, 'Red'], [30, 'Orange'], [60, 'Yellow'], [90, 'Lime'],
-            [120, 'Green'], [150, 'Sea Green'], [180, 'Cyan'], [210, 'Sky Blue'],
-            [240, 'Blue'], [270, 'Violet'], [300, 'Magenta'], [330, 'Pink']
+            [0, 'Red'],
+            [30, 'Orange'],
+            [60, 'Yellow'],
+            [90, 'Lime'],
+            [120, 'Green'],
+            [150, 'Sea Green'],
+            [180, 'Cyan'],
+            [210, 'Sky Blue'],
+            [240, 'Blue'],
+            [270, 'Violet'],
+            [300, 'Magenta'],
+            [330, 'Pink']
         ]
     };
     const list = names[lang] || names.es;

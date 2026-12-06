@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-    getPresetNames,
-    getPreset,
-    getAllPresets
-} from '../src/presets.js';
+import { getPresetNames, getPreset, getAllPresets } from '../src/presets.js';
 
 describe('presets', () => {
     it('getPresetNames returns 8 names', () => {

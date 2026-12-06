@@ -1,11 +1,19 @@
-import { Scene, Color, FogExp2, PerspectiveCamera, WebGLRenderer, PCFSoftShadowMap, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import {
+    Scene,
+    Color,
+    FogExp2,
+    PerspectiveCamera,
+    WebGLRenderer,
+    PCFSoftShadowMap,
+    ACESFilmicToneMapping,
+    SRGBColorSpace
+} from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { createPortraitModel, createEnvironment, setBackdropColor } from './src/model.js';
+import { createPortraitModel, createEnvironment } from './src/model.js';
 import { LightingSystem } from './src/lighting.js';
 import { UI } from './src/ui.js';
 import { appEvents } from './src/utils/events.js';
 import { parseRuntimeConfig } from './src/runtime.js';
-import { getHarmonyColors } from './src/utils/color.js';
 
 const runtimeConfig = parseRuntimeConfig();
 document.documentElement.lang = runtimeConfig.language;
@@ -18,12 +26,7 @@ scene.background = new Color(0x080810);
 scene.fog = new FogExp2(0x080810, 0.04);
 
 // Camera
-const camera = new PerspectiveCamera(
-    40,
-    window.innerWidth / window.innerHeight,
-    0.1,
-    100
-);
+const camera = new PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(2.5, 2.2, 5.5);
 camera.lookAt(0, 1.65, 0);
 
@@ -59,7 +62,7 @@ appEvents.on('resetControls', () => {
 });
 
 // Create model and environment
-const model = createPortraitModel(scene);
+createPortraitModel(scene);
 const environment = createEnvironment(scene);
 
 // Lighting system with drag support
@@ -67,70 +70,64 @@ const lightingSystem = new LightingSystem(scene, camera, renderer);
 lightingSystem.setAmbientLight(environment.ambientLight);
 
 let renderRequested = false;
+let lastFrameTime = performance.now();
 
-function render() {
+function render(now = performance.now()) {
     renderRequested = false;
+    const dt = Math.min(Math.max((now - lastFrameTime) / 1000, 0), 0.1);
+    lastFrameTime = now;
+
+    if (lightingSystem.isTransitioning) {
+        lightingSystem.updateTransition(dt);
+    }
+
     controls.update();
     lightingSystem.updateHelpers();
     renderer.render(scene, camera);
+
+    if (lightingSystem.isTransitioning) {
+        requestRenderIfNotRequested();
+    }
 }
 
 function requestRenderIfNotRequested() {
     if (!renderRequested) {
         renderRequested = true;
+        lastFrameTime = performance.now();
         requestAnimationFrame(render);
     }
 }
 
-// Export function to UI via EventBus instead of window
 appEvents.on('requestRender', requestRenderIfNotRequested);
 
 appEvents.on('forceRenderSync', () => {
+    if (lightingSystem.isTransitioning) {
+        lightingSystem.updateTransition(0.5);
+    }
+    lightingSystem.updateHelpers();
     renderer.render(scene, camera);
 });
 
 controls.addEventListener('change', requestRenderIfNotRequested);
 
-// Disable orbit controls when dragging lights
-lightingSystem.onLightDragStart = (lightName) => {
+lightingSystem.onLightDragStart = () => {
     controls.enabled = false;
     requestRenderIfNotRequested();
 };
 
-lightingSystem.onLightDragEnd = (lightName) => {
+lightingSystem.onLightDragEnd = () => {
     controls.enabled = true;
     requestRenderIfNotRequested();
 };
 
-// UI - pass lighting system for drag updates
+// UI - pass lighting system for drag, harmony, CVD, and practice export updates
 const ui = new UI(lightingSystem, scene, renderer, environment, runtimeConfig);
 
-appEvents.on('presetLoaded', (preset) => {
-    if (preset.baseHue === undefined || !preset.harmonyType) return;
-
-    const harmonies = getHarmonyColors(preset.baseHue, preset.harmonyType);
-    if (harmonies.length === 0) return;
-
-    setBackdropColor(scene, environment, harmonies[0]);
-
-    const keyConfig = preset.lights?.find(l => l.type === 'key');
-    const fillConfig = preset.lights?.find(l => l.type === 'fill');
-
-    if (keyConfig) {
-        lightingSystem.updateLightColor(keyConfig.id, harmonies[0]);
-    }
-    if (fillConfig && harmonies.length > 1) {
-        lightingSystem.updateLightColor(fillConfig.id, harmonies[1]);
-    }
-});
-
-// Connect drag events to UI updates
 lightingSystem.onLightDrag = (lightName, position) => {
     ui.onLightDragged(lightName, position);
     requestRenderIfNotRequested();
 };
 
-// Wire up light system changes to trigger render
 lightingSystem.onChange = requestRenderIfNotRequested;
 
 // Resize handler
@@ -141,9 +138,8 @@ window.addEventListener('resize', () => {
         const aspect = window.innerWidth / window.innerHeight;
         camera.aspect = aspect;
 
-        // Adjust FOV for portrait mobile screens
         if (aspect < 1) {
-            camera.fov = 40 + (1 - aspect) * 20; // Increase FOV as it gets narrower
+            camera.fov = 40 + (1 - aspect) * 20;
         } else {
             camera.fov = 40;
         }
@@ -154,16 +150,14 @@ window.addEventListener('resize', () => {
     }, 100);
 });
 
-// Note: exposure input is handled in UI class to avoid duplicate listeners
-
 // PWA Service Worker Registration is handled centrally by vite-plugin-pwa auto injection.
 
 requestRenderIfNotRequested();
 
-// Debug exports (development only)
 if (import.meta.env.DEV) {
     window.scene = scene;
     window.camera = camera;
     window.lightingSystem = lightingSystem;
     window.renderer = renderer;
+    window.ui = ui;
 }

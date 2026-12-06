@@ -3,8 +3,18 @@
   "private": true,
   "version": "1.0.0",
   "productName": "ChromaLab",
-  "description": "Laboratorio virtual interactivo para aprender teoría del color a través de una escena 3D",
-  "author": "Néstor De León - UPCA",
+  "description": "Open virtual 3D laboratory for learning color theory, perceptual harmony, and studio lighting",
+  "keywords": [
+    "color-theory",
+    "oklch",
+    "threejs",
+    "lighting",
+    "3d",
+    "education",
+    "accessibility",
+    "cvd"
+  ],
+  "author": "Néstor De León",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -12,16 +22,20 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "husky"
   },
   "devDependencies": {
+    "husky": "^9.1.7",
     "jsdom": "^28.1.0",
-    "rollup-plugin-visualizer": "^5.12.0",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
     "vite": "^7.2.4",
     "vite-plugin-pwa": "^1.2.0",
-    "vitest": "^1.6.0"
+    "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@google/genai": "^3.5.0",
     "three": "^0.182.0"
   }
 }

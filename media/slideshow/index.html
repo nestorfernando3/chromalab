@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>ChromaLab — Color &amp; Lighting Teaching Deck</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #0b0b10;
+        color: #f4f4f8;
+        font-family: "Outfit", sans-serif;
+      }
+      .scene-frame {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        padding: 88px 136px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 26px;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        background:
+          radial-gradient(circle at 80% 22%, rgba(196, 30, 58, 0.16), transparent 50%), #0b0b10;
+      }
+      .kicker {
+        font-family: "Space Mono", monospace;
+        font-size: 40px;
+        font-weight: 700;
+        color: #ff7a90;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .slide-title {
+        font-size: 72px;
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.025em;
+        color: #ffffff;
+      }
+      .slide-lead {
+        font-size: 42px;
+        line-height: 1.38;
+        color: #d0d0e0;
+        max-width: 1520px;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 44px;
+        align-items: center;
+      }
+      .points {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .point-card {
+        padding: 22px 26px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        font-size: 40px;
+        line-height: 1.34;
+        color: #f4f4f8;
+      }
+      .frag {
+        opacity: 0;
+      }
+      .plate-box {
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        border-radius: 20px;
+        overflow: hidden;
+        border: 2px solid rgba(255, 255, 255, 0.18);
+        background: #07070c;
+      }
+      .plate-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .cover-row {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+      .cover-icon {
+        width: 96px;
+        height: 96px;
+        border-radius: 22px;
+      }
+      .hotspot-hint {
+        display: inline-block;
+        align-self: flex-start;
+        padding: 16px 28px;
+        border-radius: 14px;
+        background: rgba(196, 30, 58, 0.24);
+        border: 2px solid rgba(255, 122, 144, 0.6);
+        color: #ffdbe2;
+        font-size: 40px;
+        font-weight: 700;
+      }
+      .branch-badge {
+        align-self: flex-start;
+        padding: 12px 24px;
+        border-radius: 999px;
+        background: rgba(0, 173, 180, 0.2);
+        border: 1px solid rgba(0, 173, 180, 0.55);
+        color: #9bf6fa;
+        font-size: 40px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="root"
+      data-start="0"
+      data-duration="120"
+      data-width="1920"
+      data-height="1080"
+    >
+      <script type="application/hyperframes-slideshow+json">
+        {
+          "slides": [
+            {
+              "sceneId": "cover",
+              "notes": "Welcome learners. ChromaLab is an open, 100% static 3D color and lighting laboratory usable on desktop or mobile."
+            },
+            {
+              "sceneId": "hsv-oklch",
+              "fragments": [10.4, 10.7],
+              "notes": "Compare HSL lightness against perceptual OKLCH. Click the hotspot region to inspect the OKLCH math branch.",
+              "hotspots": [
+                {
+                  "id": "hs-oklch",
+                  "label": "Deep Dive: Why OKLCH beats HSL",
+                  "target": "oklch-deep-dive",
+                  "region": { "x": 8, "y": 74, "w": 42, "h": 14 }
+                }
+              ]
+            },
+            {
+              "sceneId": "complementary",
+              "fragments": [20.4, 20.7],
+              "notes": "Contrast teal-amber polarity in Blade Runner 2049 with Barranquilla pico hand-painted signage."
+            },
+            {
+              "sceneId": "analogous-triadic",
+              "fragments": [30.4, 30.7],
+              "notes": "Explain how 60-30-10 hierarchy turns a loud triad into structured visual architecture."
+            },
+            {
+              "sceneId": "simultaneous-contrast",
+              "fragments": [40.4, 40.7],
+              "notes": "Demonstrate Chevreul surround shift: keep lamps untouched and toggle backdrops while checking Mono mode."
+            },
+            {
+              "sceneId": "semiotics-temperature",
+              "fragments": [50.4, 50.7],
+              "notes": "Connect cultural context (cinema and Caribbean dusk sodium warmth) with 2700K vs 6500K spatial depth."
+            },
+            {
+              "sceneId": "cvd-accessibility",
+              "fragments": [60.4, 60.7],
+              "notes": "Run Protanopia, Deuteranopia, Tritanopia, and Mono checks before finalizing any lighting rig."
+            },
+            {
+              "sceneId": "apartment-4a",
+              "fragments": [70.4, 70.7],
+              "notes": "Show how studio three-point rigs interact with practical Living, Study, and Kitchen fixtures. Click the hotspot for zone specs.",
+              "hotspots": [
+                {
+                  "id": "hs-zones",
+                  "label": "Inspect Apartment 4A Zone Specs",
+                  "target": "apartment-zones",
+                  "region": { "x": 8, "y": 74, "w": 42, "h": 14 }
+                }
+              ]
+            },
+            {
+              "sceneId": "studio-workflow",
+              "fragments": [80.4, 80.7],
+              "notes": "Review Practice Sheet PNG export (HEX/HSL/OKLCH) and the optional keyless or BYOK Gemini Socratic tutor."
+            },
+            {
+              "sceneId": "closing",
+              "notes": "Bridge virtual polar angles and Key/Fill ratios straight onto real sets with diffusers and gels."
+            }
+          ],
+          "slideSequences": [
+            {
+              "id": "oklch-deep-dive",
+              "label": "Why OKLCH Matters",
+              "slides": [
+                {
+                  "sceneId": "oklch-math",
+                  "notes": "Branch slide: explain equal OKLCH L=68% across blue and yellow plus sRGB gamut bisection."
+                }
+              ]
+            },
+            {
+              "id": "apartment-zones",
+              "label": "Apartment 4A Zone Presets",
+              "slides": [
+                {
+                  "sceneId": "zone-specs",
+                  "notes": "Branch slide: detail Living, Study, Kitchen Kelvin presets and 0% idle GPU render stop."
+                }
+              ]
+            }
+          ]
+        }
+      </script>
+
+      <div
+        id="scene-cover"
+        class="scene-frame clip"
+        data-composition-id="cover"
+        data-label="00 · Cover"
+        data-start="0"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <div class="cover-row">
+          <img class="cover-icon" src="assets/icon-192.png" alt="ChromaLab emblem" />
+          <span class="kicker">Open Virtual Laboratory</span>
+        </div>
+        <h1 class="slide-title">ChromaLab: Color &amp; Lighting in 3D</h1>
+        <p class="slide-lead">
+          Eight open lessons bridging perceptual color science, three-point studio rigs,
+          architectural space, and cultural visual literacy.
+        </p>
+      </div>
+
+      <div
+        id="scene-hsv-oklch"
+        class="scene-frame clip"
+        data-composition-id="hsv-oklch"
+        data-label="01 · Hue, Saturation & OKLCH"
+        data-start="10"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">01 · Foundations</span>
+        <h2 class="slide-title">Hue, Saturation &amp; Perceptual OKLCH</h2>
+        <div class="split">
+          <div class="points">
+            <div id="frag-hsv-1" class="point-card frag">
+              HSL hides brightness mismatches between yellow and blue at equal L%.
+            </div>
+            <div id="frag-hsv-2" class="point-card frag">
+              OKLCH keeps perceived lightness steady across the entire 360° wheel.
+            </div>
+          </div>
+          <div class="plate-box">
+            <img src="assets/studio-oklch.png" alt="3D OKLCH Solid in ChromaLab" />
+          </div>
+        </div>
+        <div class="hotspot-hint">Explore OKLCH Solid Math →</div>
+      </div>
+
+      <div
+        id="scene-complementary"
+        class="scene-frame clip"
+        data-composition-id="complementary"
+        data-label="02 · Complementary Polarity"
+        data-start="20"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">02 · Basic Harmony</span>
+        <h2 class="slide-title">Complementary Contrast Without Fatigue</h2>
+        <div class="split">
+          <div class="points">
+            <div id="frag-comp-1" class="point-card frag">
+              Blade Runner 2049: teal-amber polarity separates skin from haze.
+            </div>
+            <div id="frag-comp-2" class="point-card frag">
+              Caribbean picó signage: electric cyan vs vermilion cuts night penumbra.
+            </div>
+          </div>
+          <div class="plate-box">
+            <img src="assets/studio-hero.png" alt="Complementary Rig in Studio" />
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-analogous-triadic"
+        class="scene-frame clip"
+        data-composition-id="analogous-triadic"
+        data-label="03 · Analogous & Triadic"
+        data-start="30"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">03 · Harmony Geometry</span>
+        <h2 class="slide-title">Analogous Flow &amp; 60-30-10 Triads</h2>
+        <div class="points">
+          <div id="frag-ana-1" class="point-card frag">
+            Analogous neighbors (Moonlight, In the Mood for Love) rely on rim angles for separation.
+          </div>
+          <div id="frag-ana-2" class="point-card frag">
+            Triadic posters (Suspiria, Carnival textiles) need 60% dominant, 30% support, 10%
+            accent.
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-simultaneous-contrast"
+        class="scene-frame clip"
+        data-composition-id="simultaneous-contrast"
+        data-label="04 · Simultaneous Contrast"
+        data-start="40"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">04 · Perception</span>
+        <h2 class="slide-title">Chevreul Surround &amp; Chiaroscuro</h2>
+        <div class="points">
+          <div id="frag-con-1" class="point-card frag">
+            A neutral gray face shifts darker against bright walls and brighter against black.
+          </div>
+          <div id="frag-con-2" class="point-card frag">
+            From Rembrandt portraiture to tropical midday doorways, surround defines tone.
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-semiotics-temperature"
+        class="scene-frame clip"
+        data-composition-id="semiotics-temperature"
+        data-label="05 · Semiotics & Temperature"
+        data-start="50"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">05 · Culture &amp; Space</span>
+        <h2 class="slide-title">Color as Situated Sign &amp; Depth</h2>
+        <div class="points">
+          <div id="frag-sem-1" class="point-card frag">
+            Warm tungsten (2700K) advances toward the lens; cool skylight (6500K) recedes.
+          </div>
+          <div id="frag-sem-2" class="point-card frag">
+            Paris, Texas neon and Caribbean verbena lighting turn hue into narrative tension.
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-cvd-accessibility"
+        class="scene-frame clip"
+        data-composition-id="cvd-accessibility"
+        data-label="06 · CVD & Value"
+        data-start="60"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">06 · Visual Accessibility</span>
+        <h2 class="slide-title">One-Click CVD &amp; Mono Verification</h2>
+        <div class="split">
+          <div class="points">
+            <div id="frag-cvd-1" class="point-card frag">
+              Brettel / Vienot matrices simulate Protanopia, Deuteranopia, and Tritanopia live.
+            </div>
+            <div id="frag-cvd-2" class="point-card frag">
+              Mono mode strips hue away so you can audit pure luminance modeling.
+            </div>
+          </div>
+          <div class="plate-box">
+            <img src="assets/studio-cvd.png" alt="Deuteranopia Simulation on Studio Still Life" />
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-apartment-4a"
+        class="scene-frame clip"
+        data-composition-id="apartment-4a"
+        data-label="07 · Apartment 4A"
+        data-start="70"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">07 · Architectural Lab</span>
+        <h2 class="slide-title">Apartment 4A &amp; Practical Zones</h2>
+        <div class="split">
+          <div class="points">
+            <div id="frag-apt-1" class="point-card frag">
+              Test all 8 color lessons overhead while controlling living, study, and kitchen lamps.
+            </div>
+            <div id="frag-apt-2" class="point-card frag">
+              Stops GPU rendering when idle and adapts cleanly to mobile dual-stick touch.
+            </div>
+          </div>
+          <div class="plate-box">
+            <img src="assets/apartment-walk.png" alt="Apartment 4A Walk-Through" />
+          </div>
+        </div>
+        <div class="hotspot-hint">Inspect Apartment Zone Specs →</div>
+      </div>
+
+      <div
+        id="scene-studio-workflow"
+        class="scene-frame clip"
+        data-composition-id="studio-workflow"
+        data-label="08 · Export & Tutor"
+        data-start="80"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">08 · Critique &amp; Delivery</span>
+        <h2 class="slide-title">Practice Sheets &amp; Optional BYOK Tutor</h2>
+        <div class="split">
+          <div class="points">
+            <div id="frag-wrk-1" class="point-card frag">
+              Export 1600×1000 PNG sheets with HEX, HSL, OKLCH readouts and semiotic notes.
+            </div>
+            <div id="frag-wrk-2" class="point-card frag">
+              Run keyless self-critique offline, or paste your own Gemini key for Socratic dialogue.
+            </div>
+          </div>
+          <div class="plate-box">
+            <img src="assets/studio-tutor.png" alt="Keyless Formative Tutor Dialog" />
+          </div>
+        </div>
+      </div>
+
+      <div
+        id="scene-closing"
+        class="scene-frame clip"
+        data-composition-id="closing"
+        data-label="09 · Physical Bridge"
+        data-start="90"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="kicker">09 · Studio Transfer</span>
+        <h2 class="slide-title">From Virtual Rig to Physical Set</h2>
+        <p class="slide-lead">
+          Carry polar rig angles into lamp stands, Key/Fill ratios into distance or bounce cards,
+          and OKLCH swatches into gels and RGBWW panels. Open MIT access for everyone.
+        </p>
+      </div>
+
+      <div
+        id="scene-oklch-math"
+        class="scene-frame clip"
+        data-composition-id="oklch-math"
+        data-label="Branch · OKLCH Math"
+        data-start="100"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="branch-badge">Branch · Perceptual Color</span>
+        <h2 class="slide-title">Why OKLCH Prevents False Value Balance</h2>
+        <p class="slide-lead">
+          ChromaLab converts sRGB into linear light and Björn Ottosson OKLab matrices, bisecting
+          chroma onto the sRGB gamut boundary so L and hue never drift when colors clip.
+        </p>
+      </div>
+
+      <div
+        id="scene-zone-specs"
+        class="scene-frame clip"
+        data-composition-id="zone-specs"
+        data-label="Branch · Zone Specs"
+        data-start="110"
+        data-duration="10"
+        data-width="1920"
+        data-height="1080"
+        data-no-timeline="true"
+      >
+        <span class="branch-badge">Branch · Apartment 4A</span>
+        <h2 class="slide-title">Living, Study &amp; Kitchen Lighting Architecture</h2>
+        <p class="slide-lead">
+          Each zone exposes 2700K warm, 4000K neutral, and 6500K cool presets plus custom tinting,
+          while overhead studio rig lamps clamp safely below the 2.7m ceiling.
+        </p>
+      </div>
+
+      <script>
+        (function () {
+          window.__timelines = window.__timelines || {};
+          var tl = gsap.timeline({ paused: true });
+          tl.to({}, { duration: 120 });
+          window.__timelines["root"] = tl;
+        })();
+      </script>
+
+      <script>
+        (function () {
+          var scenes = [
+            { id: "scene-cover", start: 0, end: 10 },
+            { id: "scene-hsv-oklch", start: 10, end: 20 },
+            { id: "scene-complementary", start: 20, end: 30 },
+            { id: "scene-analogous-triadic", start: 30, end: 40 },
+            { id: "scene-simultaneous-contrast", start: 40, end: 50 },
+            { id: "scene-semiotics-temperature", start: 50, end: 60 },
+            { id: "scene-cvd-accessibility", start: 60, end: 70 },
+            { id: "scene-apartment-4a", start: 70, end: 80 },
+            { id: "scene-studio-workflow", start: 80, end: 90 },
+            { id: "scene-closing", start: 90, end: 100 },
+            { id: "scene-oklch-math", start: 100, end: 110 },
+            { id: "scene-zone-specs", start: 110, end: 120 }
+          ];
+          var fragments = [
+            { time: 10.4, id: "frag-hsv-1" },
+            { time: 10.7, id: "frag-hsv-2" },
+            { time: 20.4, id: "frag-comp-1" },
+            { time: 20.7, id: "frag-comp-2" },
+            { time: 30.4, id: "frag-ana-1" },
+            { time: 30.7, id: "frag-ana-2" },
+            { time: 40.4, id: "frag-con-1" },
+            { time: 40.7, id: "frag-con-2" },
+            { time: 50.4, id: "frag-sem-1" },
+            { time: 50.7, id: "frag-sem-2" },
+            { time: 60.4, id: "frag-cvd-1" },
+            { time: 60.7, id: "frag-cvd-2" },
+            { time: 70.4, id: "frag-apt-1" },
+            { time: 70.7, id: "frag-apt-2" },
+            { time: 80.4, id: "frag-wrk-1" },
+            { time: 80.7, id: "frag-wrk-2" }
+          ];
+          function updateVisibility(t) {
+            for (var i = 0; i < scenes.length; i++) {
+              var s = scenes[i];
+              var el = document.getElementById(s.id);
+              if (!el) continue;
+              var active = t >= s.start && t < s.end;
+              el.style.opacity = active ? "1" : "0";
+              el.style.visibility = active ? "visible" : "hidden";
+              el.style.pointerEvents = active ? "auto" : "none";
+            }
+            for (var j = 0; j < fragments.length; j++) {
+              var fEl = document.getElementById(fragments[j].id);
+              if (fEl) {
+                fEl.style.opacity = t >= fragments[j].time ? "1" : "0";
+              }
+            }
+          }
+          window.__hfSetTime = updateVisibility;
+          updateVisibility(0);
+          var root = window.__timelines && window.__timelines["root"];
+          if (root) {
+            root.eventCallback("onUpdate", function () {
+              updateVisibility(root.time());
+            });
+          }
+        })();
+      </script>
+
+      <script>
+        (function () {
+          var totalFrames = 120 * 30;
+          var scenes = [
+            { id: "cover", start: 0, duration: 10 },
+            { id: "hsv-oklch", start: 10, duration: 10 },
+            { id: "complementary", start: 20, duration: 10 },
+            { id: "analogous-triadic", start: 30, duration: 10 },
+            { id: "simultaneous-contrast", start: 40, duration: 10 },
+            { id: "semiotics-temperature", start: 50, duration: 10 },
+            { id: "cvd-accessibility", start: 60, duration: 10 },
+            { id: "apartment-4a", start: 70, duration: 10 },
+            { id: "studio-workflow", start: 80, duration: 10 },
+            { id: "closing", start: 90, duration: 10 },
+            { id: "oklch-math", start: 100, duration: 10 },
+            { id: "zone-specs", start: 110, duration: 10 }
+          ];
+          function postTimeline() {
+            try {
+              parent.postMessage(
+                {
+                  source: "hf-preview",
+                  type: "timeline",
+                  durationInFrames: totalFrames,
+                  scenes: scenes
+                },
+                "*"
+              );
+            } catch {}
+          }
+          if (document.readyState === "complete") setTimeout(postTimeline, 250);
+          else
+            window.addEventListener("load", function () {
+              setTimeout(postTimeline, 250);
+            });
+        })();
+      </script>
+    </div>
+  </body>
+</html>

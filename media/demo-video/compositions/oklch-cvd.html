@@ -1,0 +1,154 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0b0b10;
+      font-family: "Inter", sans-serif;
+    }
+    .oklch-stage {
+      position: absolute;
+      inset: 0;
+      padding: 96px 140px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 32px;
+      background:
+        radial-gradient(circle at 20% 80%, rgba(0, 173, 180, 0.16), transparent 48%), #0b0b10;
+    }
+    .oklch-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 32px;
+    }
+    .oklch-title {
+      font-size: 54px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #f4f4f8;
+    }
+    .oklch-tag {
+      font-family: "Space Mono", monospace;
+      font-size: 28px;
+      color: #ff8599;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 36px;
+    }
+    .plate-card {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 20px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .plate-img-wrap {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #08080d;
+    }
+    .plate-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .plate-caption {
+      font-size: 30px;
+      font-weight: 700;
+      color: #f4f4f8;
+    }
+    .plate-sub {
+      font-size: 28px;
+      line-height: 1.3;
+      color: #bdbdd0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="oklch-cvd" data-width="1920" data-height="1080">
+    <div id="oklch-clip" class="clip oklch-stage" data-start="0" data-duration="4.5">
+      <div id="oklch-header" class="oklch-header">
+        <h2 class="oklch-title">OKLCH &amp; Vision Accessibility</h2>
+        <span class="oklch-tag">02 · Perceptual Rigor</span>
+      </div>
+
+      <div class="split-grid">
+        <div id="plate-oklch" class="plate-card">
+          <div class="plate-img-wrap" data-layout-allow-overflow="true">
+            <img
+              id="img-oklch"
+              class="plate-img"
+              src="assets/studio-oklch.png"
+              alt="3D OKLCH Color Solid"
+            />
+          </div>
+          <div class="plate-caption">3D OKLCH Solid &amp; Capsules</div>
+          <div class="plate-sub">Uniform lightness with cinema and Caribbean references.</div>
+        </div>
+
+        <div id="plate-cvd" class="plate-card">
+          <div class="plate-img-wrap" data-layout-allow-overflow="true">
+            <img
+              id="img-cvd"
+              class="plate-img"
+              src="assets/studio-cvd.png"
+              alt="Deuteranopia & Still Life"
+            />
+          </div>
+          <div class="plate-caption">One-Click CVD &amp; Mono Check</div>
+          <div class="plate-sub">Verify Protanopia, Deuteranopia, Tritanopia, and value live.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#oklch-header",
+      { y: -20, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.45, ease: "power2.out" },
+      0.08
+    );
+    tl.fromTo(
+      "#plate-oklch",
+      { y: 36, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.22
+    );
+    tl.fromTo(
+      "#plate-cvd",
+      { y: 36, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" },
+      0.42
+    );
+    tl.fromTo(
+      ["#img-oklch", "#img-cvd"],
+      { scale: 1 },
+      { scale: 1.05, duration: 3.8, ease: "none" },
+      0.4
+    );
+    tl.to(
+      ["#oklch-header", "#plate-oklch", "#plate-cvd"],
+      {
+        opacity: 0,
+        duration: 0.35,
+        ease: "power2.in"
+      },
+      4.1
+    );
+    window.__timelines["oklch-cvd"] = tl;
+  </script>
+</template>

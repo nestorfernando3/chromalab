@@ -31,7 +31,7 @@ export class SandboxManager {
         const preset = this.getCurrentPreset();
         if (!preset?.isSandbox) return;
 
-        document.querySelectorAll('.sandbox-add-btn').forEach(btn => {
+        document.querySelectorAll('.sandbox-add-btn').forEach((btn) => {
             // Clone to remove stale listeners
             const newBtn = btn.cloneNode(true);
             btn.parentNode.replaceChild(newBtn, btn);
@@ -54,7 +54,7 @@ export class SandboxManager {
         if (!removed) return;
 
         const preset = this.getCurrentPreset();
-        preset.lights = preset.lights.filter(l => l.id !== lightId);
+        preset.lights = preset.lights.filter((l) => l.id !== lightId);
         this.onLightsChanged(null);
     }
 
@@ -71,7 +71,7 @@ export class SandboxManager {
         const preset = this.getCurrentPreset();
         const copy = getAppCopy(this.getLanguage());
 
-        preset.lights.forEach(light => {
+        preset.lights.forEach((light) => {
             const name = localizeValue(light.name, this.getLanguage());
             const role = localizeValue(light.role, this.getLanguage());
 
@@ -87,11 +87,15 @@ export class SandboxManager {
             const children = [dotEl, infoEl];
 
             if (isSandbox) {
-                const deleteBtn = createElement('button', {
-                    className: 'light-delete-btn',
-                    title: copy.sandbox.removeTitle,
-                    'aria-label': copy.sandbox.removeAria
-                }, ['🗑️']);
+                const deleteBtn = createElement(
+                    'button',
+                    {
+                        className: 'light-delete-btn',
+                        title: copy.sandbox.removeTitle,
+                        'aria-label': copy.sandbox.removeAria
+                    },
+                    ['🗑️']
+                );
                 deleteBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     this.removeSandboxLight(light.id);
@@ -99,10 +103,14 @@ export class SandboxManager {
                 children.push(deleteBtn);
             }
 
-            const item = createElement('div', {
-                className: 'light-item',
-                'data-light-id': light.id
-            }, children);
+            const item = createElement(
+                'div',
+                {
+                    className: 'light-item',
+                    'data-light-id': light.id
+                },
+                children
+            );
 
             item.addEventListener('click', (e) => {
                 if (e.target.closest('.light-delete-btn')) return;

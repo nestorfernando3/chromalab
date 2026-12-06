@@ -1,0 +1,128 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"brandTitle","type":"string","label":"Brand Title","default":"ChromaLab"},{"id":"tagline","type":"string","label":"Tagline","default":"Open Virtual 3D Color & Lighting Laboratory"},{"id":"accentColor","type":"color","label":"Accent Color","default":"#c41e3a"}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>ChromaLab — Open 3D Color &amp; Lighting Lab Trailer</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --ground: #0b0b10;
+        --ink: #f4f4f7;
+        --accent: #c41e3a;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--ground);
+        font-family: "Inter", sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--ground);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="22"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div
+        id="intro"
+        data-composition-id="intro"
+        data-composition-src="compositions/intro.html"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="studio"
+        data-composition-id="studio"
+        data-composition-src="compositions/studio.html"
+        data-start="4"
+        data-duration="5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="oklch-cvd"
+        data-composition-id="oklch-cvd"
+        data-composition-src="compositions/oklch-cvd.html"
+        data-start="9"
+        data-duration="4.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="apartment"
+        data-composition-id="apartment"
+        data-composition-src="compositions/apartment.html"
+        data-start="13.5"
+        data-duration="4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="outro"
+        data-composition-id="outro"
+        data-composition-src="compositions/outro.html"
+        data-start="17.5"
+        data-duration="4.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <audio
+        id="bg-music"
+        class="clip"
+        src="assets/chroma-pad.wav"
+        data-start="0"
+        data-duration="22"
+        data-track-index="2"
+        data-volume="0.5"
+        data-fade-in="0.8"
+        data-fade-out="1.4"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const rootTl = gsap.timeline({ paused: true });
+      rootTl.to({}, { duration: 22 });
+      window.__timelines["main"] = rootTl;
+    </script>
+  </body>
+</html>

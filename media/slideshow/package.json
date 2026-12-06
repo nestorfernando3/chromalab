@@ -1,0 +1,9 @@
+{
+  "name": "chromalab-slideshow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "present": "npx --yes hyperframes@0.10.15 present .",
+    "check": "npx --yes hyperframes@0.10.15 check"
+  }
+}

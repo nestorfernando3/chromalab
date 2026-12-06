@@ -1,24 +1,22 @@
+const events = new EventTarget();
+const listeners = new Map();
+
 export const appEvents = {
-    listeners: {},
     on(event, callback) {
-        if (!this.listeners[event]) this.listeners[event] = [];
-        this.listeners[event].push(callback);
+        const wrapper = ({ detail }) => callback(...detail);
+        if (!listeners.has(event)) listeners.set(event, new Map());
+        listeners.get(event).set(callback, wrapper);
+        events.addEventListener(event, wrapper);
     },
+
     off(event, callback) {
-        if (this.listeners[event]) {
-            this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
-        }
+        const wrapper = listeners.get(event)?.get(callback);
+        if (!wrapper) return;
+        events.removeEventListener(event, wrapper);
+        listeners.get(event).delete(callback);
     },
-    once(event, callback) {
-        const wrapper = (...args) => {
-            callback(...args);
-            this.off(event, wrapper);
-        };
-        this.on(event, wrapper);
-    },
+
     emit(event, ...args) {
-        if (this.listeners[event]) {
-            this.listeners[event].forEach(cb => cb(...args));
-        }
+        events.dispatchEvent(new CustomEvent(event, { detail: args }));
     }
 };

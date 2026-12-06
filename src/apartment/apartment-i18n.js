@@ -1,0 +1,279 @@
+import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
+
+const APARTMENT_COPY = {
+    es: {
+        page: {
+            title: 'Apartamento 4A — Laboratorio Virtual de Color e Iluminación | ChromaLab',
+            description:
+                'Explora un apartamento 3D recorrible como laboratorio abierto de teoría del color, armonías e iluminación arquitectónica.'
+        },
+        header: {
+            back: 'Volver al laboratorio',
+            backShort: 'Lab',
+            title: '4A',
+            subtitle: 'Laboratorio Arquitectónico de Color y Luz',
+            renderActive: 'Render activo',
+            renderIdle: 'En reposo (0% GPU)',
+            touchToggle: 'Controles táctiles',
+            touchToggleAria: 'Mostrar u ocultar controles táctiles',
+            languageLabel: 'Idioma',
+            resetView: 'Reiniciar vista',
+            resetViewAria: 'Volver al punto de vista de entrada y reiniciar la cámara',
+            exportUnity: 'Exportar a Unity',
+            exportUnityAria:
+                'Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)'
+        },
+        hud: {
+            prompt: 'Haz clic para explorar en primera persona',
+            move: 'moverse',
+            sprint: 'correr',
+            look: 'mirar',
+            release: 'soltar cursor',
+            loading: 'Construyendo el apartamento...',
+            switchPrompt: 'Pulsa E o haz clic para alternar {zone}'
+        },
+        touch: {
+            moveLabel: 'Mover',
+            lookLabel: 'Mirar',
+            lookHint: 'Desliza para mirar',
+            sprintHint: 'Empuja al borde para correr'
+        },
+        panels: {
+            teachTitle: 'Lecciones de Color',
+            controlsTitle: 'Zonas y Luces',
+            lessonTab: 'Lección',
+            controlsTab: 'Zonas y Luces',
+            expandAria: 'Cambiar altura del panel',
+            teachToggleAria: 'Colapsar o expandir panel de lecciones',
+            controlsToggleAria: 'Colapsar o expandir panel de luces'
+        },
+        teach: {
+            lessonLabel: 'Lección',
+            prev: 'Anterior',
+            next: 'Siguiente',
+            goal: 'Objetivo',
+            observe: 'Qué observar en el espacio',
+            practice: 'Práctica espacial',
+            task: 'Tarea',
+            expected: 'Resultado esperado',
+            palette: 'Paleta de la lección',
+            capsuleHeading: 'Referentes y cápsula',
+            cinemaRef: 'Cine y fotografía',
+            caribbeanRef: 'Gráfica popular y Caribe',
+            perceptualNote: 'Nota perceptual'
+        },
+        controls: {
+            zonesHeading: 'Zonas Prácticas',
+            rigHeading: 'Rig de Estudio (Sala)',
+            rigToggle: 'Activar luces de lección',
+            rigIntensity: 'Intensidad del rig',
+            syncZones: 'Teñir zonas según lección',
+            resetWarm: 'Restaurar luz cálida hogar',
+            zoneEnabled: 'Encendida',
+            zoneIntensity: 'Intensidad',
+            zoneColor: 'Color / Calidez',
+            warm2700: '2700K Cálida',
+            neutral4000: '4000K Neutra',
+            cool6500: '6500K Fría',
+            moodHeading: 'Ambientes de luz',
+            moods: {
+                cozy_2700k: 'Hogar cálido 2700K',
+                gallery_4000k: 'Galería neutra 4000K',
+                daylight_6500k: 'Luz de día 6500K',
+                warm_cool_split: 'Contraste cálido y frío'
+            },
+            kelvinLabel: 'Temperatura de color (K)',
+            viewpointsHeading: 'Puntos de vista',
+            viewpoints: {
+                spawn: 'Entrada',
+                living: 'Sala de estar',
+                study: 'Rincón de estudio',
+                kitchen: 'Cocina e isla'
+            },
+            unityTitle: 'Puente a Unity (opcional)',
+            unityDesc:
+                'Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
+            unityExportBtn: 'Exportar preset JSON',
+            unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.'
+        },
+        zones: {
+            living: {
+                name: 'Sala de estar',
+                desc: 'Lámpara de pie, tres focos empotrados y brillo de TV sobre la mesa de calibración'
+            },
+            study: {
+                name: 'Rincón de estudio',
+                desc: 'Lámpara de escritorio focalizada, monitor y foco de pizarra'
+            },
+            kitchen: {
+                name: 'Cocina e isla',
+                desc: 'Tira LED bajo alacenas, campana, foco de techo y colgantes sobre isla'
+            }
+        }
+    },
+    en: {
+        page: {
+            title: 'Apartment 4A — Open 3D Color & Lighting Lab | ChromaLab',
+            description:
+                'Walk through an interactive 3D apartment configured as an open virtual laboratory for color theory and architectural lighting.'
+        },
+        header: {
+            back: 'Back to studio',
+            backShort: 'Studio',
+            title: '4A',
+            subtitle: 'Architectural Color & Lighting Lab',
+            renderActive: 'Rendering',
+            renderIdle: 'Idle (0% GPU)',
+            touchToggle: 'Touch sticks',
+            touchToggleAria: 'Toggle on-screen touch controls',
+            languageLabel: 'Language',
+            resetView: 'Reset view',
+            resetViewAria: 'Return to the entrance viewpoint and reset the camera',
+            exportUnity: 'Export to Unity',
+            exportUnityAria:
+                'Export the current lighting and camera as a Unity JSON preset (optional)'
+        },
+        hud: {
+            prompt: 'Click to explore in first person',
+            move: 'move',
+            sprint: 'sprint',
+            look: 'look',
+            release: 'release cursor',
+            loading: 'Building the apartment...',
+            switchPrompt: 'Press E or click to toggle {zone}'
+        },
+        touch: {
+            moveLabel: 'Move',
+            lookLabel: 'Look',
+            lookHint: 'Drag to look around',
+            sprintHint: 'Push edge to sprint'
+        },
+        panels: {
+            teachTitle: 'Color Lessons',
+            controlsTitle: 'Zones & Lights',
+            lessonTab: 'Lesson',
+            controlsTab: 'Zones & Lights',
+            expandAria: 'Cycle sheet snap height',
+            teachToggleAria: 'Collapse or expand lessons panel',
+            controlsToggleAria: 'Collapse or expand lighting panel'
+        },
+        teach: {
+            lessonLabel: 'Lesson',
+            prev: 'Previous',
+            next: 'Next',
+            goal: 'Goal',
+            observe: 'What to observe in the room',
+            practice: 'Spatial practice',
+            task: 'Task',
+            expected: 'Expected outcome',
+            palette: 'Lesson palette',
+            capsuleHeading: 'References & Capsule',
+            cinemaRef: 'Cinema & Photography',
+            caribbeanRef: 'Caribbean & Popular Graphics',
+            perceptualNote: 'Perceptual note'
+        },
+        controls: {
+            zonesHeading: 'Practical Zones',
+            rigHeading: 'Studio Rig (Living Area)',
+            rigToggle: 'Enable lesson studio rig',
+            rigIntensity: 'Rig intensity',
+            syncZones: 'Tint zones from lesson',
+            resetWarm: 'Reset warm home lighting',
+            zoneEnabled: 'Power',
+            zoneIntensity: 'Intensity',
+            zoneColor: 'Color / Warmth',
+            warm2700: '2700K Warm',
+            neutral4000: '4000K Neutral',
+            cool6500: '6500K Cool',
+            moodHeading: 'Lighting Moods',
+            moods: {
+                cozy_2700k: 'Warm Home 2700K',
+                gallery_4000k: 'Neutral Gallery 4000K',
+                daylight_6500k: 'Daylight 6500K',
+                warm_cool_split: 'Warm-Cool Split'
+            },
+            kelvinLabel: 'Color temperature (K)',
+            viewpointsHeading: 'Viewpoints',
+            viewpoints: {
+                spawn: 'Entrance',
+                living: 'Living Room',
+                study: 'Study Corner',
+                kitchen: 'Kitchen & Island'
+            },
+            unityTitle: 'Unity Bridge (Optional)',
+            unityDesc:
+                'Download a JSON preset with the rig, zones, Kelvin values, and camera pose for the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
+            unityExportBtn: 'Export JSON preset',
+            unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.'
+        },
+        zones: {
+            living: {
+                name: 'Living Room',
+                desc: 'Floor lamp, three ceiling cans, and TV glow across the calibration table'
+            },
+            study: {
+                name: 'Study Corner',
+                desc: 'Articulated desk task spot, monitor glow, and whiteboard spot'
+            },
+            kitchen: {
+                name: 'Kitchen & Island',
+                desc: 'Under-cabinet LED strip, range hood, ceiling can, and island pendants'
+            }
+        }
+    }
+};
+
+function lookup(source, path) {
+    return String(path || '')
+        .split('.')
+        .reduce(
+            (acc, key) =>
+                acc && Object.prototype.hasOwnProperty.call(acc, key) ? acc[key] : undefined,
+            source
+        );
+}
+
+export function getApartmentCopy(lang = DEFAULT_LANGUAGE) {
+    return APARTMENT_COPY[normalizeLanguage(lang)] || APARTMENT_COPY[DEFAULT_LANGUAGE];
+}
+
+export function getZoneLabel(zoneId, lang = DEFAULT_LANGUAGE) {
+    const copy = getApartmentCopy(lang);
+    return copy.zones[zoneId] || { name: zoneId, desc: '' };
+}
+
+export function applyApartmentTranslations(
+    lang = DEFAULT_LANGUAGE,
+    root = typeof document !== 'undefined' ? document : null
+) {
+    const normalized = normalizeLanguage(lang);
+    const copy = getApartmentCopy(normalized);
+    if (!root) return copy;
+
+    if (root.documentElement) {
+        root.documentElement.lang = normalized;
+    }
+
+    const titleEl = root.querySelector?.('title');
+    if (titleEl) titleEl.textContent = copy.page.title;
+
+    const descEl = root.querySelector?.('meta[name="description"]');
+    if (descEl) descEl.setAttribute('content', copy.page.description);
+
+    root.querySelectorAll?.('[data-i18n]').forEach((el) => {
+        const val = lookup(copy, el.dataset.i18n);
+        if (typeof val === 'string') el.textContent = val;
+    });
+
+    root.querySelectorAll?.('[data-i18n-title]').forEach((el) => {
+        const val = lookup(copy, el.dataset.i18nTitle);
+        if (typeof val === 'string') el.title = val;
+    });
+
+    root.querySelectorAll?.('[data-i18n-aria]').forEach((el) => {
+        const val = lookup(copy, el.dataset.i18nAria);
+        if (typeof val === 'string') el.setAttribute('aria-label', val);
+    });
+
+    return copy;
+}
