@@ -15,8 +15,8 @@ web
 
 ChromaLab is an open virtual 3D laboratory for learning color theory, perceptual harmony (HSL and OKLCH), color-vision-deficiency (CVD) accessibility, and architectural lighting design. It combines two complementary surfaces:
 
-1. **Main Studio (`index.html`):** An interactive 3D lighting rig (Key, Fill, Rim, Background, Spot, Point, Directional, RectAreaLight softbox) over interchangeable 3D subjects (including an OKLCH solid and Studio Still Life) with real-time HSL/OKLCH harmony wheel locking, CVD simulation filters, practice sheet PNG export, and an optional local-first / BYOK Gemini formative tutor.
-2. **Apartamento 4A (`apartment.html`):** A walkable first-person 3D architectural apartment configured as an open color and lighting lab with three controllable practical lighting zones (`living`, `study`, `kitchen`), interactive 3D wall switches, Kelvin color temperature (`1800K–10000K`) and architectural mood presets, a physical chromatic calibration trio (matte diffuse sphere, brushed metallic cylinder, neutral gray card), four viewpoint bookmarks, and an optional Unity URP JSON preset bridge.
+1. **Main Studio (`index.html`):** An interactive 3D lighting rig (Key, Fill, Rim, Background, Spot, Point, Directional, RectAreaLight softbox) over 7 Meshopt/WebP interchangeable 3D subjects (including an OKLCH solid and Studio Still Life) with keyboard-accessible HSL/OKLCH harmony wheel locking, visible sRGB gamut-clipping badge, live linear-light CVD & `Mono` simulation filters, instant A/B lighting comparison, practice sheet PNG export, and an optional offline-first / BYOK Gemini formative tutor (session-only key storage by default, automatically locked inside `<iframe>` / `?embed=true`).
+2. **Apartamento 4A (`apartment.html`):** A walkable first-person 3D architectural apartment configured as an open color and lighting lab with three controllable practical lighting zones (`living`, `study`, `kitchen`), interactive 3D wall switches, continuous `1800K–10000K` per-zone Kelvin sliders (`100K` steps) and architectural mood presets, live linear-light CVD & `Mono` vision simulation on `#apartment-canvas` (HUD intact), instant A/B lighting comparison, a physical chromatic calibration trio (matte diffuse sphere, brushed metallic cylinder, neutral gray card), four viewpoint bookmarks, and an optional lazy-loaded Unity URP JSON preset bridge.
 
 ## Positioning
 
@@ -28,12 +28,12 @@ ChromaLab is an open virtual 3D laboratory for learning color theory, perceptual
 
 - **Bilingual delivery:** Full Spanish (`es`) and English (`en`) UI, lesson pedagogy, spatial tasks, and tooltips persisted via URL parameters or `localStorage`.
 - **Optional companion workflows:** Exports PNG practice sheets with HEX/HSL/OKLCH metadata in the studio, and exports/imports `Apartment4A` JSON lighting + camera presets (`schemaVersion: "1.0.0"`) for creators who also run the optional Unity 2022.3 LTS / Unity 6 URP companion project under `unity/Apartment4A/`.
-- **PWA & static deployment:** Built with Vite (`vite-plugin-pwa`), served both under `/chromalab/` (GitHub Pages) and root `/` static hosting.
+- **PWA, CSP & static deployment:** Built with Vite (`vite-plugin-pwa`, `registerType: 'prompt'`) featuring an accessible update banner (`src/pwa.js`), multi-page (`apartment.html`) offline navigation fallback (`vite.config.js`), and strict per-page Content Security Policy (`index.html` and `apartment.html`, offline-first `font-src 'self'`), served both under `/chromalab/` (GitHub Pages) and root `/` static hosting.
 
 ## Capabilities and Constraints
 
 - **3D Studio & Walkthrough Engine:** Three.js (`0.182.0`) with ACES Filmic tone mapping, soft shadow mapping constrained for mobile WebGL light budgets, and procedural + WebP PBR textures (`public/textures/apartment/*.webp`).
-- **On-Demand Smart Render Scheduler:** `requestAnimationFrame` runs only during active input, camera movement, look gestures, or lighting transitions, returning to `Idle (0% GPU)` once settled.
+- **On-Demand Smart Render Scheduler (Both Surfaces):** Both Main Studio (`createStudioRenderController` in `main.js`, with page-visibility and WebGL context-loss handling) and Apartamento 4A (`createRenderScheduler` in `src/apartment/apartment-lighting.js` / `src/apartment/apartment-main.js`) run `requestAnimationFrame` only during active input, camera orbit/walkthrough movement, look gestures, or lighting transitions, returning to `Idle (0% GPU)` once settled.
 - **No-API Baseline:** Zero backend required; optional Gemini tutor requires explicit user-supplied BYOK key.
 - **Universal Access Invariant:** No institutional exclusivity or proprietary branding anywhere in code, copy, documentation, or exported assets.
 
@@ -45,9 +45,9 @@ ChromaLab is an open virtual 3D laboratory for learning color theory, perceptual
 
 ## Evidence on Hand
 
-- `src/presets.js`: 8 bilingual color theory and lighting lessons with cultural references and pedagogical capsules.
+- `main.js` & `src/`: Main Studio on-demand render controller, `src/presets.js` (8 bilingual color theory and lighting lessons with cultural references and pedagogical capsules), `src/model.js` (7 Meshopt/WebP subjects), `src/lighting.js`, `src/diagram.js` (keyboard HSL/OKLCH wheel & rig radar), `src/ui.js`, `src/onboarding.js`, `src/localization.js`, `src/runtime.js`, `src/pwa.js`, `src/ui/` (`AiTutor.js`, `HarmonyControls.js`, `LessonNavigator.js`, `LightControls.js`, `PracticeExporter.js`, `SandboxManager.js`), and `src/utils/` (`color.js`, `cvd.js`, `dom.js`, `events.js`, `math.js`).
 - `src/apartment/`: Modular walkable apartment engine (`config.js`, `builder.js`, `cityscape.js`, `textures.js`, `walk.js`, `apartment-lighting.js`, `apartment-i18n.js`, `unity-bridge.js`, `apartment-ui.js`, `apartment-main.js`).
-- `tests/*.test.js`: Automated Vitest suite verifying color math, OKLCH/CVD conversions, studio instruments, apartment collision bounds, on-demand render scheduling, and Unity schema parity.
+- `tests/*.test.js`: Automated Vitest suite (16+ test files covering color math, OKLCH/CVD conversions, studio engine/instruments/accessibility, PWA config & UI, CSS consolidation, pedagogy & BYOK tutor, apartment collision bounds, on-demand render scheduling, and Unity schema parity).
 - `docs/guia-pedagogica.md` & `docs/pedagogical-guide.md`: Bilingual instructor and self-study guides.
 
 ## Product Principles
@@ -60,5 +60,5 @@ ChromaLab is an open virtual 3D laboratory for learning color theory, perceptual
 ## Accessibility & Inclusion
 
 - Bilingual Spanish/English parity across all labels, ARIA descriptions, and educational capsules.
-- Live CVD simulation (`Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, `Monochrome`) in the main studio.
+- Live linear-light CVD & monochrome simulation (`Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, `Mono`) on both Main Studio (`index.html`) and Apartamento 4A (`apartment.html`, canvas-only with HUD intact).
 - WCAG AA contrast (`>= 4.5:1` body text, `>= 3:1` large text), `>= 11px` functional typography floor, keyboard focus rings, `prefers-reduced-motion` support, and `>= 44px` touch targets on coarse-pointer devices.

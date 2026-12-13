@@ -52,11 +52,11 @@ ChromaLab is a free, open virtual color and 3D lighting laboratory built for edu
 
 ### Parámetros de URL / URL Query Parameters
 
-| Parameter      | Values                                                                                            | Behavior / Efecto                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `?lang=es\|en` | `es`, `en`                                                                                        | Sets initial language and stays synced between Studio and Apartment 4A / Fija y sincroniza el idioma.          |
-| `?lesson=<id>` | `hsv`, `complementary`, `analogous`, `triadic`, `contrast`, `semiotics`, `temperature`, `sandbox` | Jumps directly to a lesson / Abre directamente la lección indicada.                                            |
-| `?embed=true`  | `true`, `1`, `yes`, `on`                                                                          | LMS / `<iframe>` embed mode: skips onboarding, collapses controls, disables BYOK (offline tutor stays active). |
+| Parameter      | Values                                                                                            | Behavior / Efecto                                                                                                                                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `?lang=es\|en` | `es`, `en`                                                                                        | Sets initial language and stays synced between Studio and Apartment 4A / Fija y sincroniza el idioma.                                                                                                                                                                        |
+| `?lesson=<id>` | `hsv`, `complementary`, `analogous`, `triadic`, `contrast`, `semiotics`, `temperature`, `sandbox` | Jumps directly to a lesson / Abre directamente la lección indicada.                                                                                                                                                                                                          |
+| `?embed=true`  | `true`, `1`, `yes`, `on`                                                                          | LMS / `<iframe>` embed mode — **Studio:** skips onboarding, hides header/footer/tip, collapses Controls (Lessons stay open), disables PWA prompts, and locks BYOK (offline tutor stays active); **Apartment 4A:** suppresses PWA prompts and preserves `?embed=` navigation. |
 
 ### Atajos de teclado y táctil / Keyboard & Touch Controls
 

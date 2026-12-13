@@ -84,7 +84,7 @@ The polar angle and 3D `(x, y, z)` coordinates tell you where to place stands re
 
 ### Unity Bridge (Optional)
 
-Apartment 4A runs completely inside the browser; no prompt in this guide requires installing external software. Optionally, the "Export JSON preset" button in the Zones & Lights panel saves the studio rig, each zone's power, intensity, color, and Kelvin temperature, plus the camera pose. The URP project under `unity/Apartment4A` rebuilds the same architectural floor plan and can import that file for real-time engine experiments. Using it requires your own Unity Hub and Unity Editor installation with an active license under Unity's terms; ChromaLab neither installs Unity nor manages licenses, and no assessment criterion depends on this step (see `unity/Apartment4A/README.md`).
+Apartment 4A runs completely inside the browser; no prompt in this guide requires installing external software. Optionally, the "Export JSON preset" button in the Zones & Lights panel saves the studio rig, each zone's power, intensity, color, and Kelvin temperature, plus the camera pose. The URP project under `unity/Apartment4A` rebuilds the same architectural floor plan and can import that file for real-time engine experiments. Using it requires your own Unity Hub and Unity Editor installation with an active license under Unity's terms; ChromaLab neither installs Unity nor manages licenses, and no assessment criterion depends on this step (see [unity/Apartment4A/README.md](../unity/Apartment4A/README.md)).
 
 ---
 
@@ -94,11 +94,11 @@ Apartment 4A runs completely inside the browser; no prompt in this guide require
 
 Share deep links that launch ChromaLab in a specific language, lesson, or embedded LMS frame (Moodle, Canvas, Google Classroom):
 
-| Parameter          | Accepted values                                                                                   | Behavior                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `?lang=es` or `en` | `es`, `en`                                                                                        | Sets initial UI language and stays synced when switching between 3D Studio and Apartment 4A.              |
-| `?lesson=<id>`     | `hsv`, `complementary`, `analogous`, `triadic`, `contrast`, `semiotics`, `temperature`, `sandbox` | Opens directly on the chosen lesson in 3D Studio or loads that lesson's lighting palette in Apartment 4A. |
-| `?embed=true`      | `true`, `1`, `yes`, `on`                                                                          | LMS / `<iframe>` embed mode: skips onboarding, collapses sidebars, and locks BYOK API key entry.          |
+| Parameter          | Accepted values                                                                                   | Behavior                                                                                                                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `?lang=es` or `en` | `es`, `en`                                                                                        | Sets initial UI language and stays synced when switching between 3D Studio and Apartment 4A.                                                                                                                                                                                                                   |
+| `?lesson=<id>`     | `hsv`, `complementary`, `analogous`, `triadic`, `contrast`, `semiotics`, `temperature`, `sandbox` | Opens directly on the chosen lesson in 3D Studio or loads that lesson's lighting palette in Apartment 4A.                                                                                                                                                                                                      |
+| `?embed=true`      | `true`, `1`, `yes`, `on`                                                                          | LMS / `<iframe>` embed mode: in 3D Studio skips onboarding, hides header/footer/floating tip, collapses the Controls panel (keeping Lessons open), disables PWA prompts, and locks BYOK API key entry (offline tutor stays active); in Apartment 4A suppresses PWA prompts and preserves `?embed=` navigation. |
 
 ### Keyboard & Touch Controls
 

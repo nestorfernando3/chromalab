@@ -29,7 +29,6 @@ const APARTMENT_COPY = {
             prompt: 'Haz clic para explorar en primera persona',
             move: 'moverse',
             sprint: 'correr',
-            look: 'mirar',
             toggleSwitch: 'alternar luz',
             release: 'soltar cursor',
             loading: 'Construyendo el apartamento...',
@@ -39,8 +38,7 @@ const APARTMENT_COPY = {
         touch: {
             moveLabel: 'Mover',
             lookLabel: 'Mirar',
-            lookHint: 'Desliza para mirar',
-            sprintHint: 'Empuja al borde para correr'
+            lookHint: 'Desliza para mirar'
         },
         panels: {
             teachTitle: 'Lecciones de Color',
@@ -112,7 +110,8 @@ const APARTMENT_COPY = {
             unityDesc:
                 'Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
             unityExportBtn: 'Exportar preset JSON',
-            unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.'
+            unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.',
+            unityExportError: 'No se pudo exportar el preset para Unity. Inténtalo de nuevo.'
         },
         announcer: {
             lessonChanged: 'Lección {index} / {total}: {name}',
@@ -170,7 +169,6 @@ const APARTMENT_COPY = {
             prompt: 'Click to explore in first person',
             move: 'move',
             sprint: 'sprint',
-            look: 'look',
             toggleSwitch: 'toggle light',
             release: 'release cursor',
             loading: 'Building the apartment...',
@@ -180,8 +178,7 @@ const APARTMENT_COPY = {
         touch: {
             moveLabel: 'Move',
             lookLabel: 'Look',
-            lookHint: 'Drag to look around',
-            sprintHint: 'Push edge to sprint'
+            lookHint: 'Drag to look around'
         },
         panels: {
             teachTitle: 'Color Lessons',
@@ -253,7 +250,8 @@ const APARTMENT_COPY = {
             unityDesc:
                 'Download a JSON preset with the rig, zones, Kelvin values, and camera pose for the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
             unityExportBtn: 'Export JSON preset',
-            unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.'
+            unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.',
+            unityExportError: 'Could not export the Unity preset. Please try again.'
         },
         announcer: {
             lessonChanged: 'Lesson {index} / {total}: {name}',

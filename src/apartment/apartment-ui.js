@@ -1,5 +1,10 @@
 import { getPreset, getPresetNames } from '../presets.js';
-import { normalizeLanguage, storeLanguage } from '../runtime.js';
+import {
+    buildLocalizedPageHref,
+    normalizeLanguage,
+    storeLanguage,
+    syncLanguageUrl
+} from '../runtime.js';
 import { CVD_MODES, getCvdFilterValues } from '../utils/cvd.js';
 import { clearChildren } from '../utils/dom.js';
 import { MOOD_PRESETS, WARMTH_PRESETS, ZONE_IDS } from './apartment-lighting.js';
@@ -56,6 +61,9 @@ export class ApartmentUI {
         this._lastSwitchPromptTouchMode = null;
         this._activeViewpoint = 'spawn';
         this._unityFeedbackTimer = null;
+        this._pendingBlobRevokes = new Map();
+        this._abortController = new AbortController();
+        this._destroyed = false;
 
         this._cacheElements();
         this._syncCvdFilterDefs();
@@ -148,42 +156,69 @@ export class ApartmentUI {
     }
 
     _bindLanguageSwitch() {
+        const { signal } = this._abortController;
         document.querySelectorAll('.apt-lang-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const nextLang = normalizeLanguage(btn.dataset.lang);
-                if (nextLang === this.lang) return;
-                this.applyLanguage(nextLang);
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    const nextLang = normalizeLanguage(btn.dataset.lang);
+                    if (nextLang === this.lang) return;
+                    this.applyLanguage(nextLang);
+                },
+                { signal }
+            );
         });
     }
 
     _bindHeaderActions() {
-        this.resetViewBtn?.addEventListener('click', () => {
-            this.teleportToViewpoint('spawn');
-        });
+        const { signal } = this._abortController;
+        this.resetViewBtn?.addEventListener(
+            'click',
+            () => {
+                this.teleportToViewpoint('spawn');
+            },
+            { signal }
+        );
 
-        this.exportUnityHeaderBtn?.addEventListener('click', () => {
-            this.exportUnityPreset();
-        });
+        this.exportUnityHeaderBtn?.addEventListener(
+            'click',
+            () => {
+                void this.exportUnityPreset();
+            },
+            { signal }
+        );
 
-        this.exportUnityBtn?.addEventListener('click', () => {
-            this.exportUnityPreset();
-        });
+        this.exportUnityBtn?.addEventListener(
+            'click',
+            () => {
+                void this.exportUnityPreset();
+            },
+            { signal }
+        );
     }
 
     _bindViewpointsAndMoods() {
+        const { signal } = this._abortController;
         this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const vpId = btn.dataset.viewpoint;
-                if (vpId) this.teleportToViewpoint(vpId);
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    const vpId = btn.dataset.viewpoint;
+                    if (vpId) this.teleportToViewpoint(vpId);
+                },
+                { signal }
+            );
         });
 
         this.moodsGrid?.querySelectorAll('[data-mood]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const moodId = btn.dataset.mood;
-                if (moodId) this.applyMoodPreset(moodId);
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    const moodId = btn.dataset.mood;
+                    if (moodId) this.applyMoodPreset(moodId);
+                },
+                { signal }
+            );
         });
     }
 
@@ -219,11 +254,16 @@ export class ApartmentUI {
     }
 
     _bindVisionControls() {
+        const { signal } = this._abortController;
         this.visionGrid?.querySelectorAll('[data-cvd]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const mode = btn.dataset.cvd;
-                if (mode) this.setCvdMode(mode);
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    const mode = btn.dataset.cvd;
+                    if (mode) this.setCvdMode(mode);
+                },
+                { signal }
+            );
         });
     }
 
@@ -251,12 +291,21 @@ export class ApartmentUI {
     }
 
     _bindCompareControls() {
-        this.abStoreBtn?.addEventListener('click', () => {
-            this.storeSnapshotA();
-        });
-        this.abCompareBtn?.addEventListener('click', () => {
-            this.toggleCompareAB();
-        });
+        const { signal } = this._abortController;
+        this.abStoreBtn?.addEventListener(
+            'click',
+            () => {
+                this.storeSnapshotA();
+            },
+            { signal }
+        );
+        this.abCompareBtn?.addEventListener(
+            'click',
+            () => {
+                this.toggleCompareAB();
+            },
+            { signal }
+        );
         this._syncCompareButtons();
     }
 
@@ -353,21 +402,14 @@ export class ApartmentUI {
     }
 
     _resolveStudioBackHref(lang, baseUrl = this._baseUrl ?? import.meta.env?.BASE_URL) {
-        let base = './';
-        if (typeof baseUrl === 'string' && baseUrl.trim()) {
-            base = baseUrl.trim();
-            if (!base.endsWith('/')) base += '/';
-        }
-
         const currentParams = new URLSearchParams(
             typeof window !== 'undefined' && window.location ? window.location.search : ''
         );
-        const nextParams = new URLSearchParams();
-        nextParams.set('lang', normalizeLanguage(lang));
+        const options = { baseUrl };
         if (currentParams.has('embed')) {
-            nextParams.set('embed', currentParams.get('embed'));
+            options.embed = currentParams.get('embed');
         }
-        return `${base}?${nextParams.toString()}`;
+        return buildLocalizedPageHref('./', lang, options);
     }
 
     teleportToViewpoint(viewpointId = 'spawn', { announce = true } = {}) {
@@ -412,72 +454,104 @@ export class ApartmentUI {
         return true;
     }
 
-    async exportUnityPreset() {
-        const { exportApartmentToUnityPreset } = await import('./unity-bridge.js');
-        const lightingState = this.lightingController.getState();
-        const cameraPose = this.getCameraPose
-            ? this.getCameraPose()
-            : {
-                  position: {
-                      x: this.walkController.position.x,
-                      y: this.walkController.eyeHeight,
-                      z: this.walkController.position.z
-                  },
-                  yaw: this.walkController.yaw,
-                  pitch: this.walkController.pitch
-              };
-
-        const payload = exportApartmentToUnityPreset({
-            lightingState,
-            cameraPose,
-            lessonId: lightingState.lessonId
-        });
-
-        const json = JSON.stringify(payload, null, 2);
+    _safeRevokeObjectUrl(url) {
+        if (!url) return;
         try {
+            URL.revokeObjectURL(url);
+        } catch {
+            // Ignore revoke failures in non-browser contexts
+        }
+    }
+
+    _revokeTrackedBlobUrl(url) {
+        if (!this._pendingBlobRevokes.has(url)) return;
+        const timerId = this._pendingBlobRevokes.get(url);
+        clearTimeout(timerId);
+        this._pendingBlobRevokes.delete(url);
+        this._safeRevokeObjectUrl(url);
+    }
+
+    _showUnityFeedback(message) {
+        if (!this.unityFeedbackEl || !message || this._destroyed) return;
+        this.unityFeedbackEl.textContent = message;
+        this.unityFeedbackEl.hidden = false;
+        if (this._unityFeedbackTimer) {
+            clearTimeout(this._unityFeedbackTimer);
+            this._unityFeedbackTimer = null;
+        }
+        this._unityFeedbackTimer = setTimeout(() => {
+            this._unityFeedbackTimer = null;
+            if (this.unityFeedbackEl) this.unityFeedbackEl.hidden = true;
+        }, 5000);
+    }
+
+    async exportUnityPreset() {
+        const copy = getApartmentCopy(this.lang);
+        let url = null;
+        let anchor = null;
+        let scheduledRevoke = false;
+
+        try {
+            const { exportApartmentToUnityPreset } = await import('./unity-bridge.js');
+            if (this._destroyed) return null;
+
+            const lightingState = this.lightingController.getState();
+            const cameraPose = this.getCameraPose
+                ? this.getCameraPose()
+                : {
+                      position: {
+                          x: this.walkController.position.x,
+                          y: this.walkController.eyeHeight,
+                          z: this.walkController.position.z
+                      },
+                      yaw: this.walkController.yaw,
+                      pitch: this.walkController.pitch
+                  };
+
+            const payload = exportApartmentToUnityPreset({
+                lightingState,
+                cameraPose,
+                lessonId: lightingState.lessonId
+            });
+
+            const json = JSON.stringify(payload, null, 2);
             const blob = new Blob([json], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
+            url = URL.createObjectURL(blob);
+            anchor = document.createElement('a');
             anchor.href = url;
             anchor.download = `apartment4a-${payload.lessonId || 'preset'}.json`;
             document.body.appendChild(anchor);
             anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch {
-            // Silent fallback in non-browser test contexts
-        }
 
-        if (this.unityFeedbackEl) {
-            const copy = getApartmentCopy(this.lang);
-            this.unityFeedbackEl.textContent = copy.controls.unityExported;
-            this.unityFeedbackEl.hidden = false;
-            if (this._unityFeedbackTimer) clearTimeout(this._unityFeedbackTimer);
-            this._unityFeedbackTimer = setTimeout(() => {
-                if (this.unityFeedbackEl) this.unityFeedbackEl.hidden = true;
-            }, 5000);
+            if (!this._destroyed) {
+                const trackedUrl = url;
+                const revokeTimer = setTimeout(() => {
+                    this._revokeTrackedBlobUrl(trackedUrl);
+                }, 1000);
+                this._pendingBlobRevokes.set(trackedUrl, revokeTimer);
+                scheduledRevoke = true;
+            }
+
+            this._showUnityFeedback(copy.controls.unityExported);
+            return payload;
+        } catch {
+            this._showUnityFeedback(copy.controls.unityExportError);
+            return null;
+        } finally {
+            if (anchor?.parentNode) {
+                anchor.remove();
+            }
+            if (url && !scheduledRevoke) {
+                this._safeRevokeObjectUrl(url);
+            }
         }
-        return payload;
     }
 
     applyLanguage(lang) {
         this.lang = normalizeLanguage(lang);
         storeLanguage(this.lang);
         applyApartmentTranslations(this.lang);
-
-        if (typeof window !== 'undefined' && window.location && window.history?.replaceState) {
-            try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('lang', this.lang);
-                window.history.replaceState(
-                    window.history.state,
-                    '',
-                    `${url.pathname}${url.search}${url.hash}`
-                );
-            } catch {
-                // Ignore History API restrictions in non-standard contexts
-            }
-        }
+        syncLanguageUrl(this.lang);
 
         const backLink = document.querySelector('.apt-back');
         if (backLink) {
@@ -505,16 +579,25 @@ export class ApartmentUI {
     }
 
     _bindLessonControls() {
-        this.btnPrev?.addEventListener('click', () => {
-            const next =
-                (this.currentLessonIndex - 1 + this.presetIds.length) % this.presetIds.length;
-            this.selectLessonByIndex(next);
-        });
+        const { signal } = this._abortController;
+        this.btnPrev?.addEventListener(
+            'click',
+            () => {
+                const next =
+                    (this.currentLessonIndex - 1 + this.presetIds.length) % this.presetIds.length;
+                this.selectLessonByIndex(next);
+            },
+            { signal }
+        );
 
-        this.btnNext?.addEventListener('click', () => {
-            const next = (this.currentLessonIndex + 1) % this.presetIds.length;
-            this.selectLessonByIndex(next);
-        });
+        this.btnNext?.addEventListener(
+            'click',
+            () => {
+                const next = (this.currentLessonIndex + 1) % this.presetIds.length;
+                this.selectLessonByIndex(next);
+            },
+            { signal }
+        );
 
         this._renderLessonPills();
     }
@@ -630,35 +713,52 @@ export class ApartmentUI {
     }
 
     _bindLightingControls() {
-        this.rigToggle?.addEventListener('change', (e) => {
-            this.lightingController.setRigEnabled(e.target.checked);
-            this.requestRender();
-        });
+        const { signal } = this._abortController;
+        this.rigToggle?.addEventListener(
+            'change',
+            (e) => {
+                this.lightingController.setRigEnabled(e.target.checked);
+                this.requestRender();
+            },
+            { signal }
+        );
 
-        this.rigIntensity?.addEventListener('input', (e) => {
-            const val = Number(e.target.value);
-            this.lightingController.setRigIntensity(val);
-            const pct = `${Math.round(val * 100)}%`;
-            this.rigIntensity.setAttribute('aria-valuetext', pct);
-            if (this.rigIntensityVal) {
-                this.rigIntensityVal.textContent = pct;
-            }
-            this.requestRender();
-        });
+        this.rigIntensity?.addEventListener(
+            'input',
+            (e) => {
+                const val = Number(e.target.value);
+                this.lightingController.setRigIntensity(val);
+                const pct = `${Math.round(val * 100)}%`;
+                this.rigIntensity.setAttribute('aria-valuetext', pct);
+                if (this.rigIntensityVal) {
+                    this.rigIntensityVal.textContent = pct;
+                }
+                this.requestRender();
+            },
+            { signal }
+        );
 
-        this.syncZonesToggle?.addEventListener('change', (e) => {
-            this.lightingController.setSyncZonesWithLesson(e.target.checked);
-            this.syncControlsFromLighting();
-            this.requestRender();
-        });
+        this.syncZonesToggle?.addEventListener(
+            'change',
+            (e) => {
+                this.lightingController.setSyncZonesWithLesson(e.target.checked);
+                this.syncControlsFromLighting();
+                this.requestRender();
+            },
+            { signal }
+        );
 
-        this.resetWarmBtn?.addEventListener('click', () => {
-            this.lightingController.resetWarmLighting();
-            this.syncControlsFromLighting();
-            const copy = getApartmentCopy(this.lang);
-            this.announce(copy.announcer.warmReset);
-            this.requestRender();
-        });
+        this.resetWarmBtn?.addEventListener(
+            'click',
+            () => {
+                this.lightingController.resetWarmLighting();
+                this.syncControlsFromLighting();
+                const copy = getApartmentCopy(this.lang);
+                this.announce(copy.announcer.warmReset);
+                this.requestRender();
+            },
+            { signal }
+        );
 
         this._renderZoneCards();
     }
@@ -991,6 +1091,7 @@ export class ApartmentUI {
     }
 
     _bindPanelsAndSheets() {
+        const { signal } = this._abortController;
         const cycleSheetSnap = (sheetId) => {
             const current = this.sheetSnaps[sheetId] || 'collapsed';
             const curIdx = SNAP_ORDER.indexOf(current);
@@ -1008,54 +1109,72 @@ export class ApartmentUI {
             }
         };
 
-        this.teachSnapBtn?.addEventListener('click', () =>
-            togglePanel(this.teachPanel, this.teachSnapBtn)
+        this.teachSnapBtn?.addEventListener(
+            'click',
+            () => togglePanel(this.teachPanel, this.teachSnapBtn),
+            { signal }
         );
-        this.controlsSnapBtn?.addEventListener('click', () =>
-            togglePanel(this.controlsPanel, this.controlsSnapBtn)
+        this.controlsSnapBtn?.addEventListener(
+            'click',
+            () => togglePanel(this.controlsPanel, this.controlsSnapBtn),
+            { signal }
         );
 
         document.querySelectorAll('[data-switch-sheet]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const targetId = btn.dataset.switchSheet;
-                if (!targetId) return;
-                this.setSheetSnap(targetId, 'half');
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    const targetId = btn.dataset.switchSheet;
+                    if (!targetId) return;
+                    this.setSheetSnap(targetId, 'half');
+                },
+                { signal }
+            );
         });
 
         document.querySelectorAll('[data-sheet-handle]').forEach((handle) => {
             const sheetId = handle.dataset.sheetHandle;
             this._attachSheetGesture(handle, sheetId);
-            handle.addEventListener('keydown', (e) => {
-                if (!this._isMobile()) return;
-                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-                    e.preventDefault();
-                    cycleSheetSnap(sheetId);
-                }
-            });
+            handle.addEventListener(
+                'keydown',
+                (e) => {
+                    if (!this._isMobile()) return;
+                    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                        e.preventDefault();
+                        cycleSheetSnap(sheetId);
+                    }
+                },
+                { signal }
+            );
         });
 
-        document.addEventListener('keydown', (e) => {
-            if (e.key !== 'Escape' || !this._isMobile()) return;
-            const currentSnap = this.sheetSnaps[this.activeSheetId] || 'collapsed';
-            if (currentSnap !== 'collapsed') {
-                const activePanel =
-                    this.activeSheetId === 'teach-panel' ? this.teachPanel : this.controlsPanel;
-                const activeSnapBtn =
-                    this.activeSheetId === 'teach-panel' ? this.teachSnapBtn : this.controlsSnapBtn;
-                const activeBody = activePanel?.querySelector('.apt-panel-body');
-                if (
-                    activeBody &&
-                    document.activeElement &&
-                    activeBody.contains(document.activeElement)
-                ) {
-                    activeSnapBtn?.focus?.();
+        document.addEventListener(
+            'keydown',
+            (e) => {
+                if (e.key !== 'Escape' || !this._isMobile()) return;
+                const currentSnap = this.sheetSnaps[this.activeSheetId] || 'collapsed';
+                if (currentSnap !== 'collapsed') {
+                    const activePanel =
+                        this.activeSheetId === 'teach-panel' ? this.teachPanel : this.controlsPanel;
+                    const activeSnapBtn =
+                        this.activeSheetId === 'teach-panel'
+                            ? this.teachSnapBtn
+                            : this.controlsSnapBtn;
+                    const activeBody = activePanel?.querySelector('.apt-panel-body');
+                    if (
+                        activeBody &&
+                        document.activeElement &&
+                        activeBody.contains(document.activeElement)
+                    ) {
+                        activeSnapBtn?.focus?.();
+                    }
+                    this.setSheetSnap(this.activeSheetId, 'collapsed');
                 }
-                this.setSheetSnap(this.activeSheetId, 'collapsed');
-            }
-        });
+            },
+            { signal }
+        );
 
-        window.addEventListener('resize', () => this._syncSheetLayout());
+        window.addEventListener('resize', () => this._syncSheetLayout(), { signal });
     }
 
     setSheetSnap(sheetId, snap = 'collapsed') {
@@ -1203,6 +1322,7 @@ export class ApartmentUI {
     _attachSheetGesture(handle, sheetId) {
         const sheet = document.getElementById(sheetId);
         if (!sheet) return;
+        const { signal } = this._abortController;
 
         let pointerId = null;
         let startClientY = 0;
@@ -1214,52 +1334,70 @@ export class ApartmentUI {
         let moved = false;
         let offsets = null;
 
-        handle.addEventListener('pointerdown', (e) => {
-            if (!this._isMobile()) return;
-            pointerId = e.pointerId;
-            handle.setPointerCapture?.(pointerId);
+        handle.addEventListener(
+            'pointerdown',
+            (e) => {
+                if (!this._isMobile()) return;
+                pointerId = e.pointerId;
+                try {
+                    handle.setPointerCapture?.(pointerId);
+                } catch {
+                    // Pointer capture may be unsupported or unavailable
+                }
 
-            offsets = this._getSnapOffsets(sheet);
-            const currentSnap = this.sheetSnaps[sheetId] || 'collapsed';
-            startTranslateY = offsets[currentSnap] ?? offsets.collapsed;
-            currentTranslateY = startTranslateY;
-            startClientY = e.clientY;
-            lastClientY = e.clientY;
-            lastTime = e.timeStamp || performance.now();
-            velocityY = 0;
-            moved = false;
+                offsets = this._getSnapOffsets(sheet);
+                const currentSnap = this.sheetSnaps[sheetId] || 'collapsed';
+                startTranslateY = offsets[currentSnap] ?? offsets.collapsed;
+                currentTranslateY = startTranslateY;
+                startClientY = e.clientY;
+                lastClientY = e.clientY;
+                lastTime = e.timeStamp || performance.now();
+                velocityY = 0;
+                moved = false;
 
-            sheet.dataset.swiping = 'true';
-            sheet.style.transform = `translate3d(0, ${startTranslateY}px, 0)`;
-        });
+                sheet.dataset.swiping = 'true';
+                sheet.style.transform = `translate3d(0, ${startTranslateY}px, 0)`;
+            },
+            { signal }
+        );
 
-        handle.addEventListener('pointermove', (e) => {
-            if (e.pointerId !== pointerId || !offsets) return;
-            const dy = e.clientY - startClientY;
-            if (Math.abs(dy) > 5) moved = true;
+        handle.addEventListener(
+            'pointermove',
+            (e) => {
+                if (e.pointerId !== pointerId || !offsets) return;
+                const dy = e.clientY - startClientY;
+                if (Math.abs(dy) > 5) moved = true;
 
-            const rawY = startTranslateY + dy;
-            if (rawY < offsets.expanded) {
-                currentTranslateY = offsets.expanded + (rawY - offsets.expanded) * 0.2;
-            } else if (rawY > offsets.collapsed) {
-                currentTranslateY = offsets.collapsed + (rawY - offsets.collapsed) * 0.2;
-            } else {
-                currentTranslateY = rawY;
-            }
+                const rawY = startTranslateY + dy;
+                if (rawY < offsets.expanded) {
+                    currentTranslateY = offsets.expanded + (rawY - offsets.expanded) * 0.2;
+                } else if (rawY > offsets.collapsed) {
+                    currentTranslateY = offsets.collapsed + (rawY - offsets.collapsed) * 0.2;
+                } else {
+                    currentTranslateY = rawY;
+                }
 
-            const now = e.timeStamp || performance.now();
-            const dt = Math.max(1, now - lastTime);
-            velocityY = (e.clientY - lastClientY) / dt;
-            lastClientY = e.clientY;
-            lastTime = now;
+                const now = e.timeStamp || performance.now();
+                const dt = Math.max(1, now - lastTime);
+                velocityY = (e.clientY - lastClientY) / dt;
+                lastClientY = e.clientY;
+                lastTime = now;
 
-            sheet.style.transform = `translate3d(0, ${currentTranslateY}px, 0)`;
-        });
+                sheet.style.transform = `translate3d(0, ${currentTranslateY}px, 0)`;
+            },
+            { signal }
+        );
 
         const finishDrag = (e) => {
-            if (e.pointerId !== pointerId) return;
+            if (pointerId === null) return;
+            if (e?.pointerId !== undefined && e.pointerId !== pointerId) return;
+            const activePointerId = pointerId;
             pointerId = null;
-            handle.releasePointerCapture?.(e.pointerId);
+            try {
+                handle.releasePointerCapture?.(activePointerId);
+            } catch {
+                // Capture may already have been released or lost
+            }
             delete sheet.dataset.swiping;
             sheet.style.transform = '';
 
@@ -1290,11 +1428,13 @@ export class ApartmentUI {
             this.setSheetSnap(sheetId, targetSnap);
         };
 
-        handle.addEventListener('pointerup', finishDrag);
-        handle.addEventListener('pointercancel', finishDrag);
+        handle.addEventListener('pointerup', finishDrag, { signal });
+        handle.addEventListener('pointercancel', finishDrag, { signal });
+        handle.addEventListener('lostpointercapture', finishDrag, { signal });
     }
 
     _bindTouchControls() {
+        const { signal } = this._abortController;
         const isCoarse =
             typeof window !== 'undefined' &&
             typeof window.matchMedia === 'function' &&
@@ -1305,16 +1445,20 @@ export class ApartmentUI {
         document.body.classList.toggle('touch-controls-disabled', !initialEnabled);
         this.touchToggleBtn?.setAttribute('aria-pressed', String(initialEnabled));
 
-        this.touchToggleBtn?.addEventListener('click', () => {
-            const enabled = document.body.classList.toggle('touch-controls-enabled');
-            document.body.classList.toggle('touch-controls-disabled', !enabled);
-            this.touchToggleBtn.setAttribute('aria-pressed', String(enabled));
-            if (this._lastSwitchPromptZone) {
-                const zone = this._lastSwitchPromptZone;
-                this._lastSwitchPromptZone = null;
-                this.setSwitchPrompt(zone, { touchMode: enabled });
-            }
-        });
+        this.touchToggleBtn?.addEventListener(
+            'click',
+            () => {
+                const enabled = document.body.classList.toggle('touch-controls-enabled');
+                document.body.classList.toggle('touch-controls-disabled', !enabled);
+                this.touchToggleBtn.setAttribute('aria-pressed', String(enabled));
+                if (this._lastSwitchPromptZone) {
+                    const zone = this._lastSwitchPromptZone;
+                    this._lastSwitchPromptZone = null;
+                    this.setSwitchPrompt(zone, { touchMode: enabled });
+                }
+            },
+            { signal }
+        );
 
         // Left-thumb virtual joystick
         if (this.joyPad && this.joyKnob) {
@@ -1342,37 +1486,56 @@ export class ApartmentUI {
                 this.requestRender();
             };
 
-            this.joyPad.addEventListener('pointerdown', (e) => {
-                if (joyPointerId !== null) return;
-                e.preventDefault();
-                joyPointerId = e.pointerId;
-                this.joyPad.setPointerCapture?.(joyPointerId);
-                this.joyPad.classList.add('dragging');
-                const ring = this.joyPad.querySelector('.apt-joy-ring') || this.joyPad;
-                const rect = ring.getBoundingClientRect();
-                centerX = rect.left + rect.width / 2;
-                centerY = rect.top + rect.height / 2;
-                updateJoy(e.clientX, e.clientY);
-            });
+            this.joyPad.addEventListener(
+                'pointerdown',
+                (e) => {
+                    if (joyPointerId !== null) return;
+                    e.preventDefault();
+                    joyPointerId = e.pointerId;
+                    try {
+                        this.joyPad.setPointerCapture?.(joyPointerId);
+                    } catch {
+                        // Pointer capture may be unsupported or unavailable
+                    }
+                    this.joyPad.classList.add('dragging');
+                    const ring = this.joyPad.querySelector('.apt-joy-ring') || this.joyPad;
+                    const rect = ring.getBoundingClientRect();
+                    centerX = rect.left + rect.width / 2;
+                    centerY = rect.top + rect.height / 2;
+                    updateJoy(e.clientX, e.clientY);
+                },
+                { signal }
+            );
 
-            this.joyPad.addEventListener('pointermove', (e) => {
-                if (e.pointerId !== joyPointerId) return;
-                e.preventDefault();
-                updateJoy(e.clientX, e.clientY);
-            });
+            this.joyPad.addEventListener(
+                'pointermove',
+                (e) => {
+                    if (e.pointerId !== joyPointerId) return;
+                    e.preventDefault();
+                    updateJoy(e.clientX, e.clientY);
+                },
+                { signal }
+            );
 
             const resetJoy = (e) => {
-                if (e.pointerId !== joyPointerId) return;
+                if (joyPointerId === null) return;
+                if (e?.pointerId !== undefined && e.pointerId !== joyPointerId) return;
+                const activePointerId = joyPointerId;
                 joyPointerId = null;
-                this.joyPad.releasePointerCapture?.(e.pointerId);
+                try {
+                    this.joyPad.releasePointerCapture?.(activePointerId);
+                } catch {
+                    // Capture may already have been released or lost
+                }
                 this.joyPad.classList.remove('dragging', 'sprinting');
                 this.joyKnob.style.transform = '';
                 this.walkController.setVirtualInput(0, 0, false);
                 this.requestRender();
             };
 
-            this.joyPad.addEventListener('pointerup', resetJoy);
-            this.joyPad.addEventListener('pointercancel', resetJoy);
+            this.joyPad.addEventListener('pointerup', resetJoy, { signal });
+            this.joyPad.addEventListener('pointercancel', resetJoy, { signal });
+            this.joyPad.addEventListener('lostpointercapture', resetJoy, { signal });
         }
 
         // Right-side touch-look pad
@@ -1381,38 +1544,74 @@ export class ApartmentUI {
             let lastX = 0;
             let lastY = 0;
 
-            this.lookPad.addEventListener('pointerdown', (e) => {
-                if (lookPointerId !== null) return;
-                e.preventDefault();
-                lookPointerId = e.pointerId;
-                this.lookPad.setPointerCapture?.(lookPointerId);
-                this.lookPad.classList.add('dragging');
-                lastX = e.clientX;
-                lastY = e.clientY;
-            });
+            this.lookPad.addEventListener(
+                'pointerdown',
+                (e) => {
+                    if (lookPointerId !== null) return;
+                    e.preventDefault();
+                    lookPointerId = e.pointerId;
+                    try {
+                        this.lookPad.setPointerCapture?.(lookPointerId);
+                    } catch {
+                        // Pointer capture may be unsupported or unavailable
+                    }
+                    this.lookPad.classList.add('dragging');
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                },
+                { signal }
+            );
 
-            this.lookPad.addEventListener('pointermove', (e) => {
-                if (e.pointerId !== lookPointerId) return;
-                e.preventDefault();
-                const dx = e.clientX - lastX;
-                const dy = e.clientY - lastY;
-                lastX = e.clientX;
-                lastY = e.clientY;
-                this.walkController.setPointerLook(dx * 2.1, dy * 2.1);
-                if (this.onLook) this.onLook();
-                this.requestRender();
-            });
+            this.lookPad.addEventListener(
+                'pointermove',
+                (e) => {
+                    if (e.pointerId !== lookPointerId) return;
+                    e.preventDefault();
+                    const dx = e.clientX - lastX;
+                    const dy = e.clientY - lastY;
+                    lastX = e.clientX;
+                    lastY = e.clientY;
+                    this.walkController.setPointerLook(dx * 2.1, dy * 2.1);
+                    if (this.onLook) this.onLook();
+                    this.requestRender();
+                },
+                { signal }
+            );
 
             const endLook = (e) => {
-                if (e.pointerId !== lookPointerId) return;
+                if (lookPointerId === null) return;
+                if (e?.pointerId !== undefined && e.pointerId !== lookPointerId) return;
+                const activePointerId = lookPointerId;
                 lookPointerId = null;
-                this.lookPad.releasePointerCapture?.(e.pointerId);
+                try {
+                    this.lookPad.releasePointerCapture?.(activePointerId);
+                } catch {
+                    // Capture may already have been released or lost
+                }
                 this.lookPad.classList.remove('dragging');
             };
 
-            this.lookPad.addEventListener('pointerup', endLook);
-            this.lookPad.addEventListener('pointercancel', endLook);
+            this.lookPad.addEventListener('pointerup', endLook, { signal });
+            this.lookPad.addEventListener('pointercancel', endLook, { signal });
+            this.lookPad.addEventListener('lostpointercapture', endLook, { signal });
         }
+    }
+
+    destroy() {
+        if (this._destroyed) return;
+        this._destroyed = true;
+        this._abortController.abort();
+
+        if (this._unityFeedbackTimer) {
+            clearTimeout(this._unityFeedbackTimer);
+            this._unityFeedbackTimer = null;
+        }
+
+        for (const [url, timerId] of this._pendingBlobRevokes.entries()) {
+            clearTimeout(timerId);
+            this._safeRevokeObjectUrl(url);
+        }
+        this._pendingBlobRevokes.clear();
     }
 
     setRenderActive(active) {

@@ -871,6 +871,237 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
             /^Lesson 1:/
         );
     });
+
+    it('removes dead i18n keys hud.look and touch.sprintHint and delegates URL sync to syncLanguageUrl', () => {
+        const es = getApartmentCopy('es');
+        const en = getApartmentCopy('en');
+        expect(es.hud).not.toHaveProperty('look');
+        expect(en.hud).not.toHaveProperty('look');
+        expect(es.touch).not.toHaveProperty('sprintHint');
+        expect(en.touch).not.toHaveProperty('sprintHint');
+        expect(es.controls.unityExportError).toBeTruthy();
+        expect(en.controls.unityExportError).toBeTruthy();
+
+        expect(APARTMENT_UI_SRC).toMatch(
+            /import\s+\{[^}]*syncLanguageUrl[^}]*\}\s+from\s+['"]\.\.\/runtime\.js['"]/
+        );
+        expect(APARTMENT_UI_SRC).not.toContain('history.replaceState');
+    });
+
+    it('destroy() aborts document/window listeners idempotently, clears timers, and revokes pending Blob URLs 1:1', async () => {
+        vi.useFakeTimers();
+        try {
+            mockMatchMedia({ mobile: true, coarse: true, reducedMotion: false });
+            const lightingController = createMockLightingController();
+            const walkController = createMockWalkController();
+            const ui = new ApartmentUI({ lightingController, walkController });
+
+            ui.setSheetSnap('teach-panel', 'half');
+            const teachPanel = document.getElementById('teach-panel');
+            expect(teachPanel.dataset.snap).toBe('half');
+
+            const createObjUrl = vi.fn(() => 'blob:pending-teardown');
+            const revokeObjUrl = vi.fn();
+            URL.createObjectURL = createObjUrl;
+            URL.revokeObjectURL = revokeObjUrl;
+
+            const origCreateElement = document.createElement.bind(document);
+            vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+                const el = origCreateElement(tag);
+                if (tag === 'a') el.click = vi.fn();
+                return el;
+            });
+
+            await ui.exportUnityPreset();
+            const feedback = document.getElementById('apt-unity-feedback');
+            expect(feedback.hidden).toBe(false);
+            expect(createObjUrl).toHaveBeenCalledTimes(1);
+            expect(revokeObjUrl).toHaveBeenCalledTimes(0);
+
+            const syncSpy = vi.spyOn(ui, '_syncSheetLayout');
+            const snapSpy = vi.spyOn(ui, 'setSheetSnap');
+
+            // Idempotent destroy() called twice
+            ui.destroy();
+            ui.destroy();
+
+            // Pending Blob URL revoked immediately and exactly once (1:1)
+            expect(revokeObjUrl).toHaveBeenCalledTimes(1);
+            expect(revokeObjUrl).toHaveBeenCalledWith('blob:pending-teardown');
+
+            // Subsequent global events must not trigger aborted listeners
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            window.dispatchEvent(new Event('resize'));
+            expect(snapSpy).not.toHaveBeenCalled();
+            expect(syncSpy).not.toHaveBeenCalled();
+            expect(teachPanel.dataset.snap).toBe('half');
+
+            // Advancing timers must not double-revoke or mutate hidden feedback state
+            vi.advanceTimersByTime(10000);
+            expect(revokeObjUrl).toHaveBeenCalledTimes(1);
+            expect(feedback.hidden).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('recovers walkController idle state when releasePointerCapture throws or lostpointercapture fires on joystick, touch-look, and sheet handles', () => {
+        mockMatchMedia({ mobile: true, coarse: true, reducedMotion: false });
+        const walkController = createMockWalkController();
+        const requestRender = vi.fn();
+        const ui = new ApartmentUI({
+            lightingController: createMockLightingController(),
+            walkController,
+            requestRender
+        });
+
+        // 1) Joystick: throwing setPointerCapture / releasePointerCapture still zeroes virtual input
+        const joyPad = document.getElementById('apt-joy-move');
+        const joyKnob = document.getElementById('apt-joy-knob');
+        const ring = joyPad.querySelector('.apt-joy-ring');
+        vi.spyOn(ring, 'getBoundingClientRect').mockReturnValue({
+            left: 0,
+            top: 0,
+            width: 100,
+            height: 100,
+            right: 100,
+            bottom: 100,
+            x: 0,
+            y: 0,
+            toJSON: () => ({})
+        });
+        joyPad.setPointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+        joyPad.releasePointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+
+        expect(() =>
+            joyPad.dispatchEvent(
+                createPointerEvent('pointerdown', { pointerId: 1, clientX: 50, clientY: 15 })
+            )
+        ).not.toThrow();
+        expect(joyPad.classList.contains('dragging')).toBe(true);
+        expect(walkController.setVirtualInput).toHaveBeenCalledTimes(1);
+
+        expect(() =>
+            joyPad.dispatchEvent(createPointerEvent('pointerup', { pointerId: 1 }))
+        ).not.toThrow();
+        expect(walkController.setVirtualInput).toHaveBeenLastCalledWith(0, 0, false);
+        expect(joyPad.classList.contains('dragging')).toBe(false);
+        expect(joyKnob.style.transform).toBe('');
+
+        // 2) Joystick: lostpointercapture restores idle state
+        walkController.setVirtualInput.mockClear();
+        joyPad.dispatchEvent(
+            createPointerEvent('pointerdown', { pointerId: 2, clientX: 50, clientY: 10 })
+        );
+        expect(joyPad.classList.contains('dragging')).toBe(true);
+        joyPad.dispatchEvent(createPointerEvent('lostpointercapture', { pointerId: 2 }));
+        expect(walkController.setVirtualInput).toHaveBeenLastCalledWith(0, 0, false);
+        expect(joyPad.classList.contains('dragging')).toBe(false);
+        expect(joyKnob.style.transform).toBe('');
+
+        // 3) Touch-look pad: throwing capture + lostpointercapture cleans dragging state
+        const lookPad = document.getElementById('apt-touch-look');
+        lookPad.setPointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+        lookPad.releasePointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+
+        expect(() =>
+            lookPad.dispatchEvent(
+                createPointerEvent('pointerdown', { pointerId: 3, clientX: 100, clientY: 100 })
+            )
+        ).not.toThrow();
+        expect(lookPad.classList.contains('dragging')).toBe(true);
+        expect(() =>
+            lookPad.dispatchEvent(createPointerEvent('lostpointercapture', { pointerId: 3 }))
+        ).not.toThrow();
+        expect(lookPad.classList.contains('dragging')).toBe(false);
+        lookPad.dispatchEvent(
+            createPointerEvent('pointermove', { pointerId: 3, clientX: 140, clientY: 100 })
+        );
+        expect(walkController.setPointerLook).not.toHaveBeenCalled();
+
+        // 4) Sheet drag handle: throwing capture + lostpointercapture clears swiping state
+        const handle = document.querySelector('[data-sheet-handle="teach-panel"]');
+        const teachPanel = document.getElementById('teach-panel');
+        handle.setPointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+        handle.releasePointerCapture = vi.fn(() => {
+            throw new DOMException('Not found', 'NotFoundError');
+        });
+
+        expect(() =>
+            handle.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 4, clientY: 700 }))
+        ).not.toThrow();
+        expect(teachPanel.dataset.swiping).toBe('true');
+        expect(() =>
+            handle.dispatchEvent(createPointerEvent('lostpointercapture', { pointerId: 4 }))
+        ).not.toThrow();
+        expect(teachPanel.dataset.swiping).toBeUndefined();
+        expect(teachPanel.style.transform).toBe('');
+
+        ui.destroy();
+    });
+
+    it('handles exportUnityPreset() failures cleanly, always detaches anchor, revokes Blob URL 1:1, and shows error feedback', async () => {
+        const lightingController = createMockLightingController();
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController: createMockWalkController(),
+            initialLanguage: 'es'
+        });
+
+        // Case A: anchor.click() throws after URL.createObjectURL succeeds
+        const createObjUrl = vi.fn(() => 'blob:failed-export');
+        const revokeObjUrl = vi.fn();
+        URL.createObjectURL = createObjUrl;
+        URL.revokeObjectURL = revokeObjUrl;
+
+        let createdAnchor = null;
+        const origCreateElement = document.createElement.bind(document);
+        vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+            const el = origCreateElement(tag);
+            if (tag === 'a') {
+                createdAnchor = el;
+                el.click = () => {
+                    throw new Error('Blocked download');
+                };
+            }
+            return el;
+        });
+
+        const failedPayload = await ui.exportUnityPreset();
+        expect(failedPayload).toBeNull();
+        expect(createObjUrl).toHaveBeenCalledTimes(1);
+        expect(revokeObjUrl).toHaveBeenCalledTimes(1);
+        expect(revokeObjUrl).toHaveBeenCalledWith('blob:failed-export');
+        expect(createdAnchor?.isConnected).toBe(false);
+
+        const feedback = document.getElementById('apt-unity-feedback');
+        expect(feedback.hidden).toBe(false);
+        expect(feedback.textContent).toBe(getApartmentCopy('es').controls.unityExportError);
+
+        // Case B: upstream failure before Blob creation resolves cleanly with localized EN error feedback
+        ui.applyLanguage('en');
+        lightingController.getState.mockImplementationOnce(() => {
+            throw new Error('Controller failure');
+        });
+        const upstreamFail = await ui.exportUnityPreset();
+        expect(upstreamFail).toBeNull();
+        expect(createObjUrl).toHaveBeenCalledTimes(1);
+        expect(revokeObjUrl).toHaveBeenCalledTimes(1);
+        expect(feedback.hidden).toBe(false);
+        expect(feedback.textContent).toBe(getApartmentCopy('en').controls.unityExportError);
+
+        ui.destroy();
+    });
 });
 
 describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
@@ -892,7 +1123,9 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
             APARTMENT_CSS.match(
                 /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*$/m
             )?.[0] || '';
-        expect(reducedMotionBlock).toMatch(/\.apt-spinner[\s\S]*?animation:\s*none;/);
+        expect(reducedMotionBlock).toMatch(
+            /\.apt-spinner[\s\S]*?animation:\s*none(?:\s*!important)?;/
+        );
 
         const pillBtnRule = APARTMENT_CSS.match(/\.apt-pill-btn\s*\{[^}]*\}/)?.[0] || '';
         expect(pillBtnRule).toContain('font-variant-numeric: tabular-nums');
