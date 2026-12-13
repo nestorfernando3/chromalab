@@ -9,6 +9,7 @@ import {
     MathUtils,
     SpotLight,
     PointLight,
+    DirectionalLight,
     RectAreaLight,
     Object3D,
     MeshBasicMaterial,
@@ -20,11 +21,35 @@ import {
     Line,
     Color
 } from 'three';
-import { RectAreaLightHelper } from 'three/examples/jsm/helpers/RectAreaLightHelper.js';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
-// Init RectAreaLight support
-RectAreaLightUniformsLib.init();
+let rectAreaSupportPromise = null;
+let rectAreaInitialized = false;
+
+function ensureRectAreaLightSupport() {
+    if (!rectAreaSupportPromise) {
+        rectAreaSupportPromise = Promise.all([
+            import('three/examples/jsm/lights/RectAreaLightUniformsLib.js'),
+            import('three/examples/jsm/helpers/RectAreaLightHelper.js')
+        ])
+            .then(([uniformsMod, helperMod]) => {
+                if (!rectAreaInitialized) {
+                    uniformsMod.RectAreaLightUniformsLib.init();
+                    rectAreaInitialized = true;
+                }
+                return {
+                    RectAreaLightUniformsLib: uniformsMod.RectAreaLightUniformsLib,
+                    RectAreaLightHelper: helperMod.RectAreaLightHelper
+                };
+            })
+            .catch((err) => {
+                rectAreaSupportPromise = null;
+                throw err;
+            });
+    }
+    return rectAreaSupportPromise;
+}
+
+const MAX_SHADOW_CASTING_LIGHTS = 2;
 
 const sharedGeometries = {
     sphere: new SphereGeometry(0.15, 16, 16),
@@ -64,6 +89,10 @@ export class LightingSystem {
         this.enableDrag = options.enableDrag !== false;
         this.showHelpers = options.showHelpers !== false;
         this.shadowSize = typeof options.shadowSize === 'number' ? options.shadowSize : null;
+        this.maxShadowLights =
+            typeof options.maxShadowLights === 'number'
+                ? options.maxShadowLights
+                : MAX_SHADOW_CASTING_LIGHTS;
 
         this.lights = [];
         this.helpers = [];
@@ -82,6 +111,11 @@ export class LightingSystem {
         this.intersectionPoint = new Vector3();
         this.raycaster = new Raycaster();
         this.mouse = new Vector2();
+        this._dragAbortController = null;
+        this._dragBoundHandlers = null;
+        this._activePointerId = null;
+        this._dragTimeout = null;
+        this._lastRectAreaPromise = null;
 
         // Callbacks
         this.onLightDragStart = null;
@@ -95,17 +129,46 @@ export class LightingSystem {
     }
 
     setupDragControls() {
-        const canvas = this.renderer.domElement;
+        const canvas = this.renderer?.domElement;
         if (!canvas) return;
 
-        canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
-        canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
-        canvas.addEventListener('mouseup', () => this.onMouseUp());
-        canvas.addEventListener('mouseleave', () => this.onMouseUp());
+        this._teardownDragControls();
 
-        canvas.addEventListener('touchstart', (e) => this.onTouchStart(e), { passive: false });
-        canvas.addEventListener('touchmove', (e) => this.onTouchMove(e), { passive: false });
-        canvas.addEventListener('touchend', () => this.onMouseUp());
+        this._dragAbortController = new AbortController();
+        const { signal } = this._dragAbortController;
+
+        const onPointerDown = (e) => this.onPointerDown(e);
+        const onPointerMove = (e) => this.onPointerMove(e);
+        const onPointerUp = (e) => this.onPointerUp(e);
+        const onPointerCancel = (e) => this.onPointerCancel(e);
+
+        this._dragBoundHandlers = {
+            onPointerDown,
+            onPointerMove,
+            onPointerUp,
+            onPointerCancel
+        };
+
+        canvas.addEventListener('pointerdown', onPointerDown, { capture: true, signal });
+        canvas.addEventListener('pointermove', onPointerMove, { signal });
+        canvas.addEventListener('pointerup', onPointerUp, { signal });
+        canvas.addEventListener('pointercancel', onPointerCancel, { signal });
+    }
+
+    _teardownDragControls() {
+        if (this._dragAbortController) {
+            this._dragAbortController.abort();
+            this._dragAbortController = null;
+        }
+        const canvas = this.renderer?.domElement;
+        if (canvas && this._dragBoundHandlers) {
+            canvas.removeEventListener('pointerdown', this._dragBoundHandlers.onPointerDown, true);
+            canvas.removeEventListener('pointermove', this._dragBoundHandlers.onPointerMove);
+            canvas.removeEventListener('pointerup', this._dragBoundHandlers.onPointerUp);
+            canvas.removeEventListener('pointercancel', this._dragBoundHandlers.onPointerCancel);
+            canvas.classList?.remove('light-draggable');
+        }
+        this._dragBoundHandlers = null;
     }
 
     updateMouse(e) {
@@ -124,14 +187,18 @@ export class LightingSystem {
         return this.raycaster.intersectObjects(helperMeshes, true);
     }
 
-    onMouseDown(e) {
-        if (!this.enableDrag) return;
+    onPointerDown(e) {
+        if (!this.enableDrag || !this.showHelpers || this.isDragging) return;
+        if (e.isPrimary === false) return;
+        if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
+
         this.updateMouse(e);
         const intersects = this.getHelpersUnderMouse();
 
         if (intersects.length > 0) {
-            e.preventDefault();
-            e.stopPropagation();
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            e.stopImmediatePropagation?.();
 
             let helper = intersects[0].object;
             while (helper && !helper.userData.light) {
@@ -139,34 +206,25 @@ export class LightingSystem {
             }
 
             if (helper && helper.userData.light) {
+                if (typeof e.pointerId === 'number') {
+                    this._activePointerId = e.pointerId;
+                    try {
+                        this.renderer?.domElement?.setPointerCapture?.(e.pointerId);
+                    } catch {
+                        // Ignore capture errors on synthetic or detached pointers
+                    }
+                }
                 this.startDrag(helper.userData.light);
             }
         }
     }
 
-    onTouchStart(e) {
-        if (!this.enableDrag) return;
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            this.updateMouse(touch);
-            const intersects = this.getHelpersUnderMouse();
-
-            if (intersects.length > 0) {
-                e.preventDefault();
-
-                let helper = intersects[0].object;
-                while (helper && !helper.userData.light) {
-                    helper = helper.parent;
-                }
-
-                if (helper && helper.userData.light) {
-                    this.startDrag(helper.userData.light);
-                }
-            }
-        }
-    }
-
     startDrag(light) {
+        if (this._dragTimeout) {
+            clearTimeout(this._dragTimeout);
+            this._dragTimeout = null;
+        }
+
         this.isDragging = true;
         this.draggedLight = light;
         this._dragOriginalPosition = light.position.clone();
@@ -179,7 +237,7 @@ export class LightingSystem {
 
         this._dragTimeout = setTimeout(() => {
             if (this.isDragging) {
-                this.onMouseUp();
+                this.endDrag();
             }
         }, DRAG_TIMEOUT_MS);
 
@@ -188,31 +246,41 @@ export class LightingSystem {
         }
     }
 
-    onMouseMove(e) {
+    onPointerMove(e) {
         if (!this.enableDrag) return;
-        this.updateMouse(e);
 
         if (this.isDragging && this.draggedLight) {
+            if (
+                this._activePointerId !== null &&
+                typeof e.pointerId === 'number' &&
+                e.pointerId !== this._activePointerId
+            ) {
+                return;
+            }
+            e.preventDefault?.();
+            this.updateMouse(e);
             this.performDrag();
         } else {
+            if (!this.showHelpers || e.pointerType === 'touch') return;
+            if (typeof e.buttons === 'number' && e.buttons > 0) return;
+
+            this.updateMouse(e);
             const intersects = this.getHelpersUnderMouse();
-            const canvas = this.renderer.domElement;
+            const canvas = this.renderer?.domElement;
             if (intersects.length > 0) {
-                canvas.classList.add('light-draggable');
+                canvas?.classList?.add('light-draggable');
             } else {
-                canvas.classList.remove('light-draggable');
+                canvas?.classList?.remove('light-draggable');
             }
         }
     }
 
-    onTouchMove(e) {
-        if (!this.enableDrag) return;
-        if (this.isDragging && e.touches.length === 1) {
-            e.preventDefault();
-            const touch = e.touches[0];
-            this.updateMouse(touch);
-            this.performDrag();
-        }
+    onPointerUp(e) {
+        this.endDrag(typeof e?.pointerId === 'number' ? e.pointerId : null);
+    }
+
+    onPointerCancel(e) {
+        this.endDrag(typeof e?.pointerId === 'number' ? e.pointerId : null);
     }
 
     performDrag() {
@@ -244,28 +312,63 @@ export class LightingSystem {
                     z: newZ
                 });
             }
+            if (this.onChange) this.onChange();
         }
     }
 
-    onMouseUp() {
-        if (this.isDragging) {
+    endDrag(pointerId = null) {
+        if (!this.isDragging) {
             if (this._dragTimeout) {
                 clearTimeout(this._dragTimeout);
                 this._dragTimeout = null;
             }
-
-            if (typeof document !== 'undefined') {
-                document.body.classList.remove('dragging-light');
-            }
-
-            if (this.onLightDragEnd && this.draggedLight) {
-                this.onLightDragEnd(this.draggedLight.name);
-            }
-
-            this.isDragging = false;
-            this.draggedLight = null;
-            this._dragOriginalPosition = null;
+            return;
         }
+
+        if (
+            pointerId !== null &&
+            this._activePointerId !== null &&
+            pointerId !== this._activePointerId
+        ) {
+            return;
+        }
+
+        if (this._activePointerId !== null) {
+            const canvas = this.renderer?.domElement;
+            try {
+                if (
+                    typeof canvas?.hasPointerCapture !== 'function' ||
+                    canvas.hasPointerCapture(this._activePointerId)
+                ) {
+                    canvas?.releasePointerCapture?.(this._activePointerId);
+                }
+            } catch {
+                // Pointer capture may already have been released
+            }
+            this._activePointerId = null;
+        }
+
+        if (this._dragTimeout) {
+            clearTimeout(this._dragTimeout);
+            this._dragTimeout = null;
+        }
+
+        if (typeof document !== 'undefined') {
+            document.body.classList.remove('dragging-light');
+        }
+
+        const draggedName = this.draggedLight?.name;
+        this.isDragging = false;
+        this.draggedLight = null;
+        this._dragOriginalPosition = null;
+
+        if (this.onLightDragEnd && draggedName) {
+            this.onLightDragEnd(draggedName);
+        }
+    }
+
+    onMouseUp() {
+        this.endDrag();
     }
 
     isDraggingLight() {
@@ -287,6 +390,7 @@ export class LightingSystem {
             if (this.onLightDrag) {
                 this.onLightDrag(name, { x: pos.x, y: pos.y, z: pos.z });
             }
+            if (this.onChange) this.onChange();
         }
     }
 
@@ -347,7 +451,7 @@ export class LightingSystem {
                 position: { x: -1.5, y: 2.5, z: 1.0 }
             },
             directional: {
-                type: 'rim',
+                type: 'directional',
                 intensity: 2.0,
                 color: '#e0e8ff',
                 position: { x: 0, y: 3.5, z: -2.0 }
@@ -410,6 +514,10 @@ export class LightingSystem {
         const light = this.lightObjects.get(name);
         if (!light) return false;
 
+        if (this.isDragging && this.draggedLight === light) {
+            this.endDrag();
+        }
+
         if (light.target) this.scene.remove(light.target);
         this.scene.remove(light);
         if (typeof light.dispose === 'function') light.dispose();
@@ -433,6 +541,9 @@ export class LightingSystem {
     }
 
     clearLights() {
+        if (this.isDragging) {
+            this.endDrag();
+        }
         this.isTransitioning = false;
         this._transitionState = null;
 
@@ -452,6 +563,37 @@ export class LightingSystem {
         if (this.onChange) this.onChange();
     }
 
+    _countShadowCastingLights() {
+        let count = 0;
+        for (const l of this.lights) {
+            if (l.castShadow) count++;
+        }
+        return count;
+    }
+
+    _canCastShadow() {
+        return this._countShadowCastingLights() < this.maxShadowLights;
+    }
+
+    _initRectAreaSupportForLight(light) {
+        const promise = ensureRectAreaLightSupport()
+            .then(({ RectAreaLightHelper }) => {
+                if (!this.lights.includes(light)) return;
+                const helperData = this.helperMap.get(light.name);
+                if (helperData?.group && !helperData.group.userData.rectHelperAttached) {
+                    const rectHelper = new RectAreaLightHelper(light);
+                    helperData.group.add(rectHelper);
+                    helperData.group.userData.rectHelperAttached = true;
+                }
+                if (this.onChange) this.onChange();
+            })
+            .catch((err) => {
+                console.error('Failed to load RectAreaLight support:', err);
+            });
+        this._lastRectAreaPromise = promise;
+        return promise;
+    }
+
     createLight(config) {
         const { type, name, position, intensity, color, enabled } = config;
         const key = config.id || (typeof name === 'string' ? name : valueForLang(name, 'es'));
@@ -469,16 +611,40 @@ export class LightingSystem {
                     0.5,
                     1.5
                 );
-                light.castShadow = true;
-                const shadowSize =
-                    this.shadowSize ??
-                    (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
-                light.shadow.mapSize.width = shadowSize;
-                light.shadow.mapSize.height = shadowSize;
-                light.shadow.camera.near = 0.5;
-                light.shadow.camera.far = 20;
-                light.shadow.bias = -0.0001;
-                light.shadow.radius = 4;
+                const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
+                light.castShadow = shouldCastShadow;
+                if (shouldCastShadow) {
+                    const shadowSize =
+                        this.shadowSize ??
+                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
+                    light.shadow.mapSize.width = shadowSize;
+                    light.shadow.mapSize.height = shadowSize;
+                    light.shadow.camera.near = 0.5;
+                    light.shadow.camera.far = 20;
+                    light.shadow.bias = -0.0001;
+                    light.shadow.radius = 4;
+                }
+                break;
+            }
+
+            case 'directional': {
+                light = new DirectionalLight(color, intensity);
+                const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
+                light.castShadow = shouldCastShadow;
+                if (shouldCastShadow) {
+                    const shadowSize =
+                        this.shadowSize ??
+                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
+                    light.shadow.mapSize.width = shadowSize;
+                    light.shadow.mapSize.height = shadowSize;
+                    light.shadow.camera.near = 0.5;
+                    light.shadow.camera.far = 20;
+                    light.shadow.camera.left = -4;
+                    light.shadow.camera.right = 4;
+                    light.shadow.camera.top = 4;
+                    light.shadow.camera.bottom = -4;
+                    light.shadow.bias = -0.0005;
+                }
                 break;
             }
 
@@ -525,7 +691,14 @@ export class LightingSystem {
         this.lights.push(light);
         this.lightObjects.set(key, light);
 
-        this.createLightHelper(light, type, color);
+        if (this.showHelpers || this.enableDrag) {
+            this.createLightHelper(light, type, color);
+        }
+
+        if (light.isRectAreaLight) {
+            this._initRectAreaSupportForLight(light);
+        }
+
         if (this.onChange) this.onChange();
 
         return light;
@@ -585,11 +758,6 @@ export class LightingSystem {
         helperGroup.userData.type = 'helper';
         helperGroup.visible = this.showHelpers && light.visible;
 
-        if (light.isRectAreaLight) {
-            const rectHelper = new RectAreaLightHelper(light);
-            helperGroup.add(rectHelper);
-        }
-
         const points = [light.position.clone(), this.target.clone()];
         const lineGeo = new BufferGeometry().setFromPoints(points);
         const lineMat = new LineDashedMaterial({
@@ -609,7 +777,6 @@ export class LightingSystem {
         this.scene.add(line);
         this.helpers.push(helperGroup, line);
         this.helperMap.set(light.name, { group: helperGroup, line });
-        if (this.onChange) this.onChange();
     }
 
     _syncHelperColor(light, color) {
@@ -647,38 +814,66 @@ export class LightingSystem {
                 const light = helper.userData.light;
 
                 if (helper.userData.type === 'helper') {
-                    helper.position.copy(light.position);
+                    if (!helper.position.equals(light.position)) {
+                        helper.position.copy(light.position);
+                    }
                     helper.visible = this.showHelpers && light.visible;
                 } else if (helper.userData.type === 'line') {
                     const pos = helper.geometry.attributes?.position;
                     if (pos) {
-                        pos.setXYZ(0, light.position.x, light.position.y, light.position.z);
-                        pos.setXYZ(1, this.target.x, this.target.y, this.target.z);
-                        pos.needsUpdate = true;
+                        const lx = light.position.x;
+                        const ly = light.position.y;
+                        const lz = light.position.z;
+                        const tx = this.target.x;
+                        const ty = this.target.y;
+                        const tz = this.target.z;
+                        const changed =
+                            pos.getX(0) !== Math.fround(lx) ||
+                            pos.getY(0) !== Math.fround(ly) ||
+                            pos.getZ(0) !== Math.fround(lz) ||
+                            pos.getX(1) !== Math.fround(tx) ||
+                            pos.getY(1) !== Math.fround(ty) ||
+                            pos.getZ(1) !== Math.fround(tz);
+                        if (changed) {
+                            pos.setXYZ(0, lx, ly, lz);
+                            pos.setXYZ(1, tx, ty, tz);
+                            pos.needsUpdate = true;
+                            if (helper.computeLineDistances) helper.computeLineDistances();
+                        }
                     } else {
                         const points = [light.position.clone(), this.target.clone()];
                         helper.geometry.setFromPoints(points);
+                        if (helper.computeLineDistances) helper.computeLineDistances();
                     }
-                    if (helper.computeLineDistances) helper.computeLineDistances();
                     helper.visible = this.showHelpers && light.visible;
                 }
             }
         });
-        if (this.onChange) this.onChange();
     }
 
     highlightLight(name, highlight = true) {
         const helperData = this.helperMap.get(name);
         if (helperData) {
             const arrows = helperData.group.userData.arrows;
-            if (arrows) {
+            if (arrows && arrows.visible !== highlight) {
                 arrows.visible = highlight;
+                if (this.onChange) this.onChange();
             }
         }
     }
 
     toggleHelpers(show) {
         this.showHelpers = show;
+        if (show) {
+            this.lights.forEach((light) => {
+                if (!this.helperMap.has(light.name)) {
+                    this.createLightHelper(light, light.userData.type, light.color);
+                    if (light.isRectAreaLight) {
+                        this._initRectAreaSupportForLight(light);
+                    }
+                }
+            });
+        }
         this.helpers.forEach((helper) => {
             if (helper.userData.light) {
                 helper.visible = show && helper.userData.light.visible;
@@ -852,7 +1047,6 @@ export class LightingSystem {
         if (rawT >= 1) {
             this.isTransitioning = false;
             this._transitionState = null;
-            if (this.onChange) this.onChange();
             return false;
         }
         return true;
@@ -897,6 +1091,7 @@ export class LightingSystem {
                 light.userData.config.position[axis] = value;
             }
             this.updateHelpers();
+            if (this.onChange) this.onChange();
         }
     }
 
@@ -909,6 +1104,7 @@ export class LightingSystem {
                 light.userData.config.enabled = enabled;
             }
             this.updateHelpers();
+            if (this.onChange) this.onChange();
         }
     }
 
@@ -929,7 +1125,12 @@ export class LightingSystem {
     }
 
     dispose() {
+        this.endDrag();
+        if (this._dragTimeout) {
+            clearTimeout(this._dragTimeout);
+            this._dragTimeout = null;
+        }
+        this._teardownDragControls();
         this.clearLights();
-        Object.values(sharedGeometries).forEach((geo) => geo.dispose());
     }
 }

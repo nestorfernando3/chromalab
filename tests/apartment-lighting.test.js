@@ -258,10 +258,7 @@ describe('ApartmentLightingController', () => {
         expect(keyLight.target.position.y).toBeCloseTo(APARTMENT.studioFocal.y, 5);
         expect(keyLight.target.position.z).toBeCloseTo(APARTMENT.studioFocal.z, 5);
 
-        expect(controller.lightingSystem.helpers.length).toBeGreaterThan(0);
-        for (const helper of controller.lightingSystem.helpers) {
-            expect(helper.visible).toBe(false);
-        }
+        expect(controller.lightingSystem.helpers).toHaveLength(0);
     });
 
     it('switches across all 8 lessons with smooth transitions that start active and settle without NaNs', () => {

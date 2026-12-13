@@ -61,7 +61,7 @@ export function disposeObject3D(
     const disposedMaterials = new Set();
     const disposedTextures = new Set();
 
-    const visit = (node) => {
+    const disposeNode = (node) => {
         if (!node) return;
         if (
             node.geometry &&
@@ -95,51 +95,38 @@ export function disposeObject3D(
                 }
             }
         }
-
-        if (Array.isArray(node.children)) {
-            for (const child of node.children) {
-                visit(child);
-            }
-        }
     };
 
     if (typeof root.traverse === 'function') {
-        root.traverse((child) => {
-            if (
-                child.geometry &&
-                typeof child.geometry.dispose === 'function' &&
-                !ignoreGeometries.has(child.geometry) &&
-                !disposedGeometries.has(child.geometry)
-            ) {
-                disposedGeometries.add(child.geometry);
-                child.geometry.dispose();
-            }
-            if (child.material) {
-                const mats = Array.isArray(child.material) ? child.material : [child.material];
-                for (const mat of mats) {
-                    if (!mat || disposedMaterials.has(mat)) continue;
-                    disposedMaterials.add(mat);
-                    for (const key of TEXTURE_MAP_KEYS) {
-                        const tex = mat[key];
-                        if (
-                            tex &&
-                            typeof tex.dispose === 'function' &&
-                            !retainTextures.has(tex) &&
-                            !disposedTextures.has(tex)
-                        ) {
-                            disposedTextures.add(tex);
-                            tex.dispose();
-                        }
-                    }
-                    if (typeof mat.dispose === 'function') {
-                        mat.dispose();
-                    }
+        root.traverse(disposeNode);
+    } else {
+        const visit = (node) => {
+            if (!node) return;
+            disposeNode(node);
+            if (Array.isArray(node.children)) {
+                for (const child of node.children) {
+                    visit(child);
                 }
             }
-        });
-    } else {
+        };
         visit(root);
     }
+}
+
+export function resolveAssetUrl(relativePath, baseUrl = undefined) {
+    if (!relativePath || typeof relativePath !== 'string') return relativePath;
+    if (/^(?:[a-z]+:)?\/\//i.test(relativePath) || relativePath.startsWith('data:')) {
+        return relativePath;
+    }
+    const rawBase =
+        baseUrl !== undefined
+            ? baseUrl
+            : typeof window !== 'undefined' && import.meta.env?.BASE_URL
+              ? import.meta.env.BASE_URL
+              : './';
+    const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    const cleanPath = relativePath.replace(/^\.\//, '').replace(/^\/+/, '');
+    return `${normalizedBase}${cleanPath}`;
 }
 
 // ====== Model registry — Meshopt + WebP optimized GLBs ======
@@ -260,6 +247,8 @@ function localizeValue(value, lang) {
 function localizeModelEntry(model, lang) {
     return {
         ...model,
+        path: resolveAssetUrl(model.path),
+        thumbnail: resolveAssetUrl(model.thumbnail),
         name: localizeValue(model.name, lang),
         description: localizeValue(model.description, lang)
     };
@@ -269,8 +258,8 @@ export function getModelRegistry(lang = null) {
     return lang ? MODEL_REGISTRY.map((model) => localizeModelEntry(model, lang)) : MODEL_REGISTRY;
 }
 
-class ModelManager {
-    constructor(scene) {
+export class ModelManager {
+    constructor(scene, options = {}) {
         this.scene = scene;
         this.loader = new GLTFLoader();
         this.loader.setMeshoptDecoder(MeshoptDecoder);
@@ -284,7 +273,9 @@ class ModelManager {
 
         this.scene.add(this.modelGroup);
         this.createBase();
-        this.loadModel('head');
+        if (options.autoLoad !== false) {
+            this.loadModel('head');
+        }
     }
 
     createBase() {
@@ -322,38 +313,44 @@ class ModelManager {
 
     loadModel(modelId) {
         const config = MODEL_REGISTRY.find((m) => m.id === modelId);
-        if (!config || (modelId === this.currentModelId && !this.isLoading && this.currentHead))
+        if (!config) return;
+
+        const loading = typeof document !== 'undefined' ? document.getElementById('loading') : null;
+
+        if (modelId === this.currentModelId && this.currentHead) {
+            if (this.isLoading) {
+                ++this.pendingRequestId;
+                this.isLoading = false;
+                this._removePlaceholder();
+                if (loading) loading.classList.add('hidden');
+                appEvents.emit('requestRender');
+            }
             return;
+        }
 
         const requestId = ++this.pendingRequestId;
         this.isLoading = true;
-        this.currentModelId = modelId;
 
-        if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
-        if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
-
-        const loading = typeof document !== 'undefined' ? document.getElementById('loading') : null;
         if (loading) loading.classList.remove('hidden');
 
-        if (this.currentHead) {
-            this.modelGroup.remove(this.currentHead);
-            disposeObject3D(this.currentHead);
-            this.currentHead = null;
+        // Keep currentHead intact while replacement loads; only show wireframe placeholder when stage is empty
+        if (!this.currentHead) {
+            if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
+            if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
+            this._removePlaceholder();
+
+            const placeholder = new Mesh(
+                new SphereGeometry(0.4, 16, 16),
+                new MeshStandardMaterial({ color: 0x444455, wireframe: true })
+            );
+            placeholder.position.y = config.positionY;
+            placeholder.name = 'placeholder';
+            this.modelGroup.add(placeholder);
+            appEvents.emit('requestRender');
         }
 
-        this._removePlaceholder();
-
-        // Placeholder wireframe while loading
-        const placeholder = new Mesh(
-            new SphereGeometry(0.4, 16, 16),
-            new MeshStandardMaterial({ color: 0x444455, wireframe: true })
-        );
-        placeholder.position.y = config.positionY;
-        placeholder.name = 'placeholder';
-        this.modelGroup.add(placeholder);
-
         this.loader.load(
-            config.path,
+            resolveAssetUrl(config.path),
             (gltf) => {
                 // Abort and dispose stale async loads when user switched quickly
                 if (requestId !== this.pendingRequestId) {
@@ -363,6 +360,15 @@ class ModelManager {
 
                 const head = gltf.scene;
                 this._removePlaceholder();
+
+                if (this.currentHead) {
+                    this.modelGroup.remove(this.currentHead);
+                    disposeObject3D(this.currentHead);
+                    this.currentHead = null;
+                }
+
+                if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
+                if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
 
                 head.scale.set(config.scale, config.scale, config.scale);
                 head.position.set(0, config.positionY, 0);
@@ -414,6 +420,7 @@ class ModelManager {
 
                 this.modelGroup.add(head);
                 this.currentHead = head;
+                this.currentModelId = modelId;
                 this.isLoading = false;
 
                 if (loading) loading.classList.add('hidden');
@@ -426,6 +433,12 @@ class ModelManager {
                 this.isLoading = false;
                 this._removePlaceholder();
                 if (loading) loading.classList.add('hidden');
+                appEvents.emit('requestRender');
+                appEvents.emit('modelLoadError', {
+                    modelId,
+                    previousModelId: this.currentModelId,
+                    error
+                });
             }
         );
     }
@@ -509,14 +522,23 @@ export function getBackgroundPresets(lang = null) {
 }
 
 export function setBackdropColor(scene, environment, colorHex) {
-    const color = new Color(colorHex);
-    scene.background = color;
-    scene.fog = new FogExp2(color, 0.04);
-    if (environment?.backdrop) {
-        environment.backdrop.material.color.set(color);
+    if (scene.background?.isColor) {
+        scene.background.set(colorHex);
+    } else {
+        scene.background = new Color(colorHex);
     }
-    if (environment?.ground) {
-        environment.ground.material.color.set(color);
+
+    if (scene.fog?.color?.isColor) {
+        scene.fog.color.set(colorHex);
+    } else {
+        scene.fog = new FogExp2(colorHex, 0.04);
+    }
+
+    if (environment?.backdrop?.material?.color) {
+        environment.backdrop.material.color.set(colorHex);
+    }
+    if (environment?.ground?.material?.color) {
+        environment.ground.material.color.set(colorHex);
     }
     appEvents.emit('requestRender');
 }

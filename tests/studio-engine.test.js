@@ -1,0 +1,756 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as THREE from 'three';
+
+import { LightingSystem } from '../src/lighting.js';
+import {
+    ModelManager,
+    MODEL_REGISTRY,
+    disposeObject3D,
+    setBackdropColor,
+    resolveAssetUrl
+} from '../src/model.js';
+import { appEvents } from '../src/utils/events.js';
+import { createStudioRenderController } from '../main.js';
+
+const ROOT_DIR = process.cwd();
+
+function createMockCanvas() {
+    const listeners = new Map();
+    const capturedPointers = new Set();
+
+    return {
+        listeners,
+        capturedPointers,
+        addEventListener: vi.fn((type, fn, options) => {
+            const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+            const signal = typeof options === 'object' ? options?.signal : null;
+            if (signal?.aborted) return;
+
+            const entry = { fn, capture };
+            if (!listeners.has(type)) listeners.set(type, new Set());
+            listeners.get(type).add(entry);
+
+            if (signal) {
+                signal.addEventListener(
+                    'abort',
+                    () => {
+                        listeners.get(type)?.delete(entry);
+                    },
+                    { once: true }
+                );
+            }
+        }),
+        removeEventListener: vi.fn((type, fn, options) => {
+            const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+            const set = listeners.get(type);
+            if (!set) return;
+            for (const entry of set) {
+                if (entry.fn === fn && entry.capture === capture) {
+                    set.delete(entry);
+                }
+            }
+        }),
+        dispatch(type, event = {}) {
+            for (const entry of [...(listeners.get(type) || [])]) {
+                entry.fn(event);
+            }
+        },
+        setPointerCapture: vi.fn((id) => capturedPointers.add(id)),
+        releasePointerCapture: vi.fn((id) => capturedPointers.delete(id)),
+        hasPointerCapture: vi.fn((id) => capturedPointers.has(id)),
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+        classList: {
+            add: vi.fn(),
+            remove: vi.fn()
+        }
+    };
+}
+
+function createMockRenderer(canvas = createMockCanvas()) {
+    return {
+        domElement: canvas,
+        render: vi.fn(),
+        setSize: vi.fn(),
+        setPixelRatio: vi.fn(),
+        shadowMap: { enabled: true, needsUpdate: false }
+    };
+}
+
+describe('Requirement 1 — Zero Idle rAF Loop & Helper Dirty-Checking', () => {
+    it('LightingSystem.updateHelpers() does not invoke onChange() and only flags line geometry dirty when positions change', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: true,
+            showHelpers: true
+        });
+
+        lighting.createLight({
+            id: 'key-1',
+            name: 'Key',
+            type: 'key',
+            position: { x: 2, y: 3, z: 2 },
+            intensity: 2,
+            color: '#ffffff'
+        });
+
+        const onChange = vi.fn();
+        lighting.onChange = onChange;
+
+        const helperData = lighting.helperMap.get('key-1');
+        expect(helperData).toBeDefined();
+        const line = helperData.line;
+        const posAttr = line.geometry.attributes.position;
+        const versionBefore = posAttr.version;
+        const computeSpy = vi.spyOn(line, 'computeLineDistances');
+
+        // Calling updateHelpers() with unchanged positions must NOT trigger onChange or re-upload buffers
+        lighting.updateHelpers();
+        expect(onChange).not.toHaveBeenCalled();
+        expect(posAttr.version).toBe(versionBefore);
+        expect(computeSpy).not.toHaveBeenCalled();
+
+        // Moving light position DOES mark line buffer dirty and recompute line distances, still without onChange()
+        const light = lighting.getLight('key-1');
+        light.position.set(-1, 2.5, 3);
+        lighting.updateHelpers();
+        expect(onChange).not.toHaveBeenCalled();
+        expect(posAttr.version).toBe(versionBefore + 1);
+        expect(computeSpy).toHaveBeenCalledTimes(1);
+
+        // Explicit mutations (updateLightPosition, toggleLight, highlightLight) still notify onChange()
+        lighting.updateLightPosition('key-1', 'x', 1.25);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        lighting.toggleLight('key-1', false);
+        expect(onChange).toHaveBeenCalledTimes(2);
+        lighting.highlightLight('key-1', true);
+        expect(onChange).toHaveBeenCalledTimes(3);
+        // Repeated highlightLight with unchanged state does not emit redundant onChange()
+        lighting.highlightLight('key-1', true);
+        expect(onChange).toHaveBeenCalledTimes(3);
+        lighting.highlightLight('key-1', false);
+        expect(onChange).toHaveBeenCalledTimes(4);
+
+        lighting.dispose();
+    });
+
+    it('createStudioRenderController settles to 0 rAF callbacks at rest, survives damping/transitions, and does not queue rAF on forceRenderSync', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: true
+        });
+        lighting.loadPreset({
+            id: 'a',
+            lights: [
+                {
+                    id: 'k1',
+                    name: 'Key',
+                    type: 'key',
+                    position: { x: 2, y: 3, z: 2 },
+                    intensity: 2,
+                    color: '#ff0000'
+                }
+            ]
+        });
+
+        let dampingFramesLeft = 0;
+        const controlListeners = new Map();
+        const controls = {
+            enabled: true,
+            addEventListener: vi.fn((type, fn) => {
+                if (!controlListeners.has(type)) controlListeners.set(type, new Set());
+                controlListeners.get(type).add(fn);
+            }),
+            removeEventListener: vi.fn((type, fn) => {
+                controlListeners.get(type)?.delete(fn);
+            }),
+            emit(type) {
+                for (const fn of controlListeners.get(type) || []) fn();
+            },
+            update: vi.fn(() => {
+                if (dampingFramesLeft > 0) {
+                    dampingFramesLeft--;
+                    controls.emit('change');
+                }
+            })
+        };
+
+        let nextId = 1;
+        const rafQueue = new Map();
+        const docTarget = createMockCanvas();
+        docTarget.hidden = false;
+        const winTarget = createMockCanvas();
+        winTarget.innerWidth = 1000;
+        winTarget.innerHeight = 500;
+        winTarget.devicePixelRatio = 2;
+
+        let nowMs = 1000;
+        const controller = createStudioRenderController({
+            scene,
+            camera,
+            renderer,
+            controls,
+            lightingSystem: lighting,
+            canvas,
+            win: winTarget,
+            doc: docTarget,
+            requestFrame: (cb) => {
+                const id = nextId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame: (id) => {
+                rafQueue.delete(id);
+            },
+            nowFn: () => nowMs
+        });
+
+        const flushFrame = (dtMs = 16.6) => {
+            const first = rafQueue.entries().next();
+            if (first.done) return false;
+            const [id, cb] = first.value;
+            rafQueue.delete(id);
+            nowMs += dtMs;
+            cb(nowMs);
+            return true;
+        };
+
+        // Initial render -> must settle immediately to 0 queued rAFs!
+        controller.requestRender();
+        expect(rafQueue.size).toBe(1);
+        expect(flushFrame()).toBe(true);
+        expect(rafQueue.size).toBe(0);
+        expect(flushFrame()).toBe(false);
+
+        const rendersAtRest = renderer.render.mock.calls.length;
+
+        // forceRenderSync renders synchronously and schedules 0 follow-up rAFs
+        appEvents.emit('forceRenderSync');
+        expect(renderer.render).toHaveBeenCalledTimes(rendersAtRest + 1);
+        expect(rafQueue.size).toBe(0);
+
+        // OrbitControls damping wakes loop for 3 frames then idles at 0 rAFs
+        dampingFramesLeft = 3;
+        controls.emit('change');
+        let frames = 0;
+        while (flushFrame() && frames < 20) frames++;
+        expect(frames).toBe(4); // 3 damping frames + 1 final settled frame
+        expect(rafQueue.size).toBe(0);
+
+        // Preset transition wakes loop and settles back to 0 rAFs
+        lighting.transitionToPreset(
+            {
+                id: 'b',
+                lights: [
+                    {
+                        id: 'k1',
+                        name: 'Key',
+                        type: 'key',
+                        position: { x: -2, y: 3, z: 2 },
+                        intensity: 3,
+                        color: '#00ff00'
+                    }
+                ]
+            },
+            100
+        );
+        expect(rafQueue.size).toBe(1);
+        let transitionFrames = 0;
+        while (flushFrame(40) && transitionFrames < 20) transitionFrames++;
+        expect(lighting.isTransitioning).toBe(false);
+        expect(rafQueue.size).toBe(0);
+
+        controller.dispose();
+        lighting.dispose();
+    });
+
+    it('handles visibilitychange, webglcontextlost/restored, resize DPR refresh, and alpha: false in main.js', () => {
+        const mainSrc = readFileSync(resolve(ROOT_DIR, 'main.js'), 'utf8');
+        expect(mainSrc).toMatch(/alpha:\s*false/);
+        expect(mainSrc).toMatch(/preserveDrawingBuffer:\s*true/);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+        const controls = {
+            enabled: true,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            update: vi.fn()
+        };
+
+        let nextId = 1;
+        const rafQueue = new Map();
+        const cancelSpy = vi.fn((id) => rafQueue.delete(id));
+        const docTarget = createMockCanvas();
+        docTarget.hidden = false;
+        const winTarget = createMockCanvas();
+        winTarget.innerWidth = 600;
+        winTarget.innerHeight = 1000;
+        winTarget.devicePixelRatio = 3;
+
+        const controller = createStudioRenderController({
+            scene,
+            camera,
+            renderer,
+            controls,
+            lightingSystem: lighting,
+            canvas,
+            win: winTarget,
+            doc: docTarget,
+            requestFrame: (cb) => {
+                const id = nextId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame: cancelSpy
+        });
+
+        // Visibility pause cancels queued rAF and blocks new rAFs while hidden
+        controller.requestRender();
+        expect(rafQueue.size).toBe(1);
+        docTarget.hidden = true;
+        docTarget.dispatch('visibilitychange');
+        expect(cancelSpy).toHaveBeenCalledTimes(1);
+        expect(rafQueue.size).toBe(0);
+
+        controller.requestRender();
+        expect(rafQueue.size).toBe(0);
+
+        // Returning visible resumes render
+        docTarget.hidden = false;
+        docTarget.dispatch('visibilitychange');
+        expect(rafQueue.size).toBe(1);
+
+        // WebGL context lost prevents default, cancels rAF, blocks forceRenderSync
+        const lostEvent = { preventDefault: vi.fn() };
+        canvas.dispatch('webglcontextlost', lostEvent);
+        expect(lostEvent.preventDefault).toHaveBeenCalledTimes(1);
+        expect(rafQueue.size).toBe(0);
+
+        const rendersBeforeLost = renderer.render.mock.calls.length;
+        controller.forceRenderSync();
+        expect(renderer.render).toHaveBeenCalledTimes(rendersBeforeLost);
+
+        // WebGL context restored re-enables rendering and flags shadowMap update
+        canvas.dispatch('webglcontextrestored');
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        expect(rafQueue.size).toBe(1);
+
+        // Resize refreshes DPR capped at 2
+        controller.applyResize();
+        expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
+        expect(renderer.setSize).toHaveBeenCalledWith(600, 1000);
+
+        controller.dispose();
+        lighting.dispose();
+    });
+});
+
+describe('Requirement 2 — Lazy RectAreaLight Loading', () => {
+    it('src/lighting.js does not statically import RectAreaLightUniformsLib or RectAreaLightHelper', () => {
+        const src = readFileSync(resolve(ROOT_DIR, 'src/lighting.js'), 'utf8');
+        expect(src).not.toMatch(/^import\s+.*RectAreaLightUniformsLib/m);
+        expect(src).not.toMatch(/^import\s+.*RectAreaLightHelper/m);
+    });
+
+    it('synchronously creates RectAreaLight and lazily loads uniforms + attaches helper + calls onChange()', async () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: true
+        });
+        const onChange = vi.fn();
+        lighting.onChange = onChange;
+
+        const config = lighting.addFreeLight('rect');
+        const rectLight = lighting.getLight(config.id);
+        expect(rectLight).toBeInstanceOf(THREE.RectAreaLight);
+
+        // Wait for lazy dynamic import promise to resolve
+        await lighting._lastRectAreaPromise;
+
+        const helperData = lighting.helperMap.get(config.id);
+        expect(helperData?.group?.userData?.rectHelperAttached).toBe(true);
+        expect(onChange.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+        // Removing a rect light before its async support resolves must not throw or leak
+        const config2 = lighting.addFreeLight('rect');
+        const pendingPromise = lighting._lastRectAreaPromise;
+        expect(lighting.removeLight(config2.id)).toBe(true);
+        await expect(pendingPromise).resolves.toBeUndefined();
+        expect(lighting.helperMap.has(config2.id)).toBe(false);
+
+        lighting.dispose();
+    });
+});
+
+describe('Requirement 3 — Skip Invisible Helpers When !showHelpers && !enableDrag', () => {
+    it('creates 0 helper meshes/lines in scene when both showHelpers and enableDrag are false, and creates them lazily on toggleHelpers(true)', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+
+        lighting.loadPreset({
+            id: 'triadic',
+            lights: [
+                {
+                    id: 'l1',
+                    name: 'L1',
+                    type: 'key',
+                    position: { x: 2, y: 3, z: 2 },
+                    intensity: 2,
+                    color: '#ff0000'
+                },
+                {
+                    id: 'l2',
+                    name: 'L2',
+                    type: 'fill',
+                    position: { x: -2, y: 2, z: 2 },
+                    intensity: 1,
+                    color: '#00ff00'
+                },
+                {
+                    id: 'l3',
+                    name: 'L3',
+                    type: 'rim',
+                    position: { x: 0, y: 3, z: -2 },
+                    intensity: 1.5,
+                    color: '#0000ff'
+                }
+            ]
+        });
+
+        expect(lighting.helpers).toHaveLength(0);
+        expect(lighting.helperMap.size).toBe(0);
+        const helperObjectsInScene = scene.children.filter(
+            (obj) => obj.userData?.type === 'helper' || obj.userData?.type === 'line'
+        );
+        expect(helperObjectsInScene).toHaveLength(0);
+
+        // Turning helpers on lazily builds them
+        lighting.toggleHelpers(true);
+        expect(lighting.helpers.length).toBe(6); // 3 groups + 3 lines
+        for (const helper of lighting.helpers) {
+            expect(helper.visible).toBe(true);
+        }
+
+        lighting.dispose();
+    });
+});
+
+describe('Requirement 4 — Pointer Events Drag, Dispose Hygiene, Shadow Cap & Real DirectionalLight', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('uses capture-phase pointerdown, captures pointer, stops immediate propagation, and cleans up on pointercancel and dispose()', () => {
+        vi.useFakeTimers();
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 800 / 600, 0.1, 100);
+        camera.position.set(0, 2, 6);
+        camera.lookAt(0, 1.6, 0);
+        camera.updateMatrixWorld();
+
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: true,
+            showHelpers: true
+        });
+
+        // Must bind pointer events (not legacy mousedown/touchstart) with capture: true on pointerdown
+        const registeredTypes = canvas.addEventListener.mock.calls.map(([t]) => t);
+        expect(registeredTypes).toContain('pointerdown');
+        expect(registeredTypes).toContain('pointermove');
+        expect(registeredTypes).toContain('pointerup');
+        expect(registeredTypes).toContain('pointercancel');
+        expect(registeredTypes).not.toContain('mousedown');
+        expect(registeredTypes).not.toContain('touchstart');
+
+        const pointerDownCall = canvas.addEventListener.mock.calls.find(
+            ([t]) => t === 'pointerdown'
+        );
+        expect(pointerDownCall[2]?.capture).toBe(true);
+
+        const light = lighting.createLight({
+            id: 'drag-key',
+            name: 'Drag Key',
+            type: 'key',
+            position: { x: 0, y: 1.6, z: 0 },
+            intensity: 2,
+            color: '#ffffff'
+        });
+
+        const helperGroup = lighting.helperMap.get('drag-key').group;
+        vi.spyOn(lighting, 'getHelpersUnderMouse').mockReturnValue([
+            { object: helperGroup.children[0] }
+        ]);
+
+        const onStart = vi.fn();
+        const onEnd = vi.fn();
+        lighting.onLightDragStart = onStart;
+        lighting.onLightDragEnd = onEnd;
+
+        const downEvent = {
+            pointerId: 7,
+            pointerType: 'touch',
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+            stopImmediatePropagation: vi.fn()
+        };
+
+        canvas.dispatch('pointerdown', downEvent);
+        expect(lighting.isDragging).toBe(true);
+        expect(lighting.draggedLight).toBe(light);
+        expect(downEvent.preventDefault).toHaveBeenCalled();
+        expect(downEvent.stopImmediatePropagation).toHaveBeenCalled();
+        expect(canvas.setPointerCapture).toHaveBeenCalledWith(7);
+        expect(onStart).toHaveBeenCalledWith('drag-key');
+
+        // pointercancel immediately ends drag and releases capture
+        canvas.dispatch('pointercancel', { pointerId: 7 });
+        expect(lighting.isDragging).toBe(false);
+        expect(lighting.draggedLight).toBeNull();
+        expect(canvas.releasePointerCapture).toHaveBeenCalledWith(7);
+        expect(onEnd).toHaveBeenCalledWith('drag-key');
+
+        // Starting another drag and calling removeLight cancels active drag cleanly
+        canvas.dispatch('pointerdown', downEvent);
+        expect(lighting.isDragging).toBe(true);
+        lighting.removeLight('drag-key');
+        expect(lighting.isDragging).toBe(false);
+        expect(lighting.draggedLight).toBeNull();
+        expect(onEnd).toHaveBeenCalledTimes(2);
+
+        // Dispose aborts listeners, clears drag timeout, and preserves shared geometries for other instances
+        const secondLight = lighting.createLight({
+            id: 'k2',
+            name: 'K2',
+            type: 'key',
+            position: { x: 1, y: 2, z: 1 },
+            intensity: 2,
+            color: '#ffffff'
+        });
+        const sharedSphereGeo = lighting.helperMap.get('k2').group.children[0].geometry;
+        const sharedGeoDisposeSpy = vi.spyOn(sharedSphereGeo, 'dispose');
+
+        lighting.startDrag(secondLight);
+        expect(lighting._dragTimeout).not.toBeNull();
+        lighting.dispose();
+        expect(lighting._dragTimeout).toBeNull();
+        expect(sharedGeoDisposeSpy).not.toHaveBeenCalled();
+        expect(canvas.listeners.get('pointerdown')?.size ?? 0).toBe(0);
+    });
+
+    it('instantiates a real THREE.DirectionalLight for sandbox directional lights and caps shadow-casting lights', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+
+        const dirCfg = lighting.addFreeLight('directional');
+        const dirLight = lighting.getLight(dirCfg.id);
+        expect(dirLight).toBeInstanceOf(THREE.DirectionalLight);
+        expect(dirLight.isDirectionalLight).toBe(true);
+
+        // Add 4 more shadow-eligible spotlights -> total shadow casters must stay capped (<= 2)
+        lighting.addFreeLight('spot');
+        lighting.addFreeLight('spot');
+        lighting.addFreeLight('spot');
+        lighting.addFreeLight('spot');
+
+        const shadowCasters = lighting.getLights().filter((l) => l.castShadow);
+        expect(shadowCasters.length).toBeLessThanOrEqual(2);
+        expect(shadowCasters.length).toBeGreaterThanOrEqual(1);
+
+        lighting.dispose();
+    });
+});
+
+describe('Requirement 5 — ModelManager Offline Recovery, In-Place Backdrop & BASE_URL Anchoring', () => {
+    beforeEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('keeps currentHead intact until replacement loads, and emits requestRender + modelLoadError on failure without wiping active model', () => {
+        const scene = new THREE.Scene();
+        const pendingCallbacks = [];
+
+        const originalLoad = ModelManager.prototype.loadModel;
+        expect(typeof originalLoad).toBe('function');
+
+        // Instantiate with mocked loader by intercepting after construction?
+        // Better: pass a custom loader option or spy on GLTFLoader.prototype.load
+        const manager = new ModelManager(scene, { autoLoad: false });
+        manager.loader = {
+            load: vi.fn((url, onLoad, _onProgress, onError) => {
+                pendingCallbacks.push({ url, onLoad, onError });
+            })
+        };
+
+        const renderSpy = vi.fn();
+        const errorSpy = vi.fn();
+        appEvents.on('requestRender', renderSpy);
+        appEvents.on('modelLoadError', errorSpy);
+
+        // Load initial model 'head' -> adding wireframe placeholder immediately emits requestRender
+        manager.loadModel('head');
+        expect(pendingCallbacks).toHaveLength(1);
+        expect(renderSpy).toHaveBeenCalledTimes(1);
+        const headScene = new THREE.Group();
+        const headMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1, 1, 1),
+            new THREE.MeshStandardMaterial()
+        );
+        headScene.add(headMesh);
+        pendingCallbacks[0].onLoad({ scene: headScene });
+
+        expect(manager.currentHead).toBe(headScene);
+        expect(manager.currentModelId).toBe('head');
+        expect(manager.modelGroup.children).toContain(headScene);
+
+        // Begin switching to 'croissant' -> headScene must remain intact until croissant loads!
+        manager.loadModel('croissant');
+        expect(pendingCallbacks).toHaveLength(2);
+        expect(manager.currentHead).toBe(headScene);
+        expect(manager.modelGroup.children).toContain(headScene);
+
+        // Simulate offline failure on 'croissant'
+        const errSpyConsole = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const renderCountBeforeErr = renderSpy.mock.calls.length;
+        const networkErr = new Error('Failed to fetch');
+        pendingCallbacks[1].onError(networkErr);
+        errSpyConsole.mockRestore();
+
+        // Active head model is still intact, placeholder absent, requestRender & modelLoadError emitted
+        expect(manager.currentHead).toBe(headScene);
+        expect(manager.currentModelId).toBe('head');
+        expect(manager.modelGroup.children).toContain(headScene);
+        expect(manager.modelGroup.getObjectByName('placeholder')).toBeUndefined();
+        expect(renderSpy).toHaveBeenCalledTimes(renderCountBeforeErr + 1);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                modelId: 'croissant',
+                previousModelId: 'head',
+                error: networkErr
+            })
+        );
+
+        // Now switch to 'duck' and succeed -> old headScene disposed and replaced cleanly
+        const headGeoDispose = vi.spyOn(headMesh.geometry, 'dispose');
+        manager.loadModel('duck');
+        const duckScene = new THREE.Group();
+        pendingCallbacks[2].onLoad({ scene: duckScene });
+
+        expect(headGeoDispose).toHaveBeenCalledTimes(1);
+        expect(manager.currentHead).toBe(duckScene);
+        expect(manager.currentModelId).toBe('duck');
+        expect(manager.modelGroup.children).not.toContain(headScene);
+        expect(manager.modelGroup.children).toContain(duckScene);
+
+        // Stale async race: start 'nefertiti', then immediately 'oklch_solid'; late 'nefertiti' load is disposed
+        manager.loadModel('nefertiti');
+        manager.loadModel('oklch_solid');
+        const staleScene = new THREE.Group();
+        const staleMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1, 1, 1),
+            new THREE.MeshStandardMaterial()
+        );
+        staleScene.add(staleMesh);
+        const staleGeoDispose = vi.spyOn(staleMesh.geometry, 'dispose');
+        const latestScene = new THREE.Group();
+
+        pendingCallbacks[4].onLoad({ scene: latestScene });
+        pendingCallbacks[3].onLoad({ scene: staleScene });
+
+        expect(staleGeoDispose).toHaveBeenCalledTimes(1);
+        expect(manager.currentHead).toBe(latestScene);
+        expect(manager.currentModelId).toBe('oklch_solid');
+
+        appEvents.off('requestRender', renderSpy);
+        appEvents.off('modelLoadError', errorSpy);
+    });
+
+    it('setBackdropColor mutates scene.background and scene.fog.color in place without reallocating', () => {
+        const scene = new THREE.Scene();
+        const initialBg = new THREE.Color(0x080810);
+        const initialFog = new THREE.FogExp2(0x080810, 0.04);
+        const initialFogColor = initialFog.color;
+        scene.background = initialBg;
+        scene.fog = initialFog;
+
+        const env = {
+            backdrop: new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()),
+            ground: new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
+        };
+
+        setBackdropColor(scene, env, '#1a3a5c');
+
+        expect(scene.background).toBe(initialBg);
+        expect(scene.fog).toBe(initialFog);
+        expect(scene.fog.color).toBe(initialFogColor);
+        expect(scene.background.getHexString()).toBe('1a3a5c');
+        expect(scene.fog.color.getHexString()).toBe('1a3a5c');
+        expect(env.backdrop.material.color.getHexString()).toBe('1a3a5c');
+        expect(env.ground.material.color.getHexString()).toBe('1a3a5c');
+    });
+
+    it('resolveAssetUrl anchors model & thumbnail paths against BASE_URL with ./ fallback in Node', () => {
+        expect(resolveAssetUrl('./models/head.glb', '/chromalab/')).toBe(
+            '/chromalab/models/head.glb'
+        );
+        expect(resolveAssetUrl('./models/head.glb', '/chromalab')).toBe(
+            '/chromalab/models/head.glb'
+        );
+        expect(resolveAssetUrl('./thumbnails/models/head.png', '/')).toBe(
+            '/thumbnails/models/head.png'
+        );
+        expect(resolveAssetUrl('./models/head.glb')).toBe('./models/head.glb');
+        expect(MODEL_REGISTRY.length).toBeGreaterThanOrEqual(7);
+    });
+
+    it('disposeObject3D handles plain tree objects without traverse() without duplicating disposal', () => {
+        const geo = new THREE.BoxGeometry(1, 1, 1);
+        const mat = new THREE.MeshStandardMaterial();
+        const geoSpy = vi.spyOn(geo, 'dispose');
+        const matSpy = vi.spyOn(mat, 'dispose');
+
+        const plainTree = {
+            children: [
+                { geometry: geo, material: mat },
+                { geometry: geo, material: [mat] }
+            ]
+        };
+        disposeObject3D(plainTree);
+        expect(geoSpy).toHaveBeenCalledTimes(1);
+        expect(matSpy).toHaveBeenCalledTimes(1);
+    });
+});
