@@ -1,15 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { getPresetNames, getPreset, getAllPresets } from '../src/presets.js';
-import { getHarmonyColors, hexToHsl, computeLightRigAngles } from '../src/utils/color.js';
+import {
+    getHarmonyColors,
+    getHarmonyColorsOklch,
+    hexToHsl,
+    hexToOklch,
+    oklchToHexWithGamut,
+    computeLightRigAngles
+} from '../src/utils/color.js';
 
 function circularHueDelta(a, b) {
     return Math.abs(((a - b + 540) % 360) - 180);
 }
 
 describe('presets', () => {
-    it('getPresetNames returns 8 names', () => {
+    it('getPresetNames returns 9 names with perceptual right before sandbox', () => {
         const names = getPresetNames();
-        expect(names).toHaveLength(8);
+        expect(names).toHaveLength(9);
+        expect(names.slice(-3)).toEqual(['temperature', 'perceptual', 'sandbox']);
     });
 
     it('getPreset("hsv") returns an object with required fields', () => {
@@ -43,10 +51,10 @@ describe('presets', () => {
         expect(typeof preset.practice.expectedOutput).toBe('string');
     });
 
-    it('getAllPresets returns an array of 8', () => {
+    it('getAllPresets returns an array of 9', () => {
         const all = getAllPresets();
         expect(Array.isArray(all)).toBe(true);
-        expect(all).toHaveLength(8);
+        expect(all).toHaveLength(9);
     });
 
     it('aligns Lessons 1-4 initial light colors with declared harmony math (<= 2° hue, <= 0.03 S/L) at studio lightness', () => {
@@ -135,5 +143,57 @@ describe('presets', () => {
             circularHueDelta(rimOf(semioticsRig).angleDeg, rimOf(stdRig).angleDeg)
         ).toBeGreaterThan(5);
         expect(rimOf(semioticsRig).radiusNorm).toBeGreaterThan(rimOf(stdRig).radiusNorm);
+    });
+
+    it('defines Lesson 8 (perceptual) with exact OKLCH split-complementary alignment, gamut clipping key, and bilingual pedagogy', () => {
+        const raw = getPreset('perceptual');
+        expect(raw.id).toBe('perceptual');
+        expect(raw.defaultColorSpace).toBe('oklch');
+        expect(raw.harmonyType).toBe('split');
+        expect(raw.baseHue).toBe(105);
+        expect(raw.oklchLightness).toBe(0.68);
+        expect(raw.chroma).toBe(0.16);
+        expect(raw.recommendedModel).toBe('oklch_solid');
+        expect(typeof raw.saturation).toBe('number');
+        expect(typeof raw.lightness).toBe('number');
+
+        const expectedColors = getHarmonyColorsOklch(105, 'split', 0.16, 0.68);
+        expect(expectedColors).toEqual(['#a69c00', '#4c99f8', '#bd76db']);
+
+        expect(raw.lights).toHaveLength(3);
+        const keyLight = raw.lights.find((l) => l.type === 'key');
+        const fillLight = raw.lights.find((l) => l.type === 'fill');
+        const rimLight = raw.lights.find((l) => l.type === 'rim');
+        expect(keyLight).toBeDefined();
+        expect(fillLight).toBeDefined();
+        expect(rimLight).toBeDefined();
+
+        expect(keyLight.color.toLowerCase()).toBe('#a69c00');
+        expect(fillLight.color.toLowerCase()).toBe('#4c99f8');
+        expect(rimLight.color.toLowerCase()).toBe('#bd76db');
+
+        // Key light demonstrates sRGB gamut clipping while fill & rim stay in gamut, all at L ≈ 0.68
+        expect(oklchToHexWithGamut(0.68, 0.16, 105).clipped).toBe(true);
+        expect(oklchToHexWithGamut(0.68, 0.16, 255).clipped).toBe(false);
+        expect(oklchToHexWithGamut(0.68, 0.16, 315).clipped).toBe(false);
+        for (const light of raw.lights) {
+            expect(light.position.y).toBeLessThanOrEqual(3.3);
+            expect(Math.abs(hexToOklch(light.color).L - 0.68)).toBeLessThanOrEqual(0.01);
+        }
+
+        // Bilingual localization preserves OKLCH metadata & recommendedModel
+        for (const lang of ['es', 'en']) {
+            const loc = getPreset('perceptual', lang);
+            expect(loc.defaultColorSpace).toBe('oklch');
+            expect(loc.recommendedModel).toBe('oklch_solid');
+            expect(typeof loc.name).toBe('string');
+            expect(loc.name.length).toBeGreaterThan(5);
+            expect(loc.goal.length).toBeGreaterThan(20);
+            expect(loc.whatToObserve.length).toBeGreaterThanOrEqual(3);
+            expect(loc.capsule.summary.length).toBeGreaterThan(20);
+            expect(loc.capsule.perceptualNote.length).toBeGreaterThan(20);
+            expect(loc.culturalReferences.cinema.length).toBeGreaterThan(20);
+            expect(loc.culturalReferences.caribbean.length).toBeGreaterThan(20);
+        }
     });
 });

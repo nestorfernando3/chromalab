@@ -32,6 +32,7 @@ const EXPECTED_PRESET_IDS = [
     'contrast',
     'semiotics',
     'temperature',
+    'perceptual',
     'sandbox'
 ];
 
@@ -76,12 +77,12 @@ function collectFilesRecursive(dirPath, allowedExts = null) {
 }
 
 describe('Pedagogical Capsules (src/presets.js)', () => {
-    it('preserves all 8 preset IDs and required legacy fields', () => {
+    it('preserves all 9 preset IDs and required legacy fields', () => {
         const names = getPresetNames();
         expect(names).toEqual(EXPECTED_PRESET_IDS);
 
         const allRaw = getAllPresets();
-        expect(allRaw).toHaveLength(8);
+        expect(allRaw).toHaveLength(9);
 
         for (const id of EXPECTED_PRESET_IDS) {
             const raw = getPreset(id);
@@ -97,7 +98,7 @@ describe('Pedagogical Capsules (src/presets.js)', () => {
         }
     });
 
-    it('provides localized bilingual capsule and culturalReferences in both es and en for all 8 presets', () => {
+    it('provides localized bilingual capsule and culturalReferences in both es and en for all 9 presets', () => {
         for (const id of EXPECTED_PRESET_IDS) {
             const raw = getPreset(id);
             expect(raw.capsule).toBeTypeOf('object');
@@ -135,8 +136,8 @@ describe('Pedagogical Capsules (src/presets.js)', () => {
     it('includes Caribbean/picotera and universal cinema references across the localized preset catalog', () => {
         const esPresets = getAllPresets('es');
         const enPresets = getAllPresets('en');
-        expect(esPresets).toHaveLength(8);
-        expect(enPresets).toHaveLength(8);
+        expect(esPresets).toHaveLength(9);
+        expect(enPresets).toHaveLength(9);
 
         const esCaribbeanAll = esPresets
             .map((p) => p.culturalReferences.caribbean)
@@ -1663,13 +1664,16 @@ describe('Didactic Guides (docs/guia-pedagogica.md & docs/pedagogical-guide.md)'
         resolve(ROOT_DIR, 'docs/pedagogical-guide.md')
     ];
 
-    it('both guides exist, are substantive (>1000 chars), have zero arrow glyphs, and zero UPCA exclusivity', () => {
+    it('both guides exist, are substantive (>1000 chars), have zero arrow glyphs, zero UPCA exclusivity, and cover Wave 4 pedagogy', () => {
         for (const filePath of guideFiles) {
             expect(existsSync(filePath)).toBe(true);
             const content = readFileSync(filePath, 'utf8');
             expect(content.length).toBeGreaterThan(1000);
-            expect(content).not.toMatch(/[→⇒]/);
+            expect(content).not.toMatch(/[→←↔↑↓⇒]/);
             expect(content.toLowerCase()).not.toMatch(/upca|pca\.edu\.co|politécnico/);
+            expect(content).toContain('`perceptual`');
+            expect(content).toContain('Shift+R');
+            expect(content).toMatch(/11\.\s+\*\*/);
         }
     });
 });

@@ -15,7 +15,7 @@ import {
 } from '../src/apartment/apartment-lighting.js';
 import { buildApartment } from '../src/apartment/builder.js';
 import { getApartmentCopy } from '../src/apartment/apartment-i18n.js';
-import { getAllPresets, getPresetNames } from '../src/presets.js';
+import { getAllPresets, getPreset, getPresetNames } from '../src/presets.js';
 
 const ROOT_DIR = process.cwd();
 
@@ -157,9 +157,9 @@ function assertNoNaNLightsAndZones(controller, zones) {
 }
 
 describe('adaptPresetForApartment & bounds safety', () => {
-    it('adapts all 8 studio presets with every light y <= 2.45 and (x, z) clamped inside APARTMENT.bounds', () => {
+    it('adapts all 9 studio presets with every light y <= 2.45 and (x, z) clamped inside APARTMENT.bounds', () => {
         const presets = getAllPresets('en');
-        expect(presets).toHaveLength(8);
+        expect(presets).toHaveLength(9);
         expect(APARTMENT.bounds.height).toBe(2.7);
 
         for (const preset of presets) {
@@ -224,6 +224,30 @@ describe('adaptPresetForApartment & bounds safety', () => {
             expect(light.intensity).toBe(0);
         }
     });
+
+    it('adapts perceptual lesson preset cleanly inside APARTMENT.bounds with 0.85 <= y <= 2.45', () => {
+        const raw = getPreset('perceptual');
+        expect(raw.id).toBe('perceptual');
+        expect(raw.lights).toHaveLength(3);
+        for (const light of raw.lights) {
+            expect(light.position.y).toBeLessThanOrEqual(3.3);
+        }
+
+        const adapted = adaptPresetForApartment(raw);
+        expect(adapted.id).toBe('perceptual');
+        expect(adapted.lights).toHaveLength(3);
+        for (const light of adapted.lights) {
+            expect(Number.isFinite(light.position.x)).toBe(true);
+            expect(Number.isFinite(light.position.y)).toBe(true);
+            expect(Number.isFinite(light.position.z)).toBe(true);
+            expect(light.position.y).toBeGreaterThanOrEqual(0.85);
+            expect(light.position.y).toBeLessThanOrEqual(2.45);
+            expect(light.position.x).toBeGreaterThanOrEqual(APARTMENT.bounds.minX);
+            expect(light.position.x).toBeLessThanOrEqual(APARTMENT.bounds.maxX);
+            expect(light.position.z).toBeGreaterThanOrEqual(APARTMENT.bounds.minZ);
+            expect(light.position.z).toBeLessThanOrEqual(APARTMENT.bounds.maxZ);
+        }
+    });
 });
 
 describe('ApartmentLightingController', () => {
@@ -261,7 +285,7 @@ describe('ApartmentLightingController', () => {
         expect(controller.lightingSystem.helpers).toHaveLength(0);
     });
 
-    it('switches across all 8 lessons with smooth transitions that start active and settle without NaNs', () => {
+    it('switches across all 9 lessons with smooth transitions that start active and settle without NaNs', () => {
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
         const renderer = createMockRenderer();
@@ -276,7 +300,7 @@ describe('ApartmentLightingController', () => {
         });
 
         const lessonIds = getPresetNames();
-        expect(lessonIds).toHaveLength(8);
+        expect(lessonIds).toHaveLength(9);
 
         // Initial synchronous load so the studio rig already has lights for smooth transitions
         controller.setLesson(lessonIds[0], { durationMs: 0 });

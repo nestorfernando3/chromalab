@@ -1,4 +1,4 @@
-// Presets de teoría del color — 8 lecciones
+// Presets de teoría del color — 9 lecciones
 // ChromaLab — Néstor De León (MIT License)
 // Each preset contains color theory metadata, bilingual pedagogical capsules,
 // cultural/cinema references, and a lights array for the 3D scene.
@@ -636,6 +636,112 @@ const presets = {
                 role: {
                     es: 'Luz neutra de separación',
                     en: 'Neutral separation light'
+                }
+            }
+        ]
+    },
+    perceptual: {
+        id: 'perceptual',
+        name: {
+            es: 'Luminancia OKLCH y daltonismo',
+            en: 'OKLCH Lightness & Color Vision'
+        },
+        category: {
+            es: 'Percepción y accesibilidad',
+            en: 'Perception & accessibility'
+        },
+        difficulty: 2,
+        defaultColorSpace: 'oklch',
+        harmonyType: 'split',
+        baseHue: 105,
+        oklchLightness: 0.68,
+        chroma: 0.16,
+        recommendedModel: 'oklch_solid',
+        saturation: 0.75,
+        lightness: 0.58,
+        goal: {
+            es: 'Dominar la luminosidad perceptual en OKLCH, leer en vivo los límites de gama sRGB y verificar que el volumen y la jerarquía sobrevivan en escala de grises (Mono) y bajo simulación de daltonismo (CVD).',
+            en: 'Master perceptual lightness in OKLCH, read live sRGB gamut limits, and verify that sculptural form and visual hierarchy survive grayscale (Mono) and color-vision-deficiency (CVD) simulation.'
+        },
+        whatToObserve: {
+            es: [
+                'Las tres luces comparten exactamente la misma luminosidad perceptual (L = 68% en OKLCH), aunque en HSL el amarillo (#a69c00) declare 33% y el azul (#4c99f8) declare 64%: al activar Mono (tecla M), el contraste depende de la intensidad y el ángulo, no de un engaño del selector.',
+                'Al pedir croma C = 0.16, el amarillo en 105° alcanza el borde del volumen sRGB y activa la insignia de recorte (sRGB · C 0.14), mientras el azul (255°) y el magenta (315°) permanecen dentro de gama.',
+                'Bajo Deuteranopia y Protanopia el amarillo y el azul conservan distancia tonal, mientras que bajo Tritanopia la lectura cambia por completo: probar los tres filtros evita jerarquías que dependen de un solo par cromático.',
+                'En el Apartamento 4A, pulsa 5 para encuadrar el Trío de calibración y alterna Mono con la tecla M: la esfera mate debe sostener el volumen y la tarjeta gris despegarse del fondo incluso sin información de matiz.'
+            ],
+            en: [
+                'All three lights share the exact same perceptual lightness (OKLCH L = 68%), even though HSL reports 33% for yellow (#a69c00) and 64% for blue (#4c99f8): toggling Mono (M key) proves that separation comes from lamp intensity and angle rather than a flawed picker scale.',
+                'At target chroma C = 0.16, the 105° yellow hits the sRGB gamut boundary and triggers the live clipping badge (sRGB · C 0.14), while the 255° blue and 315° magenta stay cleanly in gamut.',
+                'Under Deuteranopia and Protanopia the yellow-blue axis stays readable, whereas Tritanopia collapses that contrast: checking all three CVD filters prevents hierarchies that rely on one fragile hue pair.',
+                'In Apartment 4A, press 5 to frame the Calibration Trio and toggle Mono with M: the matte sphere should keep sculptural roll-off and the gray card should separate from the room even with hue removed.'
+            ]
+        },
+        practice: {
+            task: {
+                es: 'Carga el Sólido OKLCH (botón recomendado), observa la insignia de recorte sRGB en la muestra amarilla (#a69c00) y alterna Mono (M), Deuteranopia y Tritanopia mientras ajustas la intensidad de relleno o la separación angular hasta sostener un volumen claro en todos los modos.',
+                en: 'Load the OKLCH Solid (recommended model pill), inspect the live sRGB clipping badge on the yellow swatch (#a69c00), and cycle Mono (M), Deuteranopia, and Tritanopia while tuning fill intensity or rig angle until sculptural form holds across every view.'
+            },
+            expectedOutput: {
+                es: 'Una ficha PNG verificada en Mono y CVD donde la jerarquía Key/Fill se sostiene por luminancia y dirección, anotando qué tono recortó gama en sRGB y qué ajuste corrigió la lectura.',
+                en: 'An exported PNG practice sheet verified in Mono and CVD where Key/Fill hierarchy holds by luminance and angle, noting which swatch clipped sRGB gamut and which rig adjustment preserved readability.'
+            }
+        },
+        capsule: {
+            summary: {
+                es: 'Igual luminosidad en HSL es una ficción geométrica; igual L en OKLCH respeta cómo responde la retina y deja al descubierto qué colores caben realmente en una pantalla sRGB.',
+                en: 'Equal HSL lightness is a geometric fiction; equal OKLCH L matches retinal response and exposes which high-chroma hues actually fit inside an sRGB display.'
+            },
+            perceptualNote: {
+                es: 'Si dos luces comparten L = 0.68 y tienen intensidades casi iguales, la escena puede parecer vibrante en color normal y desplomarse al pulsar M (Mono): separa primero luminancia y ángulo, y después elige el matiz.',
+                en: 'When two lights share L = 0.68 at nearly equal intensity, a frame can look vivid in normal vision yet flatten the instant you press M (Mono): solve luminance and angle first, then refine hue.'
+            }
+        },
+        culturalReferences: {
+            cinema: {
+                es: 'Dirección de fotografía de Roger Deakins (Skyfall, Blade Runner 2049) y el cine en blanco y negro de precisión tonal (Ida, The Lighthouse): escenas diseñadas desde el valor luminoso para que el encuadre funcione incluso sin color.',
+                en: 'Roger Deakins cinematography (Skyfall, Blade Runner 2049) and precision monochrome cinema (Ida, The Lighthouse): frames built from luminance architecture so every beat still reads with color stripped away.'
+            },
+            caribbean: {
+                es: 'Rotulación urbana, buses de ruta y señalética artesanal del Caribe colombiano: amarillos ocre, azules cobalto y trazos oscuros pensados para seguir siendo legibles tanto bajo el resplandor blanco del mediodía como en la penumbra nocturna.',
+                en: 'Colombian Caribbean street lettering, bus signage, and hand-painted storefront graphics: ochre yellows, cobalt blues, and dark contours engineered to stay legible under midday glare and nightfall alike.'
+            }
+        },
+        lights: [
+            {
+                id: 'perc-key',
+                name: { es: 'Luz Principal (OKLCH 105°)', en: 'Key Light (OKLCH 105°)' },
+                type: 'key',
+                position: { x: 2.4, y: 3.1, z: 2.0 },
+                intensity: 2.8,
+                color: '#a69c00',
+                role: {
+                    es: 'Amarillo perceptual L=0.68 con recorte sRGB visible (C 0.14)',
+                    en: 'Perceptual yellow L=0.68 demonstrating live sRGB gamut clipping (C 0.14)'
+                }
+            },
+            {
+                id: 'perc-fill',
+                name: { es: 'Luz de Relleno (OKLCH 255°)', en: 'Fill Light (OKLCH 255°)' },
+                type: 'fill',
+                position: { x: -2.2, y: 2.2, z: 2.3 },
+                intensity: 1.0,
+                color: '#4c99f8',
+                role: {
+                    es: 'Azul complementario dividido a igual L=0.68 dentro de gama sRGB',
+                    en: 'Split-complementary blue at equal L=0.68 inside sRGB gamut'
+                }
+            },
+            {
+                id: 'perc-rim',
+                name: { es: 'Luz de Borde (OKLCH 315°)', en: 'Rim Light (OKLCH 315°)' },
+                type: 'rim',
+                position: { x: -1.8, y: 3.1, z: -1.8 },
+                intensity: 1.6,
+                color: '#bd76db',
+                role: {
+                    es: 'Magenta de separación en L=0.68; comprueba su silueta en Mono y CVD',
+                    en: 'Separation magenta at L=0.68; test its silhouette in Mono and CVD'
                 }
             }
         ]
