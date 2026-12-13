@@ -115,17 +115,22 @@ export function disposeObject3D(
 
 export function resolveAssetUrl(relativePath, baseUrl = undefined) {
     if (!relativePath || typeof relativePath !== 'string') return relativePath;
-    if (/^(?:[a-z]+:)?\/\//i.test(relativePath) || relativePath.startsWith('data:')) {
+    if (/^(?:[a-z]+:)?\/\//i.test(relativePath) || /^(?:data|blob):/i.test(relativePath)) {
         return relativePath;
     }
+    const fallbackBase =
+        typeof window !== 'undefined' && import.meta.env?.BASE_URL
+            ? import.meta.env.BASE_URL
+            : './';
     const rawBase =
-        baseUrl !== undefined
-            ? baseUrl
-            : typeof window !== 'undefined' && import.meta.env?.BASE_URL
-              ? import.meta.env.BASE_URL
+        baseUrl === undefined
+            ? fallbackBase
+            : typeof baseUrl === 'string' && baseUrl.trim().length > 0
+              ? baseUrl.trim()
               : './';
-    const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-    const cleanPath = relativePath.replace(/^\.\//, '').replace(/^\/+/, '');
+    const safeBase = typeof rawBase === 'string' && rawBase.length > 0 ? rawBase : './';
+    const normalizedBase = safeBase.endsWith('/') ? safeBase : `${safeBase}/`;
+    const cleanPath = relativePath.replace(/^(?:\.\/|\/)+/, '');
     return `${normalizedBase}${cleanPath}`;
 }
 
@@ -136,7 +141,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Rostro Humano', en: 'Human Face' },
         icon: '🧑',
         path: './models/head.glb',
-        thumbnail: './thumbnails/models/head.png',
+        thumbnail: './thumbnails/models/head.webp',
         scale: 0.26,
         positionY: 1.6,
         skinColor: 0xd4a574,
@@ -149,7 +154,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Busto Mármol', en: 'Marble Bust' },
         icon: '🏛️',
         path: './models/marble_bust.glb',
-        thumbnail: './thumbnails/models/marble_bust.png',
+        thumbnail: './thumbnails/models/marble_bust.webp',
         scale: 4.0,
         positionY: 0.0,
         hideBase: true,
@@ -164,7 +169,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Nefertiti', en: 'Nefertiti' },
         icon: '👑',
         path: './models/female_head.glb',
-        thumbnail: './thumbnails/models/female_head.png',
+        thumbnail: './thumbnails/models/female_head.webp',
         scale: 0.07,
         positionY: 0.25,
         hideBase: true,
@@ -177,7 +182,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Croissant', en: 'Croissant' },
         icon: '🥐',
         path: './models/croissant.glb',
-        thumbnail: './thumbnails/models/croissant.png',
+        thumbnail: './thumbnails/models/croissant.webp',
         scale: 12.0,
         positionY: 1.05,
         hideBase: false,
@@ -192,7 +197,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Pato de Goma', en: 'Rubber Duck' },
         icon: '🦆',
         path: './models/rubber_duck_toy.glb',
-        thumbnail: './thumbnails/models/rubber_duck_toy.png',
+        thumbnail: './thumbnails/models/rubber_duck_toy.webp',
         scale: 4.5,
         positionY: 1.05,
         hideBase: false,
@@ -207,7 +212,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Sólido OKLCH / Munsell', en: 'OKLCH / Munsell Solid' },
         icon: '🟣',
         path: './models/oklch_solid.glb',
-        thumbnail: './thumbnails/models/oklch_solid.png',
+        thumbnail: './thumbnails/models/oklch_solid.webp',
         scale: 0.95,
         positionY: 1.05,
         hideBase: false,
@@ -222,7 +227,7 @@ export const MODEL_REGISTRY = [
         name: { es: 'Bodegón de Estudio', en: 'Studio Still Life' },
         icon: '🏺',
         path: './models/studio_still_life.glb',
-        thumbnail: './thumbnails/models/studio_still_life.png',
+        thumbnail: './thumbnails/models/studio_still_life.webp',
         scale: 1.25,
         positionY: 0.0,
         hideBase: true,

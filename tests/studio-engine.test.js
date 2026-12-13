@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 
@@ -7,6 +7,7 @@ import { LightingSystem } from '../src/lighting.js';
 import {
     ModelManager,
     MODEL_REGISTRY,
+    getModelRegistry,
     disposeObject3D,
     setBackdropColor,
     resolveAssetUrl
@@ -592,6 +593,38 @@ describe('Requirement 4 — Pointer Events Drag, Dispose Hygiene, Shadow Cap & R
 
         lighting.dispose();
     });
+
+    it('addFreeLight produces proper bilingual ES/EN labels for point, directional, and unknown types', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+
+        const pointCfg = lighting.addFreeLight('point');
+        expect(pointCfg.name).toEqual({ es: 'Puntual 1', en: 'Point 1' });
+        expect(pointCfg.role).toEqual({ es: 'Puntual libre', en: 'Point light' });
+
+        const dirCfg = lighting.addFreeLight('directional');
+        expect(dirCfg.name).toEqual({ es: 'Direccional 2', en: 'Directional 2' });
+        expect(dirCfg.role).toEqual({ es: 'Direccional libre', en: 'Directional light' });
+
+        const unknownCfg = lighting.addFreeLight('custom');
+        expect(unknownCfg.name).toEqual({ es: 'Luz 3', en: 'Light 3' });
+        expect(unknownCfg.role).toEqual({ es: 'Luz libre', en: 'Light light' });
+
+        const spotCfg = lighting.addFreeLight('spot');
+        expect(spotCfg.name).toEqual({ es: 'Spot 4', en: 'Spot 4' });
+        expect(spotCfg.role).toEqual({ es: 'Spot libre', en: 'Spot light' });
+
+        const rectCfg = lighting.addFreeLight('rect');
+        expect(rectCfg.name).toEqual({ es: 'Softbox 5', en: 'Softbox 5' });
+        expect(rectCfg.role).toEqual({ es: 'Softbox libre', en: 'Softbox light' });
+
+        lighting.dispose();
+    });
 });
 
 describe('Requirement 5 — ModelManager Offline Recovery, In-Place Backdrop & BASE_URL Anchoring', () => {
@@ -723,18 +756,77 @@ describe('Requirement 5 — ModelManager Offline Recovery, In-Place Backdrop & B
         expect(env.ground.material.color.getHexString()).toBe('1a3a5c');
     });
 
-    it('resolveAssetUrl anchors model & thumbnail paths against BASE_URL with ./ fallback in Node', () => {
+    it('resolveAssetUrl anchors model & thumbnail paths against BASE_URL and hardens null/empty/blob/root inputs', () => {
         expect(resolveAssetUrl('./models/head.glb', '/chromalab/')).toBe(
             '/chromalab/models/head.glb'
         );
         expect(resolveAssetUrl('./models/head.glb', '/chromalab')).toBe(
             '/chromalab/models/head.glb'
         );
-        expect(resolveAssetUrl('./thumbnails/models/head.png', '/')).toBe(
-            '/thumbnails/models/head.png'
+        expect(resolveAssetUrl('./thumbnails/models/head.webp', '/')).toBe(
+            '/thumbnails/models/head.webp'
         );
+        expect(resolveAssetUrl('./models/head.glb', '/')).toBe('/models/head.glb');
+        expect(resolveAssetUrl('/models/head.glb', '/chromalab/')).toBe(
+            '/chromalab/models/head.glb'
+        );
+        expect(resolveAssetUrl('/', '/chromalab/')).toBe('/chromalab/');
         expect(resolveAssetUrl('./models/head.glb')).toBe('./models/head.glb');
+
+        // Null / empty / whitespace baseUrl normalizes to './' without throwing or emitting root '/'
+        expect(resolveAssetUrl('./models/head.glb', null)).toBe('./models/head.glb');
+        expect(resolveAssetUrl('./models/head.glb', '')).toBe('./models/head.glb');
+        expect(resolveAssetUrl('./models/head.glb', '   ')).toBe('./models/head.glb');
+        expect(resolveAssetUrl('/', null)).toBe('./');
+        expect(resolveAssetUrl('/', '')).toBe('./');
+
+        // Absolute, protocol-relative, data:, and blob: URLs pass through untouched
+        expect(resolveAssetUrl('blob:https://example.com/1234-5678', '/chromalab/')).toBe(
+            'blob:https://example.com/1234-5678'
+        );
+        expect(resolveAssetUrl('data:image/webp;base64,UklGRh4AAABXRUJQ', '/chromalab/')).toBe(
+            'data:image/webp;base64,UklGRh4AAABXRUJQ'
+        );
+        expect(resolveAssetUrl('https://cdn.example.com/models/head.glb', '/chromalab/')).toBe(
+            'https://cdn.example.com/models/head.glb'
+        );
+        expect(resolveAssetUrl('http://cdn.example.com/models/head.glb', '/chromalab/')).toBe(
+            'http://cdn.example.com/models/head.glb'
+        );
+        expect(resolveAssetUrl('//cdn.example.com/models/head.glb', '/chromalab/')).toBe(
+            '//cdn.example.com/models/head.glb'
+        );
+
         expect(MODEL_REGISTRY.length).toBeGreaterThanOrEqual(7);
+    });
+
+    it('every getModelRegistry() entry points to an existing .webp thumbnail on disk with <= 35 KB total and 0 .png leftovers', () => {
+        const registry = getModelRegistry();
+        expect(registry.length).toBe(7);
+
+        const thumbDir = resolve(ROOT_DIR, 'public/thumbnails/models');
+        for (const model of registry) {
+            expect(model.thumbnail).toMatch(/^\.\/thumbnails\/models\/[^/]+\.webp$/);
+            const diskPath = resolve(ROOT_DIR, 'public', model.thumbnail.replace(/^\.\//, ''));
+            expect(existsSync(diskPath)).toBe(true);
+            expect(statSync(diskPath).size).toBeGreaterThan(0);
+        }
+
+        // Localized registry entries also resolve to .webp thumbnails
+        for (const lang of ['es', 'en']) {
+            for (const model of getModelRegistry(lang)) {
+                expect(model.thumbnail).toMatch(/\.webp$/);
+            }
+        }
+
+        const files = readdirSync(thumbDir);
+        const pngFiles = files.filter((f) => f.toLowerCase().endsWith('.png'));
+        const webpFiles = files.filter((f) => f.toLowerCase().endsWith('.webp'));
+        expect(pngFiles).toHaveLength(0);
+        expect(webpFiles).toHaveLength(7);
+
+        const totalBytes = files.reduce((sum, f) => sum + statSync(resolve(thumbDir, f)).size, 0);
+        expect(totalBytes).toBeLessThanOrEqual(35 * 1024);
     });
 
     it('disposeObject3D handles plain tree objects without traverse() without duplicating disposal', () => {

@@ -433,8 +433,8 @@ export class LightingSystem {
         this._freeLightCounter++;
         const typeLabels = {
             spot: makeBilingualLabel('Spot', 'Spot'),
-            point: makeBilingualLabel('Point', 'Point'),
-            directional: makeBilingualLabel('Directional', 'Directional'),
+            point: makeBilingualLabel('Puntual', 'Point'),
+            directional: makeBilingualLabel('Direccional', 'Directional'),
             rect: makeBilingualLabel('Softbox', 'Softbox')
         };
         const typeConfigs = {
@@ -464,7 +464,7 @@ export class LightingSystem {
             }
         };
         const cfg = typeConfigs[lightType] || typeConfigs.spot;
-        const label = typeLabels[lightType] || makeBilingualLabel('Light', 'Light');
+        const label = typeLabels[lightType] || makeBilingualLabel('Luz', 'Light');
         const name = makeBilingualLabel(
             `${label.es} ${this._freeLightCounter}`,
             `${label.en} ${this._freeLightCounter}`
