@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { PracticeExporter } from '../src/ui/PracticeExporter.js';
+import {
+    PracticeExporter,
+    buildPracticeSheetMetadata,
+    sanitizeFilenameSegment
+} from '../src/ui/PracticeExporter.js';
 import { getAppCopy } from '../src/localization.js';
 import { appEvents } from '../src/utils/events.js';
 
@@ -474,5 +478,235 @@ describe('PracticeExporter — branch coverage & Blob URL lifecycle (W3-03)', ()
         });
         expect(emptyRes.dataUrl).toBe('');
         expect(createdAnchors).toHaveLength(0);
+    });
+
+    it('sanitizes presetId in download filename against path traversal, reserved chars, control chars, and bidi spoofing', () => {
+        const meta = buildPracticeSheetMetadata({
+            preset: { id: '../../a/b\\c:*?"<>|\u202E\x00' },
+            lights: [],
+            lang: 'en',
+            timestamp: new Date('2026-04-12T10:20:30Z')
+        });
+
+        expect(meta.filename).toMatch(
+            /^chromalab-practice-[a-z0-9_-]{1,48}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.png$/
+        );
+        expect(meta.filename).not.toMatch(/[\\/\\:*?"<>|\u202A-\u202E\u2066-\u2069\x00-\x1F]/);
+
+        expect(sanitizeFilenameSegment('../../..', 'studio', 48)).toBe('studio');
+        expect(sanitizeFilenameSegment('x'.repeat(80), 'studio', 48)).toHaveLength(48);
+    });
+
+    it('sanitizes, caps, and clips authorName and justification including unbreakable tokens and early-stop wrapping', async () => {
+        const exporter = new PracticeExporter();
+        const maliciousAuthor = `Alice\nBob\u202E\x00 ${'W'.repeat(300)}`;
+        const longJustification = `Line1\u202E\x07\n${'X'.repeat(250)} ${'word '.repeat(400)}`;
+
+        const res = await exporter.generateSheet({
+            canvas: makeSourceCanvas(800, 600),
+            preset: { id: 'safe-id', name: { en: 'Study', es: 'Estudio' } },
+            lights: [],
+            lang: 'en',
+            authorName: maliciousAuthor,
+            justification: longJustification,
+            triggerDownload: false
+        });
+
+        expect(res.metadata.authorName.length).toBeLessThanOrEqual(120);
+        expect(res.metadata.authorName).not.toMatch(
+            /[\r\n\x00-\x1F\x7F\u202A-\u202E\u2066-\u2069]/
+        );
+        expect(res.metadata.justification.length).toBeLessThanOrEqual(600);
+        expect(res.metadata.justification).toContain('\n');
+        expect(res.metadata.justification).not.toMatch(
+            /[\x00-\x09\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/
+        );
+
+        const sheet = createdCanvases[createdCanvases.length - 1];
+        const maxNoteWidth = 1520 - 48; // 1472px
+        // Every text drawn inside the bottom note card (y >= 790) must fit within noteW - 48
+        const noteCardDraws = sheet.__calls.fillText.filter((c) => c.y >= 790 && c.y < 930);
+        expect(noteCardDraws.length).toBeGreaterThanOrEqual(2);
+        // Heading + at most 3 justification lines = max 4 calls
+        expect(noteCardDraws.length).toBeLessThanOrEqual(4);
+        for (const draw of noteCardDraws) {
+            expect(sheet.__ctx.measureText(draw.text).width).toBeLessThanOrEqual(maxNoteWidth);
+        }
+
+        // Single huge unbreakable 260-char token with narrow canvas width still fits <= maxNoteWidth
+        createdCanvases.length = 0;
+        await exporter.generateSheet({
+            canvas: makeSourceCanvas(800, 600),
+            preset: { id: 'token', name: { en: 'Token', es: 'Token' } },
+            lights: [],
+            lang: 'en',
+            authorName: 'A'.repeat(240),
+            justification: 'Z'.repeat(260),
+            triggerDownload: false
+        });
+        const tokenSheet = createdCanvases[createdCanvases.length - 1];
+        const tokenNoteDraws = tokenSheet.__calls.fillText.filter((c) => c.y >= 790 && c.y < 930);
+        expect(tokenNoteDraws.length).toBeLessThanOrEqual(4);
+        for (const draw of tokenNoteDraws) {
+            expect(tokenSheet.__ctx.measureText(draw.text).width).toBeLessThanOrEqual(maxNoteWidth);
+        }
+        // Justification body lines (y >= 840) must have broken the 260-char token into <= 184-char chunks
+        const bodyDraws = tokenNoteDraws.filter((c) => c.y >= 840);
+        expect(bodyDraws.length).toBeGreaterThanOrEqual(2);
+        expect(bodyDraws.length).toBeLessThanOrEqual(3);
+    });
+
+    it('rejects non-svg elements and strips dangerous SVG tags, event handlers, and external hrefs before XMLSerializer', async () => {
+        const serializedStrings = [];
+        const OrigXMLSerializer = globalThis.XMLSerializer;
+        globalThis.XMLSerializer = class SpyXMLSerializer {
+            serializeToString(node) {
+                const str = new OrigXMLSerializer().serializeToString(node);
+                serializedStrings.push(str);
+                return str;
+            }
+        };
+        globalThis.Image = class FastImage {
+            constructor() {
+                this.width = 280;
+                this.height = 280;
+                this.naturalWidth = 280;
+                this.naturalHeight = 280;
+            }
+            set src(_url) {
+                queueMicrotask(() => this.onload?.());
+            }
+        };
+
+        try {
+            const exporter = new PracticeExporter();
+
+            // 1) Non-SVG element is rejected cleanly without createObjectURL
+            const div = document.createElement('div');
+            div.textContent = 'not an svg';
+            await exporter.generateSheet({
+                canvas: makeSourceCanvas(800, 600),
+                diagramSvg: div,
+                preset: { id: 'non-svg', name: { en: 'NonSVG', es: 'NonSVG' } },
+                lights: [],
+                lang: 'en',
+                triggerDownload: false
+            });
+            expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+            // 2) Malicious SVG has unsafe elements/attrs stripped while preserving safe shapes & #fragment href
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('onload', 'alert(1)');
+            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            circle.setAttribute('r', '50');
+            circle.setAttribute('onclick', 'evil()');
+            svg.appendChild(circle);
+
+            const useSafe = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+            useSafe.setAttribute('href', '#safe-grad');
+            svg.appendChild(useSafe);
+
+            const useEvil = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+            useEvil.setAttribute('href', 'https://evil.example/a.svg#x');
+            useEvil.setAttributeNS(
+                'http://www.w3.org/1999/xlink',
+                'xlink:href',
+                'javascript:alert(1)'
+            );
+            svg.appendChild(useEvil);
+
+            for (const tag of ['script', 'foreignObject', 'image', 'iframe', 'object', 'embed']) {
+                const bad = document.createElementNS('http://www.w3.org/2000/svg', tag);
+                bad.setAttribute('href', 'https://example.com/x.png');
+                svg.appendChild(bad);
+            }
+
+            await exporter.generateSheet({
+                canvas: makeSourceCanvas(800, 600),
+                diagramSvg: svg,
+                preset: { id: 'scrub-svg', name: { en: 'Scrub', es: 'Scrub' } },
+                lights: [],
+                lang: 'en',
+                triggerDownload: false
+            });
+
+            expect(serializedStrings).toHaveLength(1);
+            const out = serializedStrings[0];
+            expect(out).toContain('<circle');
+            expect(out).toContain('#safe-grad');
+            expect(out).not.toMatch(/<(?:script|foreignObject|image|iframe|object|embed)\b/i);
+            expect(out).not.toMatch(/\bon(?:load|click)\s*=/i);
+            expect(out).not.toContain('https://evil.example');
+            expect(out).not.toContain('https://example.com/x.png');
+            expect(out).not.toContain('javascript:alert');
+        } finally {
+            globalThis.XMLSerializer = OrigXMLSerializer;
+        }
+    });
+
+    it('guards sheet.toDataURL SecurityError by re-rendering without diagramDrawable and never throwing uncaught', async () => {
+        globalThis.Image = class FastImage {
+            constructor() {
+                this.width = 280;
+                this.height = 280;
+                this.naturalWidth = 280;
+                this.naturalHeight = 280;
+            }
+            set src(_url) {
+                queueMicrotask(() => this.onload?.());
+            }
+        };
+
+        // Case 1: first sheet.toDataURL throws SecurityError (tainted diagram), retry without diagram succeeds
+        let toDataUrlAttempt = 0;
+        const origImpl = document.createElement.getMockImplementation();
+        document.createElement.mockImplementation((tagName, options) => {
+            const el = origImpl(tagName, options);
+            if (String(tagName).toLowerCase() === 'canvas') {
+                el.toDataURL = vi.fn(() => {
+                    toDataUrlAttempt += 1;
+                    if (toDataUrlAttempt === 1) {
+                        throw new DOMException('Tainted canvas', 'SecurityError');
+                    }
+                    return 'data:image/png;base64,RECOVERED';
+                });
+            }
+            return el;
+        });
+
+        const exporter = new PracticeExporter();
+        const recovered = await exporter.generateSheet({
+            canvas: makeSourceCanvas(800, 600),
+            diagramSvg: createFakeSvgElement(),
+            preset: { id: 'taint-recover', name: { en: 'Recover', es: 'Recuperar' } },
+            lights: [],
+            lang: 'en',
+            triggerDownload: false
+        });
+
+        expect(recovered.dataUrl).toBe('data:image/png;base64,RECOVERED');
+        const fallbackSheet = createdCanvases[createdCanvases.length - 1];
+        expect(fallbackSheet.__calls.arc).toHaveLength(1);
+
+        // Case 2: even if toDataURL always throws SecurityError, resolves gracefully with empty dataUrl
+        document.createElement.mockImplementation((tagName, options) => {
+            const el = origImpl(tagName, options);
+            if (String(tagName).toLowerCase() === 'canvas') {
+                el.toDataURL = vi.fn(() => {
+                    throw new DOMException('Always tainted', 'SecurityError');
+                });
+            }
+            return el;
+        });
+
+        const empty = await exporter.generateSheet({
+            canvas: makeSourceCanvas(800, 600),
+            diagramSvg: createFakeSvgElement(),
+            preset: { id: 'taint-all', name: { en: 'Always', es: 'Siempre' } },
+            lights: [],
+            lang: 'en',
+            triggerDownload: true
+        });
+        expect(empty.dataUrl).toBe('');
     });
 });

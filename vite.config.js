@@ -4,7 +4,17 @@ import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
+const SEVEN_DAYS_SECONDS = 60 * 60 * 24 * 7;
 const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
+const SHARED_CORE_MODULES = [
+    '/src/presets.js',
+    '/src/lighting-core.js',
+    '/src/runtime.js',
+    '/src/utils/cvd.js',
+    '/src/utils/math.js',
+    '/src/utils/dom.js',
+    '/src/utils/color-core.js'
+];
 
 export function normalizeBasePath(rawBase, fallback = '/chromalab/') {
     const trimmed = typeof rawBase === 'string' ? rawBase.trim() : '';
@@ -23,16 +33,24 @@ export function manualChunks(id) {
         if (normalized.includes('/RectAreaLight')) {
             return 'vendor-three-rect-light';
         }
-        // Keep Studio-only Three.js JSM (OrbitControls, GLTFLoader, MeshoptDecoder WASM)
-        // out of shared vendor-three so apartment.html skips ~23 kB gz of unused code.
+        // Keep Studio-only Three.js JSM (OrbitControls, GLTFLoader, MeshoptDecoder WASM,
+        // BufferGeometryUtils) out of shared vendor-three so apartment.html skips unused code.
         if (
             normalized.includes('/examples/jsm/controls/') ||
             normalized.includes('/examples/jsm/loaders/') ||
-            normalized.includes('/examples/jsm/libs/meshopt')
+            normalized.includes('/examples/jsm/libs/meshopt') ||
+            normalized.includes('/examples/jsm/utils/')
         ) {
             return 'vendor-three-studio';
         }
         return 'vendor-three';
+    }
+    if (
+        SHARED_CORE_MODULES.some(
+            (suffix) => normalized.endsWith(suffix) || normalized === suffix.slice(1)
+        )
+    ) {
+        return 'shared-core';
     }
     return undefined;
 }
@@ -83,8 +101,8 @@ export const pwaOptions = {
         ],
         globIgnores: [
             '**/node_modules/**/*',
-            '**/sw.js',
-            '**/workbox-*.js',
+            'sw.js',
+            'workbox-*.js',
             '**/vendor-genai-*.js',
             '**/vendor-three-rect-light-*.js',
             '**/og-image.png',
@@ -94,20 +112,30 @@ export const pwaOptions = {
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^lang$/, /^lesson$/, /^embed$/],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [
-            /\/apartment(?:\/)?$/i,
+            /\/apartment(?:\.html|\/)?(?:\?|$)/i,
             /\/(?:assets|models|textures|thumbnails|icons)\//i,
-            /\.(?:js|css|glb|webp|png|jpe?g|avif|svg|ico|json|webmanifest|woff2?)$/i
+            /\.(?:js|css|glb|webp|png|jpe?g|avif|svg|ico|json|webmanifest|woff2?)(?:\?|$)/i
         ],
         runtimeCaching: [
             {
                 urlPattern: ({ request, url }) =>
                     Boolean(request) &&
                     request.mode === 'navigate' &&
-                    /\/apartment(?:\/)?$/i.test(url.pathname),
+                    (typeof self === 'undefined' ||
+                        !self.location ||
+                        url.origin === self.location.origin) &&
+                    /\/apartment(?:\.html|\/)?$/i.test(url.pathname),
                 handler: 'NetworkFirst',
                 options: {
                     cacheName: 'chromalab-apartment-nav',
                     networkTimeoutSeconds: 3,
+                    expiration: {
+                        maxEntries: 5,
+                        maxAgeSeconds: SEVEN_DAYS_SECONDS
+                    },
+                    cacheableResponse: {
+                        statuses: [200]
+                    },
                     precacheFallback: {
                         fallbackURL: 'apartment.html'
                     }
@@ -123,7 +151,7 @@ export const pwaOptions = {
                         maxAgeSeconds: THIRTY_DAYS_SECONDS
                     },
                     cacheableResponse: {
-                        statuses: [0, 200]
+                        statuses: [200]
                     }
                 }
             },
@@ -137,7 +165,7 @@ export const pwaOptions = {
                         maxAgeSeconds: THIRTY_DAYS_SECONDS
                     },
                     cacheableResponse: {
-                        statuses: [0, 200]
+                        statuses: [200]
                     }
                 }
             },
@@ -151,7 +179,7 @@ export const pwaOptions = {
                         maxAgeSeconds: THIRTY_DAYS_SECONDS
                     },
                     cacheableResponse: {
-                        statuses: [0, 200]
+                        statuses: [200]
                     }
                 }
             },
@@ -165,7 +193,7 @@ export const pwaOptions = {
                         maxAgeSeconds: THIRTY_DAYS_SECONDS
                     },
                     cacheableResponse: {
-                        statuses: [0, 200]
+                        statuses: [200]
                     }
                 }
             },
@@ -179,7 +207,7 @@ export const pwaOptions = {
                         maxAgeSeconds: THIRTY_DAYS_SECONDS
                     },
                     cacheableResponse: {
-                        statuses: [0, 200]
+                        statuses: [200]
                     }
                 }
             }

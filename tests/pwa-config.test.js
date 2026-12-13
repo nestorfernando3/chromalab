@@ -1,7 +1,9 @@
-import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { globSync } from 'glob';
 import viteConfigExport, { manualChunks, pwaOptions } from '../vite.config.js';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,6 +44,14 @@ describe('Vite manualChunks strategy', () => {
         expect(
             manualChunks(
                 '/workspace/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js'
+            )
+        ).toBe('vendor-three-studio');
+        expect(
+            manualChunks('/workspace/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js')
+        ).toBe('vendor-three-studio');
+        expect(
+            manualChunks(
+                'C:\\workspace\\node_modules\\three\\examples\\jsm\\utils\\BufferGeometryUtils.js'
             )
         ).toBe('vendor-three-studio');
         expect(manualChunks('/workspace/node_modules/@google/genai/dist/web/index.mjs')).toBe(
@@ -85,7 +95,7 @@ describe('Vite manualChunks strategy', () => {
         }
     });
 
-    it('keeps lazy RectAreaLight modules out of eager vendor-three and leaves app code unpinned', () => {
+    it('keeps lazy RectAreaLight modules out of eager vendor-three, names shared app modules shared-core, and leaves entry-specific code unpinned', () => {
         expect(
             manualChunks(
                 '/workspace/node_modules/three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -102,8 +112,24 @@ describe('Vite manualChunks strategy', () => {
             )
         ).not.toBe('vendor-three');
 
-        expect(manualChunks('/workspace/src/presets.js')).toBeUndefined();
+        const sharedModules = [
+            'src/presets.js',
+            'src/lighting-core.js',
+            'src/runtime.js',
+            'src/utils/cvd.js',
+            'src/utils/math.js',
+            'src/utils/dom.js',
+            'src/utils/color-core.js'
+        ];
+        for (const rel of sharedModules) {
+            expect(manualChunks(`/workspace/${rel}`), `POSIX ${rel}`).toBe('shared-core');
+            expect(manualChunks(`C:\\workspace\\${rel.replace(/\//g, '\\')}`), `Win32 ${rel}`).toBe(
+                'shared-core'
+            );
+        }
+
         expect(manualChunks('/workspace/src/lighting.js')).toBeUndefined();
+        expect(manualChunks('/workspace/src/utils/color.js')).toBeUndefined();
         expect(manualChunks('/workspace/main.js')).toBeUndefined();
     });
 });
@@ -118,13 +144,80 @@ describe('PWA precache diet & zero-duplicate configuration', () => {
         expect(pwaOptions.workbox.maximumFileSizeToCacheInBytes).toBe(2 * 1024 * 1024);
     });
 
-    it('excludes vendor-genai, lazy rect-light, og-image.png, legacy manifest.json, and auto-injected manifest.webmanifest from glob precache', () => {
+    it('anchors root SW ignores and excludes vendor-genai, lazy rect-light, og-image.png, legacy manifest.json, and manifest.webmanifest from glob precache', () => {
         const ignores = pwaOptions.workbox.globIgnores;
+        expect(ignores).toContain('sw.js');
+        expect(ignores).toContain('workbox-*.js');
+        expect(ignores).not.toContain('**/sw.js');
+        expect(ignores).not.toContain('**/workbox-*.js');
         expect(ignores).toContain('**/vendor-genai-*.js');
         expect(ignores).toContain('**/vendor-three-rect-light-*.js');
         expect(ignores).toContain('**/og-image.png');
         expect(ignores).toContain('**/manifest.json');
         expect(ignores).toContain('**/manifest.webmanifest');
+    });
+
+    it('enforces exact Workbox precache inclusion/exclusion policy across app, vendor, and root SW files', async () => {
+        const fixtureDir = mkdtempSync(join(tmpdir(), 'chromalab-pwa-glob-'));
+        const touch = (relPath) => {
+            const fullPath = join(fixtureDir, relPath);
+            mkdirSync(dirname(fullPath), { recursive: true });
+            writeFileSync(fullPath, '// fixture');
+        };
+
+        const expectedIncluded = [
+            'index.html',
+            'apartment.html',
+            'models/head.glb',
+            'icons/icon-192.png',
+            'icons/apple-touch-icon.png',
+            'assets/workbox-window.prod.es5-BBnX5xw4.js',
+            'assets/shared-core-A1b2C3d4.js',
+            'assets/vendor-three-studio-BuHaCJfY.js',
+            'assets/pwa-DJ9GnLWW.js',
+            'assets/unity-bridge-ByaPLPGC.js',
+            'assets/PracticeExporter-CgK60k7f.js',
+            'assets/AiTutor-Cloyby-m.js'
+        ];
+        const expectedExcluded = [
+            'sw.js',
+            'workbox-54d0af47.js',
+            'assets/vendor-genai-DeadBeef.js',
+            'assets/vendor-three-rect-light-D9kvD43G.js',
+            'og-image.png',
+            'manifest.json',
+            'manifest.webmanifest',
+            'models/croissant.glb',
+            'textures/apartment/floor_albedo.webp',
+            'thumbnails/models/head.webp'
+        ];
+
+        try {
+            for (const f of [...expectedIncluded, ...expectedExcluded]) {
+                touch(f);
+            }
+            const matched = new Set();
+            for (const pattern of pwaOptions.workbox.globPatterns) {
+                for (const file of globSync(pattern, {
+                    cwd: fixtureDir,
+                    ignore: pwaOptions.workbox.globIgnores,
+                    nodir: true
+                })) {
+                    matched.add(file.replace(/\\/g, '/'));
+                }
+            }
+            const urls = [...matched];
+
+            for (const inc of expectedIncluded) {
+                expect(urls, `Expected ${inc} to be precached`).toContain(inc);
+            }
+            for (const exc of expectedExcluded) {
+                expect(urls, `Expected ${exc} to be excluded from precache`).not.toContain(exc);
+            }
+            expect(new Set(urls).size).toBe(urls.length);
+        } finally {
+            rmSync(fixtureDir, { recursive: true, force: true });
+        }
     });
 
     it('precaches core app shell and default head.glb without duplicating manifest.webmanifest or eagerly globbing secondary media', () => {
@@ -173,6 +266,14 @@ describe('PWA precache diet & zero-duplicate configuration', () => {
             expect(rule.options?.cacheName).toBeTruthy();
             expect(rule.options?.expiration?.maxEntries).toBeGreaterThan(0);
             expect(rule.options?.expiration?.maxAgeSeconds).toBeGreaterThan(0);
+            expect(rule.options?.cacheableResponse?.statuses).toEqual([200]);
+        }
+
+        // Zero runtimeCaching entries may allow opaque status 0
+        for (const rule of rules) {
+            const statuses = rule.options?.cacheableResponse?.statuses;
+            expect(statuses, `Rule ${rule.options?.cacheName} must define statuses`).toEqual([200]);
+            expect(statuses).not.toContain(0);
         }
     });
 });
@@ -221,11 +322,15 @@ describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () =>
 
         const isDenied = (pathname) => denylist.some((re) => re.test(pathname));
 
-        // Clean apartment URLs must NOT be hijacked to index.html
+        // Clean & .html apartment URLs (with or without query params) must NOT be hijacked to index.html
         expect(isDenied('/chromalab/apartment')).toBe(true);
         expect(isDenied('/chromalab/apartment/')).toBe(true);
+        expect(isDenied('/chromalab/apartment.html')).toBe(true);
+        expect(isDenied('/chromalab/apartment.html?ref=1')).toBe(true);
+        expect(isDenied('/chromalab/apartment?lang=en')).toBe(true);
         expect(isDenied('/apartment')).toBe(true);
         expect(isDenied('/apartment/')).toBe(true);
+        expect(isDenied('/apartment.html?ref=1')).toBe(true);
 
         // Static directories and asset extensions must NOT fall back to index.html
         expect(isDenied('/chromalab/assets/main-abc.js')).toBe(true);
@@ -242,49 +347,79 @@ describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () =>
         expect(isDenied('/chromalab/unknown-route')).toBe(false);
     });
 
-    it('adds a NetworkFirst runtimeCaching navigation route for /apartment with apartment.html precacheFallback', () => {
-        const rules = pwaOptions.workbox.runtimeCaching;
-        const aptRule = rules.find(
-            (rule) =>
-                typeof rule.urlPattern === 'function' &&
-                rule.urlPattern({
+    it('adds a same-origin bounded NetworkFirst runtimeCaching navigation route for /apartment and /apartment.html with apartment.html precacheFallback', () => {
+        const prevSelf = globalThis.self;
+        globalThis.self = { location: { origin: 'https://example.test' } };
+        try {
+            const rules = pwaOptions.workbox.runtimeCaching;
+            const aptRule = rules.find(
+                (rule) =>
+                    typeof rule.urlPattern === 'function' &&
+                    rule.urlPattern({
+                        request: { mode: 'navigate' },
+                        url: new URL('https://example.test/chromalab/apartment')
+                    })
+            );
+
+            expect(aptRule).toBeDefined();
+            expect(aptRule.handler).toBe('NetworkFirst');
+            expect(aptRule.options?.cacheName).toBe('chromalab-apartment-nav');
+            expect(aptRule.options?.networkTimeoutSeconds).toBe(3);
+            expect(aptRule.options?.expiration).toEqual({
+                maxEntries: 5,
+                maxAgeSeconds: 60 * 60 * 24 * 7
+            });
+            expect(aptRule.options?.cacheableResponse).toEqual({ statuses: [200] });
+            expect(aptRule.options?.precacheFallback).toEqual({ fallbackURL: 'apartment.html' });
+
+            // Matches /apartment/, /apartment.html, and query-param variants like ?ref=1
+            expect(
+                aptRule.urlPattern({
                     request: { mode: 'navigate' },
+                    url: new URL('https://example.test/chromalab/apartment/')
+                })
+            ).toBe(true);
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://example.test/chromalab/apartment.html')
+                })
+            ).toBe(true);
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://example.test/chromalab/apartment.html?ref=1')
+                })
+            ).toBe(true);
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://example.test/apartment?lang=en')
+                })
+            ).toBe(true);
+
+            // Rejects cross-origin navigations, non-navigate requests, and studio root navigations
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://other-origin.test/chromalab/apartment.html?ref=1')
+                })
+            ).toBe(false);
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'cors' },
                     url: new URL('https://example.test/chromalab/apartment')
                 })
-        );
-
-        expect(aptRule).toBeDefined();
-        expect(aptRule.handler).toBe('NetworkFirst');
-        expect(aptRule.options?.cacheName).toBe('chromalab-apartment-nav');
-        expect(aptRule.options?.networkTimeoutSeconds).toBe(3);
-        expect(aptRule.options?.precacheFallback).toEqual({ fallbackURL: 'apartment.html' });
-
-        // Matches /apartment/ with trailing slash and root-hosted /apartment
-        expect(
-            aptRule.urlPattern({
-                request: { mode: 'navigate' },
-                url: new URL('https://example.test/chromalab/apartment/')
-            })
-        ).toBe(true);
-        expect(
-            aptRule.urlPattern({
-                request: { mode: 'navigate' },
-                url: new URL('https://example.test/apartment?lang=en')
-            })
-        ).toBe(true);
-
-        // Does not match non-navigate requests or studio root navigations
-        expect(
-            aptRule.urlPattern({
-                request: { mode: 'cors' },
-                url: new URL('https://example.test/chromalab/apartment')
-            })
-        ).toBe(false);
-        expect(
-            aptRule.urlPattern({
-                request: { mode: 'navigate' },
-                url: new URL('https://example.test/chromalab/')
-            })
-        ).toBe(false);
+            ).toBe(false);
+            expect(
+                aptRule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://example.test/chromalab/')
+                })
+            ).toBe(false);
+        } finally {
+            if (prevSelf === undefined) delete globalThis.self;
+            else globalThis.self = prevSelf;
+        }
     });
 });

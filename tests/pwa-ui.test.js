@@ -120,8 +120,16 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
 
         const banner = document.querySelector('[data-pwa-banner="update"]');
         expect(banner).not.toBeNull();
-        expect(banner.getAttribute('role')).toBe('status');
-        expect(banner.getAttribute('aria-live')).toBe('polite');
+        expect(banner.getAttribute('role')).toBe('region');
+        expect(banner.getAttribute('aria-label')).toBe(PWA_COPY.es.updateRegionAria);
+        expect(banner.getAttribute('aria-atomic')).toBeNull();
+
+        // Persistent pre-mounted aria-live="polite" status node inside the stack
+        const liveNode = document.querySelector('[data-pwa-root="true"] [data-pwa-live="true"]');
+        expect(liveNode).not.toBeNull();
+        expect(liveNode.getAttribute('role')).toBe('status');
+        expect(liveNode.getAttribute('aria-live')).toBe('polite');
+        expect(liveNode.textContent).toContain(PWA_COPY.es.updateTitle);
 
         const updateBtn = banner.querySelector('[data-pwa-action="update"]');
         const dismissBtn = banner.querySelector('[data-pwa-action="dismiss"]');
@@ -136,10 +144,11 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         expect(styleEl.textContent).toContain('#e5b978');
         expect(styleEl.textContent).not.toContain('@keyframes');
 
-        // Live language switch updates visible banner copy
+        // Live language switch updates visible banner copy and region label
         activePwa.setLanguage('en');
         expect(updateBtn.textContent).toBe('Update');
         expect(dismissBtn.textContent).toBe('Later');
+        expect(banner.getAttribute('aria-label')).toBe(PWA_COPY.en.updateRegionAria);
 
         // MutationObserver also syncs when document.documentElement.lang changes
         document.documentElement.lang = 'es';
@@ -235,7 +244,7 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
 
     it('main.js wires initPwa inside browser boot', () => {
         const mainSource = readFileSync(resolve(process.cwd(), 'main.js'), 'utf8');
-        expect(mainSource).toContain("from './src/pwa.js'");
+        expect(mainSource).toContain('./src/pwa.js');
         expect(mainSource).toContain('initPwa(');
     });
 
@@ -301,6 +310,205 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         expect(styleEl.textContent).toContain('border-radius: 16px');
         expect(styleEl.textContent).toContain('border-radius: 12px');
         expect(styleEl.textContent).not.toContain('border-radius: 14px');
+    });
+
+    it('offsets .chromalab-pwa-stack above <=960px mobile bottom chrome', () => {
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            registerFn: () => vi.fn()
+        });
+
+        const styleEl = document.getElementById('chromalab-pwa-styles');
+        expect(styleEl).not.toBeNull();
+        expect(styleEl.textContent).toMatch(/@media\s*\(max-width:\s*960px\)/);
+        expect(styleEl.textContent).toContain('calc(76px + env(safe-area-inset-bottom, 0px))');
+    });
+
+    it('pre-mounts a persistent aria-live status node and restores keyboard focus when dismissing banner or toast', () => {
+        const openerBtn = document.createElement('button');
+        openerBtn.id = 'opener-btn';
+        openerBtn.textContent = 'Open';
+        document.body.appendChild(openerBtn);
+        openerBtn.focus();
+
+        let capturedCallbacks = null;
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return vi.fn();
+            }
+        });
+
+        // Persistent live region is pre-mounted BEFORE any notification arrives
+        const liveNode = document.querySelector('[data-pwa-root="true"] [data-pwa-live="true"]');
+        expect(liveNode).not.toBeNull();
+        expect(liveNode.getAttribute('aria-live')).toBe('polite');
+        expect(liveNode.getAttribute('role')).toBe('status');
+
+        // 1) Update banner dismissed via keyboard restores focus to openerBtn
+        capturedCallbacks.onNeedRefresh();
+        const dismissBtn = document.querySelector('[data-pwa-action="dismiss"]');
+        dismissBtn.focus();
+        expect(document.activeElement).toBe(dismissBtn);
+        dismissBtn.click();
+        expect(document.querySelector('[data-pwa-banner="update"]')).toBeNull();
+        expect(document.activeElement).toBe(openerBtn);
+
+        // 2) Update banner dismissed via Escape restores focus to openerBtn
+        capturedCallbacks.onNeedRefresh();
+        const updateBtn = document.querySelector('[data-pwa-action="update"]');
+        updateBtn.focus();
+        updateBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(document.querySelector('[data-pwa-banner="update"]')).toBeNull();
+        expect(document.activeElement).toBe(openerBtn);
+
+        // 3) Toast dismissed while focused restores focus to openerBtn
+        capturedCallbacks.onOfflineReady();
+        expect(liveNode.textContent).toContain(PWA_COPY.en.offlineReady);
+        const closeToastBtn = document.querySelector(
+            '[data-pwa-toast="offline-ready"] [data-pwa-action="close-toast"]'
+        );
+        closeToastBtn.focus();
+        closeToastBtn.click();
+        expect(document.querySelector('[data-pwa-toast="offline-ready"]')).toBeNull();
+        expect(document.activeElement).toBe(openerBtn);
+    });
+
+    it('protects multi-tab sessions via onNeedReload: does not reload tabs that never clicked Update, reloads only tab that requested update', () => {
+        const reloadFn = vi.fn();
+        const updateSW = vi.fn();
+        let capturedCallbacks = null;
+
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            reloadFn,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return updateSW;
+            }
+        });
+
+        expect(typeof capturedCallbacks.onNeedReload).toBe('function');
+
+        // Tab A never clicked Update; another tab activated the waiting SW -> onNeedReload fires
+        capturedCallbacks.onNeedReload();
+        expect(reloadFn).not.toHaveBeenCalled();
+
+        const banner = document.querySelector('[data-pwa-banner="update"]');
+        expect(banner).not.toBeNull();
+        expect(banner.textContent).toContain(PWA_COPY.en.updateBodyOtherTab);
+        const actionBtn = banner.querySelector('[data-pwa-action="update"]');
+        expect(actionBtn.textContent).toBe(PWA_COPY.en.reloadAction);
+
+        // Clicking Reload in Tab A now explicitly reloads
+        actionBtn.click();
+        expect(reloadFn).toHaveBeenCalledTimes(1);
+
+        // Fresh tab where user clicks Update -> onNeedReload triggers reloadFn
+        activePwa.destroy();
+        reloadFn.mockClear();
+        updateSW.mockClear();
+
+        activePwa = initPwa({
+            lang: 'es',
+            embed: false,
+            reloadFn,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return updateSW;
+            }
+        });
+        capturedCallbacks.onNeedRefresh();
+        const updateBtn = document.querySelector('[data-pwa-action="update"]');
+        updateBtn.click();
+        expect(updateSW).toHaveBeenCalledWith(true);
+        expect(reloadFn).not.toHaveBeenCalled();
+
+        capturedCallbacks.onNeedReload();
+        expect(reloadFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('never permanently locks updateBtn when updateSW is null or when onNeedReload never fires', () => {
+        // 1) updateSW === null (registerFn returned null)
+        let capturedCallbacks = null;
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return null;
+            }
+        });
+        capturedCallbacks.onNeedRefresh();
+        const nullBtn = document.querySelector('[data-pwa-action="update"]');
+        nullBtn.click();
+        expect(nullBtn.disabled).toBe(false);
+        activePwa.destroy();
+
+        // 2) updateSW exists, resolves, but controlling/onNeedReload never fires -> fallback timer re-enables button
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            updateFallbackMs: 2500,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return vi.fn(() => Promise.resolve());
+            }
+        });
+        capturedCallbacks.onNeedRefresh();
+        const stalledBtn = document.querySelector('[data-pwa-action="update"]');
+        stalledBtn.click();
+        expect(stalledBtn.disabled).toBe(true);
+
+        vi.advanceTimersByTime(2500);
+        expect(stalledBtn.disabled).toBe(false);
+    });
+
+    it('handles vite:preloadError by surfacing reload prompt with sessionStorage loop guard and detaches on destroy()', () => {
+        sessionStorage.clear();
+        const reloadFn = vi.fn();
+
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            reloadFn,
+            registerFn: () => vi.fn()
+        });
+
+        const ev1 = new CustomEvent('vite:preloadError', {
+            cancelable: true,
+            detail: new Error('Chunk missing')
+        });
+        window.dispatchEvent(ev1);
+
+        expect(ev1.defaultPrevented).toBe(true);
+        expect(reloadFn).not.toHaveBeenCalled();
+        const banner = document.querySelector('[data-pwa-banner="update"]');
+        expect(banner).not.toBeNull();
+        expect(banner.textContent).toContain(PWA_COPY.en.updateBodyStaleChunk);
+
+        // Repeated preloadError does not loop-reload or duplicate banners
+        const ev2 = new CustomEvent('vite:preloadError', { cancelable: true });
+        window.dispatchEvent(ev2);
+        expect(reloadFn).not.toHaveBeenCalled();
+        expect(document.querySelectorAll('[data-pwa-banner="update"]')).toHaveLength(1);
+
+        // Clicking reload on stale-chunk prompt calls reloadFn and sets one-shot sessionStorage guard
+        const reloadBtn = banner.querySelector('[data-pwa-action="update"]');
+        reloadBtn.click();
+        expect(reloadFn).toHaveBeenCalledTimes(1);
+        expect(sessionStorage.length).toBeGreaterThan(0);
+
+        // destroy() detaches vite:preloadError listener
+        activePwa.destroy();
+        const ev3 = new CustomEvent('vite:preloadError', { cancelable: true });
+        window.dispatchEvent(ev3);
+        expect(ev3.defaultPrevented).toBe(false);
+        expect(document.querySelector('[data-pwa-banner="update"]')).toBeNull();
     });
 });
 
