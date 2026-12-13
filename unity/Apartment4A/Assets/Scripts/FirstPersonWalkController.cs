@@ -1,42 +1,118 @@
-using UnityEngine;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
+using UnityEngine;
 
 namespace ChromaLab.Apartment4A {
 public class FirstPersonWalkController : MonoBehaviour {
+    struct ViewpointPose {
+        public Vector3 position;
+        public float yawDeg;
+        public float pitchDeg;
+    }
+
+    const float InteractRaycastDistance = 3.2f;
+    static readonly string[] ViewpointIds = { "spawn", "living", "study", "kitchen" };
+
     public TextAsset layout;
-    public float playerRadius=.32f, walkSpeed=2.6f, sprintSpeed=4.4f;
-    public float minX=-6,maxX=6,minZ=-4.25f,maxZ=4.25f;
-    float yaw,pitch;
+    public float playerRadius = .32f, walkSpeed = 2.6f, sprintSpeed = 4.4f;
+    public float minX = -6f, maxX = 6f, minZ = -4.25f, maxZ = 4.25f;
+
+    float yaw, pitch;
     CharacterController motor;
+    Dictionary<string, ViewpointPose> viewpoints;
+
     void Awake() {
-        motor=GetComponent<CharacterController>() ?? gameObject.AddComponent<CharacterController>();
-        motor.radius=playerRadius; motor.height=1.68f; motor.center=new Vector3(0,-.76f,0);
-        yaw=transform.eulerAngles.y; pitch=Mathf.DeltaAngle(0,transform.eulerAngles.x);
+        motor = GetComponent<CharacterController>() ?? gameObject.AddComponent<CharacterController>();
+        motor.radius = playerRadius;
+        motor.height = 1.68f;
+        motor.center = new Vector3(0f, -.76f, 0f);
+        yaw = transform.eulerAngles.y;
+        pitch = Mathf.DeltaAngle(0f, transform.eulerAngles.x);
+        CacheViewpoints();
     }
-    public void TeleportTo(Vector3 position,float yawDeg,float pitchDeg) {
-        if(motor) motor.enabled=false;
-        transform.SetPositionAndRotation(position,Quaternion.Euler(pitchDeg,yawDeg,0));
-        yaw=yawDeg; pitch=pitchDeg;
-        if(motor) motor.enabled=true;
-    }
-    public void TeleportTo(string id) {
-        var view=JObject.Parse(layout.text)["viewpoints"][id];
-        if(view!=null) TeleportTo(view["position"].ToObject<Vector3>(),(float)view["yawDeg"],(float)view["pitchDeg"]);
-    }
-    void Update() {
-        if(Input.GetMouseButton(1) || Cursor.lockState==CursorLockMode.Locked) {
-            yaw+=Input.GetAxis("Mouse X")*2; pitch=Mathf.Clamp(pitch-Input.GetAxis("Mouse Y")*2,-85,85);
-            transform.rotation=Quaternion.Euler(pitch,yaw,0);
+
+    void CacheViewpoints() {
+        viewpoints = new Dictionary<string, ViewpointPose>();
+        if (layout == null || string.IsNullOrWhiteSpace(layout.text)) return;
+        try {
+            var root = JObject.Parse(layout.text);
+            if (!(root["viewpoints"] is JObject vps)) return;
+            foreach (var prop in vps.Properties()) {
+                if (!(prop.Value is JObject view) || !(view["position"] is JObject pos)) continue;
+                float x = (float?)pos["x"] ?? 0f;
+                float y = (float?)pos["y"] ?? 1.62f;
+                float z = (float?)pos["z"] ?? 0f;
+                float yDeg = (float?)view["yawDeg"] ?? 90f;
+                float pDeg = (float?)view["pitchDeg"] ?? 0f;
+                if (float.IsNaN(x) || float.IsInfinity(x) ||
+                    float.IsNaN(y) || float.IsInfinity(y) ||
+                    float.IsNaN(z) || float.IsInfinity(z) ||
+                    float.IsNaN(yDeg) || float.IsInfinity(yDeg) ||
+                    float.IsNaN(pDeg) || float.IsInfinity(pDeg)) {
+                    continue;
+                }
+                viewpoints[prop.Name] = new ViewpointPose {
+                    position = new Vector3(x, y, z),
+                    yawDeg = yDeg,
+                    pitchDeg = pDeg
+                };
+            }
+        } catch {
+            viewpoints.Clear();
         }
-        var input=new Vector3(Input.GetAxisRaw("Horizontal"),0,Input.GetAxisRaw("Vertical"));
-        var delta=Quaternion.Euler(0,yaw,0)*Vector3.ClampMagnitude(input,1)*(Input.GetKey(KeyCode.LeftShift)?sprintSpeed:walkSpeed)*Time.deltaTime;
-        var p=transform.position;
-        delta.x=Mathf.Clamp(p.x+delta.x,minX+playerRadius,maxX-playerRadius)-p.x;
-        delta.z=Mathf.Clamp(p.z+delta.z,minZ+playerRadius,maxZ-playerRadius)-p.z;
-        motor.Move(delta);
-        if(Input.GetKeyDown(KeyCode.E) && Physics.Raycast(p,transform.forward,out var hit,2.3f))
-            hit.collider.GetComponentInParent<WallLightSwitch>()?.Toggle();
-        string[] ids={"spawn","living","study","kitchen"};
-        for(int i=0;i<4;i++) if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+i))) TeleportTo(ids[i]);
     }
-}}
+
+    public void TeleportTo(Vector3 position, float yawDeg, float pitchDeg) {
+        if (float.IsNaN(position.x) || float.IsInfinity(position.x) ||
+            float.IsNaN(position.y) || float.IsInfinity(position.y) ||
+            float.IsNaN(position.z) || float.IsInfinity(position.z) ||
+            float.IsNaN(yawDeg) || float.IsInfinity(yawDeg) ||
+            float.IsNaN(pitchDeg) || float.IsInfinity(pitchDeg)) {
+            return;
+        }
+        if (motor != null) motor.enabled = false;
+        transform.SetPositionAndRotation(position, Quaternion.Euler(pitchDeg, yawDeg, 0f));
+        yaw = yawDeg;
+        pitch = pitchDeg;
+        if (motor != null) motor.enabled = true;
+    }
+
+    public void TeleportTo(string id) {
+        if (string.IsNullOrEmpty(id)) return;
+        if (viewpoints == null) CacheViewpoints();
+        if (viewpoints != null && viewpoints.TryGetValue(id, out var pose)) {
+            TeleportTo(pose.position, pose.yawDeg, pose.pitchDeg);
+        }
+    }
+
+    void Update() {
+        if (Input.GetMouseButton(1) || Cursor.lockState == CursorLockMode.Locked) {
+            yaw += Input.GetAxis("Mouse X") * 2f;
+            pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * 2f, -85f, 85f);
+            transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+        }
+
+        var input = new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical"));
+        bool sprinting = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        var delta = Quaternion.Euler(0f, yaw, 0f) * Vector3.ClampMagnitude(input, 1f) * (sprinting ? sprintSpeed : walkSpeed) * Time.deltaTime;
+        var p = transform.position;
+        delta.x = Mathf.Clamp(p.x + delta.x, minX + playerRadius, maxX - playerRadius) - p.x;
+        delta.z = Mathf.Clamp(p.z + delta.z, minZ + playerRadius, maxZ - playerRadius) - p.z;
+        if (motor != null) motor.Move(delta);
+
+        bool interactPressed = Input.GetKeyDown(KeyCode.E)
+            || (Cursor.lockState == CursorLockMode.Locked && Input.GetMouseButtonDown(0));
+        if (interactPressed && Physics.Raycast(p, transform.forward, out var hit, InteractRaycastDistance)) {
+            if (hit.collider != null) {
+                hit.collider.GetComponentInParent<WallLightSwitch>()?.Toggle();
+            }
+        }
+
+        for (int i = 0; i < ViewpointIds.Length; i++) {
+            if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i))) {
+                TeleportTo(ViewpointIds[i]);
+            }
+        }
+    }
+}
+}

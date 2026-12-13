@@ -9,7 +9,7 @@
       "y": "three.y",
       "z": "-three.z"
     },
-    "yawConversionDeg": "-threeYawRad * 180 / Math.PI"
+    "yawConversionDeg": "normalizeDeg(threeYawRad * 180 / Math.PI + 90)"
   },
   "bounds": {
     "minX": -6,
@@ -31,7 +31,7 @@
     "x": -4.55,
     "y": 1.62,
     "z": -1.7,
-    "yawDeg": 0
+    "yawDeg": 90
   },
   "studioFocal": {
     "x": 1.5,
@@ -57,7 +57,7 @@
         "yaw": 0,
         "pitch": 0
       },
-      "yawDeg": 0,
+      "yawDeg": 90,
       "pitchDeg": 0
     },
     "living": {
@@ -73,7 +73,7 @@
         "yaw": -0.45,
         "pitch": -0.08
       },
-      "yawDeg": 25.783100780887047,
+      "yawDeg": 64.21689921911297,
       "pitchDeg": 4.583662361046586
     },
     "study": {
@@ -89,7 +89,7 @@
         "yaw": -2.35,
         "pitch": -0.1
       },
-      "yawDeg": 134.64508185574346,
+      "yawDeg": -44.645081855743456,
       "pitchDeg": 5.729577951308232
     },
     "kitchen": {
@@ -105,7 +105,7 @@
         "yaw": 0.05,
         "pitch": -0.06
       },
-      "yawDeg": -2.864788975654116,
+      "yawDeg": 92.86478897565416,
       "pitchDeg": 3.437746770784939
     }
   },
@@ -658,31 +658,56 @@
         "y": 1.4,
         "z": 1.1
       },
+      "type": "SpotLight",
       "zone": "study"
+    },
+    "studyDeskSpot": {
+      "position": {
+        "x": -4.41,
+        "y": 0.91,
+        "z": 3.65
+      },
+      "target": {
+        "x": -4.85,
+        "y": 0.74,
+        "z": 3.55
+      },
+      "type": "SpotLight",
+      "zone": "study"
+    },
+    "kitchenHoodSpot": {
+      "position": {
+        "x": 5.69,
+        "y": 1.58,
+        "z": 1.05
+      },
+      "target": {
+        "x": 5.69,
+        "y": 0.92,
+        "z": 1.05
+      },
+      "type": "SpotLight",
+      "zone": "kitchen"
     },
     "practicals": [
       {
+        "id": "living-floor-lamp",
         "position": {
           "x": -1.45,
           "y": 1.45,
           "z": 2.9
         },
+        "type": "PointLight",
         "zone": "living"
       },
       {
-        "position": {
-          "x": -4.3,
-          "y": 0.95,
-          "z": 3.55
-        },
-        "zone": "study"
-      },
-      {
+        "id": "kitchen-under-cabinet",
         "position": {
           "x": 5.32,
           "y": 1.42,
           "z": 1.4
         },
+        "type": "PointLight",
         "zone": "kitchen"
       }
     ]
@@ -754,6 +779,11 @@
           "x": 1.05,
           "y": 0.4375,
           "z": -0.2
+        },
+        "size": {
+          "w": 0.24,
+          "h": 0.025,
+          "d": 0.16
         }
       },
       "matteSphere": {
@@ -766,6 +796,12 @@
           "x": 0.97,
           "y": 0.515,
           "z": -0.2
+        },
+        "radius": 0.065,
+        "size": {
+          "w": 0.13,
+          "h": 0.13,
+          "d": 0.13
         }
       },
       "metallicCylinder": {
@@ -778,7 +814,32 @@
           "x": 1.12,
           "y": 0.52,
           "z": -0.2
+        },
+        "radius": 0.042,
+        "height": 0.14,
+        "size": {
+          "w": 0.084,
+          "h": 0.14,
+          "d": 0.084
         }
+      },
+      "grayCard": {
+        "position": {
+          "x": 1.05,
+          "y": 0.485,
+          "z": 0.14
+        },
+        "source": {
+          "x": 1.05,
+          "y": 0.485,
+          "z": -0.14
+        },
+        "size": {
+          "w": 0.08,
+          "h": 0.07,
+          "d": 0.012
+        },
+        "rotXDeg": 14.32394487827058
       }
     }
   }

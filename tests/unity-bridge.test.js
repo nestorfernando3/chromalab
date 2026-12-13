@@ -74,17 +74,19 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
 
         // Round-trip import
         const imported = importUnityPresetToApartment(exported);
-        expect(imported).toEqual({
-            rigEnabled: true,
-            rigIntensity: 1.4,
-            zones: {
-                living: { enabled: true, intensity: 1.1, color: '#ffc98a', kelvin: 2700 },
-                study: { enabled: false, intensity: 0.85, color: '#c9e0ff', kelvin: 6500 },
-                kitchen: { enabled: true, intensity: 1.25, color: '#ff3399', kelvin: null }
-            }
+        expect(imported.rigEnabled).toBe(true);
+        expect(imported.rigIntensity).toBe(1.4);
+        expect(imported.lessonId).toBe('complementary');
+        expect(imported.zones).toEqual({
+            living: { enabled: true, intensity: 1.1, color: '#ffc98a', kelvin: 2700 },
+            study: { enabled: false, intensity: 0.85, color: '#c9e0ff', kelvin: 6500 },
+            kitchen: { enabled: true, intensity: 1.25, color: '#ff3399', kelvin: null }
         });
+        expect(imported.camera.position).toEqual({ x: -1.1, y: 1.62, z: 1.6 });
+        expect(imported.camera.yaw).toBeCloseTo(-0.45, 6);
+        expect(imported.camera.pitch).toBeCloseTo(-0.08, 6);
 
-        // Intensity clamping (rig [0, 3], zones [0, 2]) and invalid hex fallback/rejection
+        // Intensity clamping (rig [0, 3], zones [0, 2]), Kelvin precedence, and invalid hex fallback
         const sanitized = importUnityPresetToApartment({
             schemaVersion: '1.0.0',
             rig: { enabled: false, intensity: 99 },
@@ -101,7 +103,21 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(sanitized.zones.living.color).toBe('#ffc98a');
         expect(sanitized.zones.study.intensity).toBe(2);
         expect(sanitized.zones.study.color).toBe('#ffc98a');
-        expect(sanitized.zones.kitchen.color).toBe('#aabbcc');
+        expect(sanitized.zones.kitchen.color).toBe(kelvinToUnityHex(4000));
+        expect(sanitized.camera).toBeUndefined();
+
+        // Conflicting color + kelvin resolves via Kelvin precedence, while kelvin: null preserves lowercased hex
+        const precedence = importUnityPresetToApartment({
+            schemaVersion: '1.0.0',
+            zones: {
+                living: { enabled: true, intensity: 1, color: '#00ff00', kelvin: 2700 },
+                study: { enabled: true, intensity: 1, color: '#AABBCC', kelvin: null },
+                kitchen: { enabled: true, intensity: 1, color: '#112233', kelvin: 6500 }
+            }
+        });
+        expect(precedence.zones.living.color).toBe(kelvinToUnityHex(2700));
+        expect(precedence.zones.study.color).toBe('#aabbcc');
+        expect(precedence.zones.kitchen.color).toBe(kelvinToUnityHex(6500));
 
         // Schema validation errors
         expect(() => importUnityPresetToApartment(null)).toThrow();
@@ -120,6 +136,165 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         const layoutJson = JSON.parse(readFileSync(layoutPath, 'utf8'));
 
         expect(manifest).toEqual(layoutJson);
+    });
+
+    it('maps camera yaw with <= 1e-4 forward-vector parity across all 4 viewpoints and round-trips camera poses', () => {
+        const manifest = buildUnitySceneManifest(APARTMENT);
+        expect(manifest.coordinateMapping.yawConversionDeg).toContain('+ 90');
+        expect(manifest.spawn.yawDeg).toBeCloseTo(90, 6);
+
+        for (const name of ['spawn', 'living', 'study', 'kitchen']) {
+            const vp = manifest.viewpoints[name];
+            expect(vp, `Missing viewpoint ${name}`).toBeDefined();
+
+            const threeYaw = vp.source.yaw;
+            const unityYawRad = (vp.yawDeg * Math.PI) / 180;
+
+            // Under (x, y, z) -> (x, y, -z), Three.js forward (cos yaw, 0, sin yaw) maps to (cos yaw, 0, -sin yaw).
+            // Unity Quaternion.Euler(0, yawDeg, 0) * Vector3.forward yields (sin yaw_u, 0, cos yaw_u).
+            const expectedFx = Math.cos(threeYaw);
+            const expectedFz = -Math.sin(threeYaw);
+            const unityFx = Math.sin(unityYawRad);
+            const unityFz = Math.cos(unityYawRad);
+
+            expect(
+                Math.abs(unityFx - expectedFx),
+                `${name} forward.x mismatch`
+            ).toBeLessThanOrEqual(1e-4);
+            expect(
+                Math.abs(unityFz - expectedFz),
+                `${name} forward.z mismatch`
+            ).toBeLessThanOrEqual(1e-4);
+
+            // Round-trip camera export -> import -> re-export
+            const exported = exportApartmentToUnityPreset({
+                lessonId: 'triadic',
+                cameraPose: {
+                    position: { x: vp.source.x, y: vp.source.y, z: vp.source.z },
+                    yaw: threeYaw,
+                    pitch: vp.source.pitch
+                }
+            });
+            expect(exported.camera.yawDeg).toBeCloseTo(vp.yawDeg, 6);
+            expect(exported.camera.pitchDeg).toBeCloseTo(vp.pitchDeg, 6);
+
+            const imported = importUnityPresetToApartment(exported);
+            expect(imported.lessonId).toBe('triadic');
+            expect(imported.camera.position.x).toBeCloseTo(vp.source.x, 6);
+            expect(imported.camera.position.y).toBeCloseTo(vp.source.y, 6);
+            expect(imported.camera.position.z).toBeCloseTo(vp.source.z, 6);
+            expect(Math.cos(imported.camera.yaw)).toBeCloseTo(Math.cos(threeYaw), 5);
+            expect(Math.sin(imported.camera.yaw)).toBeCloseTo(Math.sin(threeYaw), 5);
+            expect(imported.camera.pitch).toBeCloseTo(vp.source.pitch, 6);
+        }
+
+        // Malformed camera objects rejected on import
+        for (const badCam of [null, [], 'cam', 42]) {
+            expect(() =>
+                importUnityPresetToApartment({
+                    schemaVersion: '1.0.0',
+                    camera: badCam,
+                    zones: {}
+                })
+            ).toThrow(/camera/i);
+        }
+    });
+
+    it('maintains manifest parity for all 4 calibration trio items and per-zone light counts (living 5, study 3, kitchen 5)', () => {
+        const manifest = buildUnitySceneManifest(APARTMENT);
+
+        // All 4 coffee-table calibration trio items matching builder.js:1151-1185
+        const trio = manifest.fixedProps.coffeeTableCalibrationTrio;
+        expect(Object.keys(trio).sort()).toEqual([
+            'grayCard',
+            'matteSphere',
+            'metallicCylinder',
+            'pedestal'
+        ]);
+        expect(trio.pedestal.source).toEqual({ x: 1.05, y: 0.4375, z: -0.2 });
+        expect(trio.matteSphere.source).toEqual({ x: 0.97, y: 0.515, z: -0.2 });
+        expect(trio.metallicCylinder.source).toEqual({ x: 1.12, y: 0.52, z: -0.2 });
+        expect(trio.grayCard.source).toEqual({ x: 1.05, y: 0.485, z: -0.14 });
+        expect(trio.grayCard.position).toEqual({ x: 1.05, y: 0.485, z: 0.14 });
+
+        // Aimed SpotLights matching builder.js:823-829 and 1561-1567
+        expect(manifest.lights.kitchenHoodSpot).toMatchObject({
+            zone: 'kitchen',
+            type: 'SpotLight',
+            position: { x: 5.69, y: 1.58, z: 1.05 },
+            target: { x: 5.69, y: 0.92, z: 1.05 }
+        });
+        expect(manifest.lights.studyDeskSpot).toMatchObject({
+            zone: 'study',
+            type: 'SpotLight',
+            position: { x: -4.41, y: 0.91, z: 3.65 },
+            target: { x: -4.85, y: 0.74, z: 3.55 }
+        });
+
+        // Per-zone light counts: living 5, study 3, kitchen 5
+        const counts = { living: 0, study: 0, kitchen: 0 };
+        if (manifest.fixedProps.tvGlow) counts.living += 1;
+        const lightGroups = [
+            ...manifest.lights.cans,
+            ...manifest.lights.pendants,
+            manifest.lights.studySpot,
+            manifest.lights.studyDeskSpot,
+            manifest.lights.kitchenHoodSpot,
+            ...manifest.lights.practicals
+        ];
+        for (const l of lightGroups) {
+            if (l?.zone && Object.hasOwn(counts, l.zone)) {
+                counts[l.zone] += 1;
+            }
+        }
+        expect(counts).toEqual({ living: 5, study: 3, kitchen: 5 });
+    });
+
+    it('enforces C# Schema 1.0.0 parity ([0, 2] clamp, sceneName check, MaterialPropertyBlock, input & wall inset)', () => {
+        const zoneCtrlCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/ApartmentZoneController.cs'),
+            'utf8'
+        );
+        const walkCtrlCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/FirstPersonWalkController.cs'),
+            'utf8'
+        );
+        const switchCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/WallLightSwitch.cs'),
+            'utf8'
+        );
+        const builderCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Editor/Apartment4ASceneBuilder.cs'),
+            'utf8'
+        );
+
+        // ApartmentZoneController.cs parity & URP fidelity
+        expect(zoneCtrlCs).toMatch(/Mathf\.Clamp\([^)]*,\s*0f?,\s*2f?\)/);
+        expect(zoneCtrlCs).not.toMatch(/z\.intensity\s*=\s*Mathf\.Clamp\([^)]*,\s*0f?,\s*3f?\)/);
+        expect(zoneCtrlCs).toContain('"Apartment4A"');
+        expect(zoneCtrlCs).toMatch(/sceneName/);
+        expect(zoneCtrlCs).toContain('KelvinToColor(2700)');
+        expect(zoneCtrlCs).toContain('MaterialPropertyBlock');
+        expect(zoneCtrlCs).toContain('.linear');
+        expect(zoneCtrlCs).not.toMatch(/\br\.material\b/);
+        expect(zoneCtrlCs).toContain('baseIntensities');
+        expect(zoneCtrlCs).toContain('TV_Glow');
+        expect(zoneCtrlCs).toContain('tvScreen');
+        expect(zoneCtrlCs).toMatch(/lamp\.enabled\s*=/);
+
+        // FirstPersonWalkController.cs & WallLightSwitch.cs input parity
+        expect(walkCtrlCs).toContain('3.2f');
+        expect(walkCtrlCs).toContain('KeyCode.LeftShift');
+        expect(walkCtrlCs).toContain('KeyCode.RightShift');
+        expect(walkCtrlCs).toContain('GetMouseButtonDown(0)');
+        expect(switchCs).toContain('4.0f');
+        expect(switchCs).toMatch(/controller\s*==\s*null|controller\?/);
+
+        // Apartment4ASceneBuilder.cs wall inset + grayCard + kitchenHoodSpot + studyDeskSpot
+        expect(builderCs).toMatch(/t\s*\*\s*0\.5f|t\s*\/\s*2/);
+        expect(builderCs).toContain('grayCard');
+        expect(builderCs).toContain('kitchenHoodSpot');
+        expect(builderCs).toContain('studyDeskSpot');
     });
 });
 
