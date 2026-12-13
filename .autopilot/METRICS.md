@@ -1,25 +1,26 @@
 # ChromaLab Autopilot — Baseline & Wave Metrics
 
-## Baseline vs Wave 1 vs Wave 2 Comparison (`autopilot` @ `9517af4`, 2026-12-12)
+## Baseline vs Waves 1–3 Comparison (`autopilot` @ `1dea166`, 2026-12-12)
 
-| Metric                                          | Wave 0 (Baseline)               | Wave 1 (`830b261`)              | Wave 2 (`9517af4`)                                          | Total Delta vs Baseline             |
-| ----------------------------------------------- | ------------------------------- | ------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
-| `npm test` (Vitest)                             | 8 files / 134 tests (607ms)     | 15 files / 250 tests (2.06s)    | **16 files / 301 tests** (1.76s, 0 failed)                  | **+8 files / +167 tests (+124.6%)** |
-| Vite bundle build                               | 2.64s                           | 1.60s                           | **1.10s**                                                   | **-1.54s (-58.3%)**                 |
-| Largest initial JS chunk (gzip)                 | 267.96 kB (`color-*.js`)        | 168.79 kB (`vendor-three`)      | **146.44 kB** (`vendor-three`)                              | **-121.52 kB gzip (-45.3%)**        |
-| `main` entry JS (gzip)                          | 52.51 kB (177.27 kB raw)        | 38.26 kB (119.78 kB raw)        | **27.77 kB** (95.98 kB raw)                                 | **-24.74 kB gzip (-47.1%)**         |
-| Model thumbnails (`public/thumbnails/models/`)  | 208.8 kB (7 PNGs)               | 208.8 kB (7 PNGs)               | **8.3 kB** (7 WebPs)                                        | **-200.5 kB (-96.0%)**              |
-| SW precache payload (simulated `workbox-build`) | 3.07 MB (62 entries / 26 dupes) | 1.08 MiB (13 entries / 0 dupes) | **~1.05 MiB (0 dupes, `prompt` lifecycle + MPA fallbacks)** | **-66% precache, 0 dupes**          |
-| Third-party font requests                       | 3 per page (Google Fonts)       | 3 per page (Google Fonts)       | **0** (100% offline-first)                                  | **-100% external font deps**        |
-| `index.html` Console Errors (Live Browser)      | 1 (SW MIME)                     | 1 (SW MIME; 0 CSP)              | **0**                                                       | **0 runtime / CSP / SW errors**     |
-| `apartment.html` Console Errors (Live Browser)  | 1 (SW MIME)                     | 1 (SW MIME; 0 CSP)              | **0** (strict `script-src 'self'`, no `'wasm-unsafe-eval'`) | **0 runtime / CSP / SW errors**     |
-| `index.html` Idle GPU                           | FAIL (60+ FPS infinite rAF)     | PASS (0% GPU)                   | **PASS (0% GPU)**                                           | Fixed & maintained                  |
-| `apartment.html` Idle GPU                       | PASS (`En reposo (0% GPU)`)     | PASS (`En reposo (0% GPU)`)     | **PASS (`En reposo (0% GPU)`)**                             | Maintained + on-demand shadows      |
+| Metric                                                | Wave 0 (Baseline)   | Wave 1 (`830b261`)   | Wave 2 (`9517af4`)   | Wave 3 Consolidation (`1dea166`)                                            | Total Delta vs Baseline                          |
+| ----------------------------------------------------- | ------------------- | -------------------- | -------------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
+| `npm test` (Vitest)                                   | 8 files / 134 tests | 15 files / 250 tests | 16 files / 301 tests | **19 files / 379 tests** (0 failed)                                         | **+11 files / +245 tests (+182.8%)**             |
+| Vite bundle build                                     | 2.64s               | 1.60s                | 1.10s                | **1.47s**                                                                   | **-1.17s (-44.3%)**                              |
+| `dist/` total size                                    | 3.1 MB              | 3.1 MB               | 3.2 MB               | **2.9 MB**                                                                  | **-0.2 MB (-6.5%, even with Wave 1–2 features)** |
+| Largest initial JS chunk (gzip)                       | 267.96 kB           | 168.79 kB            | 146.44 kB            | **146.44 kB** (`vendor-three`)                                              | **-121.52 kB gzip (-45.3%)**                     |
+| `main` entry JS (gzip)                                | 52.51 kB            | 38.26 kB             | 27.77 kB             | **27.93 kB**                                                                | **-24.58 kB gzip (-46.8%)**                      |
+| Model thumbnails (`public/thumbnails/models/`)        | 208.8 kB (7 PNGs)   | 208.8 kB             | 8.3 kB (7 WebPs)     | **8.3 kB**                                                                  | **-200.5 kB (-96.0%)**                           |
+| Icons + OG image (`public/icons/` + `og-image.png`)   | 440.3 kB            | 440.3 kB             | 440.3 kB             | **142.0 kB** (icons 75.6 kB, OG 66.4 kB)                                    | **-298.3 kB (-67.7%)**                           |
+| Precached icon pair (`icon-192` + `apple-touch-icon`) | 61.7 kB             | 61.7 kB              | 61.7 kB              | **17.9 kB**                                                                 | **-43.8 kB (-71.0%)**                            |
+| Third-party font requests                             | 3 per page          | 3 per page           | 0                    | **0**                                                                       | **-100% external fonts**                         |
+| Console errors (`index` / `apartment`)                | 1 / 1               | 1 / 1                | 0 / 0                | **0 / 0**                                                                   | **0 runtime / CSP / SW errors**                  |
+| Idle GPU (`index` / `apartment`)                      | Spinning / 0%       | 0% / 0%              | 0% / 0%              | **0% / 0%** (`scheduler.pause()` + `disposed` guard + `lostpointercapture`) | **0% GPU at rest on both**                       |
 
 ## Wave Progression Table
 
-| Wave         | Date       | Tests (Files / Cases) | Build Time | Largest Initial JS (gzip) | `main` JS (gzip) | Thumbnails | Console Errors | Key Changes                                                                                     |
-| ------------ | ---------- | --------------------- | ---------- | ------------------------- | ---------------- | ---------- | -------------- | ----------------------------------------------------------------------------------------------- |
-| 0 (Baseline) | 2026-12-12 | 8 / 134               | 2.64s      | 267.96 kB                 | 52.51 kB         | 208.8 kB   | 1 / 1          | Initial baseline                                                                                |
-| 1            | 2026-12-12 | 15 / 250              | 1.60s      | 168.79 kB                 | 38.26 kB         | 208.8 kB   | 1 / 1          | Idle GPU, linear CVD, BYOK security, CSP, SVGs, 44px touch (9 commits)                          |
-| 2            | 2026-12-12 | **16 / 301**          | **1.10s**  | **146.44 kB**             | **27.77 kB**     | **8.3 kB** | **0 / 0**      | Apt Mono/CVD, 1800K–10000K sliders, A/B compare, lazy chunks, WebP, Unity yaw, docs (8 commits) |
+| Wave | Type          | Date       | Tests (Files / Cases) | `dist/` Size | Largest Initial JS (gzip) | `main` JS (gzip) | Icons+Thumbs+OG       | Console Errors |
+| ---- | ------------- | ---------- | --------------------- | ------------ | ------------------------- | ---------------- | --------------------- | -------------- |
+| 0    | Baseline      | 2026-12-12 | 8 / 134               | 3.1 MB       | 267.96 kB                 | 52.51 kB         | 649.1 kB              | 1 / 1          |
+| 1    | Feature & Fix | 2026-12-12 | 15 / 250              | 3.1 MB       | 168.79 kB                 | 38.26 kB         | 649.1 kB              | 1 / 1          |
+| 2    | Feature & Fix | 2026-12-12 | 16 / 301              | 3.2 MB       | 146.44 kB                 | 27.77 kB         | 448.6 kB              | 0 / 0          |
+| 3    | Consolidation | 2026-12-12 | **19 / 379**          | **2.9 MB**   | **146.44 kB**             | **27.93 kB**     | **150.3 kB (-76.8%)** | **0 / 0**      |
