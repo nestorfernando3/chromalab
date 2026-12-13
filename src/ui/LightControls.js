@@ -6,6 +6,42 @@ import { createElement, clearChildren, bindSlider } from '../utils/dom.js';
 import { appEvents } from '../utils/events.js';
 import { getAppCopy, getLightTypeLabel } from '../localization.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createInlineSvg(elements, size = 16) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    elements.forEach(([tag, attrs]) => {
+        const node = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        svg.appendChild(node);
+    });
+    return svg;
+}
+
+function createResetIcon() {
+    return createInlineSvg([
+        ['path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }],
+        ['path', { d: 'M3 3v5h5' }]
+    ]);
+}
+
+function createDuplicateIcon() {
+    return createInlineSvg([
+        ['rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }],
+        ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]
+    ]);
+}
+
 export class LightControls {
     /**
      * @param {import('../lighting.js').LightingSystem} lightingSystem
@@ -24,12 +60,17 @@ export class LightControls {
     // ── Public API ────────────────────────────────────────────────────────────
 
     /** Select a light: updates 3D highlight, panel, and controls */
-    selectLight(light) {
+    selectLight(light, { openMobileDrawer } = {}) {
         this.selectedLightId = light.id;
 
-        // Update visual selection in lights list
+        // Update visual & ARIA selection in lights list
         document.querySelectorAll('.light-item').forEach((item) => {
-            item.classList.toggle('selected', item.dataset.lightId === light.id);
+            const isSelected = item.dataset.lightId === light.id;
+            item.classList.toggle('selected', isSelected);
+            const selectBtn = item.querySelector('.light-item-select');
+            if (selectBtn) {
+                selectBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            }
         });
 
         // Highlight in 3D scene
@@ -39,9 +80,38 @@ export class LightControls {
         });
 
         // Show controls panel
-        document.getElementById('controls-panel')?.classList.remove('collapsed');
+        const controlsPanel = document.getElementById('controls-panel');
+        const teachPanel = document.getElementById('teach-panel');
+        controlsPanel?.classList.remove('collapsed');
         document.getElementById('controls-toggle')?.setAttribute('aria-expanded', 'true');
         document.getElementById('drag-indicator')?.classList.remove('hidden');
+
+        // On mobile viewports, selecting a light from #teach-panel opens the #controls-panel drawer
+        const isMobileViewport =
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(max-width: 960px)').matches;
+        const shouldOpenMobileDrawer =
+            openMobileDrawer === true ||
+            (openMobileDrawer !== false && Boolean(teachPanel?.classList.contains('mobile-open')));
+
+        if (
+            shouldOpenMobileDrawer &&
+            (isMobileViewport || teachPanel?.classList.contains('mobile-open'))
+        ) {
+            teachPanel?.classList.remove('mobile-open');
+            if (teachPanel) teachPanel.inert = true;
+
+            controlsPanel?.classList.add('mobile-open');
+            if (controlsPanel) controlsPanel.inert = false;
+
+            const mobileTeachBtn = document.getElementById('mobile-btn-teach');
+            const mobileControlsBtn = document.getElementById('mobile-btn-controls');
+            mobileTeachBtn?.classList.remove('active');
+            mobileTeachBtn?.setAttribute('aria-expanded', 'false');
+            mobileControlsBtn?.classList.add('active');
+            mobileControlsBtn?.setAttribute('aria-expanded', 'true');
+        }
 
         this.renderLightControls(light);
         this.renderLightSelector(preset, light.id);
@@ -90,13 +160,17 @@ export class LightControls {
             const btn = createElement(
                 'button',
                 {
+                    type: 'button',
                     className: 'light-select-btn' + (light.id === selectedId ? ' active' : ''),
-                    'data-light-id': light.id
+                    'data-light-id': light.id,
+                    'aria-pressed': light.id === selectedId ? 'true' : 'false'
                 },
                 [dot, ` ${typeLabel}`]
             );
 
-            btn.addEventListener('click', () => this.selectLight(light));
+            btn.addEventListener('click', () =>
+                this.selectLight(light, { openMobileDrawer: false })
+            );
             container.appendChild(btn);
         });
     }
@@ -144,11 +218,12 @@ export class LightControls {
         const resetBtn = createElement(
             'button',
             {
+                type: 'button',
                 className: 'reset-light-btn',
                 id: 'btn-reset-light',
                 title: labels.reset
             },
-            ['⟳', ` ${labels.reset}`]
+            [createResetIcon(), createElement('span', {}, [labels.reset])]
         );
 
         const resetRow = createElement('div', { className: 'control-row reset-row' }, [resetBtn]);
@@ -158,11 +233,12 @@ export class LightControls {
             const dupBtn = createElement(
                 'button',
                 {
+                    type: 'button',
                     className: 'dup-light-btn',
                     id: 'btn-dup-light',
                     title: labels.duplicate
                 },
-                ['⧉', ` ${labels.duplicate}`]
+                [createDuplicateIcon(), createElement('span', {}, [labels.duplicate])]
             );
             resetRow.appendChild(dupBtn);
         }
@@ -176,13 +252,10 @@ export class LightControls {
 
     /** Build a labelled slider row */
     _makeSliderRow(label, prop, min, max, step, value, decimals = 1) {
-        const id =
-            prop === 'intensity' || prop === 'cone' || prop === 'width' || prop === 'height'
-                ? `ctrl-${prop}`
-                : `ctrl-${prop}`;
+        const id = `ctrl-${prop}`;
         const valId = id.replace('ctrl', 'val');
 
-        const labelEl = createElement('span', { className: 'control-label' }, [label]);
+        const labelEl = createElement('label', { className: 'control-label', for: id }, [label]);
         const slider = createElement('input', {
             type: 'range',
             className: 'control-slider',
@@ -201,11 +274,12 @@ export class LightControls {
 
     /** Build a labelled color-picker row */
     _makeColorRow(label, prop, initialColor) {
-        const labelEl = createElement('span', { className: 'control-label' }, [label]);
+        const id = `ctrl-${prop}`;
+        const labelEl = createElement('label', { className: 'control-label', for: id }, [label]);
         const picker = createElement('input', {
             type: 'color',
             className: 'control-color',
-            id: `ctrl-${prop}`,
+            id,
             value: initialColor
         });
         return createElement('div', { className: 'control-row' }, [labelEl, picker]);

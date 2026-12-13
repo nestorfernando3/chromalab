@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'chromalabOnboarding';
+let activeAbortController = null;
 
 function readOnboardingSeen() {
     try {
@@ -21,18 +22,75 @@ function writeOnboardingSeen() {
     }
 }
 
+export function isOnboardingOpen() {
+    if (typeof document === 'undefined') return false;
+    const overlay = document.getElementById('onboarding');
+    return Boolean(overlay && !overlay.classList.contains('hidden'));
+}
+
 export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {}) {
+    activeAbortController?.abort();
+    activeAbortController = new AbortController();
+    const { signal } = activeAbortController;
+
     const overlay = document.getElementById('onboarding');
     const card = overlay?.querySelector('.onboarding-card');
     const startBtn = document.getElementById('btn-start');
     const tipClose = document.getElementById('tip-close');
 
+    if (overlay) {
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        const heading = overlay.querySelector('h2');
+        if (heading) {
+            if (!heading.id) heading.id = 'onboarding-title';
+            overlay.setAttribute('aria-labelledby', heading.id);
+        }
+    }
+
     let started = false;
+    let returnFocusEl = null;
+
     const invokeStartOnce = () => {
         if (started) return;
         started = true;
         if (typeof onStartCallback === 'function') {
             onStartCallback();
+        }
+    };
+
+    const getFocusableElements = () => {
+        if (!card) return [];
+        return Array.from(
+            card.querySelectorAll(
+                'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+        );
+    };
+
+    const open = (triggerEl = null) => {
+        if (!overlay) return;
+        returnFocusEl =
+            triggerEl ||
+            (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null);
+        overlay.classList.remove('hidden');
+        overlay.setAttribute('aria-hidden', 'false');
+        startBtn?.focus?.();
+    };
+
+    const dismiss = () => {
+        if (!overlay || overlay.classList.contains('hidden')) return;
+        overlay.classList.add('hidden');
+        overlay.setAttribute('aria-hidden', 'true');
+        writeOnboardingSeen();
+        invokeStartOnce();
+
+        const target = returnFocusEl;
+        returnFocusEl = null;
+        if (target && target.isConnected && typeof target.focus === 'function') {
+            target.focus();
         }
     };
 
@@ -42,35 +100,62 @@ export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {})
     const hasSeenOnboarding = readOnboardingSeen();
     if (skipAutoStart || hasSeenOnboarding) {
         overlay?.classList.add('hidden');
+        overlay?.setAttribute('aria-hidden', 'true');
     } else {
-        overlay?.classList.remove('hidden');
+        open(null);
     }
 
-    const dismiss = () => {
-        if (!overlay || overlay.classList.contains('hidden')) return;
-        overlay.classList.add('hidden');
-        writeOnboardingSeen();
-        invokeStartOnce();
-    };
-
-    startBtn?.addEventListener('click', dismiss);
+    startBtn?.addEventListener('click', dismiss, { signal });
 
     // Dismiss on backdrop click outside .onboarding-card
-    overlay?.addEventListener('click', (e) => {
-        if (card && !card.contains(e.target)) {
-            dismiss();
-        }
-    });
+    overlay?.addEventListener(
+        'click',
+        (e) => {
+            if (card && !card.contains(e.target)) {
+                dismiss();
+            }
+        },
+        { signal }
+    );
 
-    // Dismiss on Escape while onboarding is open
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && overlay && !overlay.classList.contains('hidden')) {
-            e.preventDefault();
-            dismiss();
-        }
-    });
+    // Handle Escape and Tab focus trapping while onboarding is open
+    document.addEventListener(
+        'keydown',
+        (e) => {
+            if (!isOnboardingOpen()) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                dismiss();
+                return;
+            }
+            if (e.key === 'Tab') {
+                const focusables = getFocusableElements();
+                if (!focusables.length) return;
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
+                }
+            }
+        },
+        { signal }
+    );
 
-    tipClose?.addEventListener('click', () => {
-        document.getElementById('floating-tip')?.classList.add('hidden');
-    });
+    tipClose?.addEventListener(
+        'click',
+        () => {
+            document.getElementById('floating-tip')?.classList.add('hidden');
+        },
+        { signal }
+    );
+
+    return {
+        open,
+        close: dismiss,
+        isOpen: isOnboardingOpen
+    };
 }

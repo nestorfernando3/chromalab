@@ -4,8 +4,12 @@
  */
 import { clearChildren, setText } from '../utils/dom.js';
 import { appEvents } from '../utils/events.js';
+import { getPreset, localizePreset } from '../presets.js';
+import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
+import { isOnboardingOpen } from '../onboarding.js';
 
 function isTypingOrModalTarget(target) {
+    if (isOnboardingOpen()) return true;
     if (!target) return false;
     const tag = target.tagName ? target.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
@@ -19,15 +23,22 @@ export class LessonNavigator {
     /**
      * @param {string[]} presetNames
      * @param {Function} onLessonLoad - async callback(index)
+     * @param {Function} [getLanguage] - returns current UI language ('es' | 'en')
      */
-    constructor(presetNames, onLessonLoad) {
+    constructor(presetNames, onLessonLoad, getLanguage = () => DEFAULT_LANGUAGE) {
         this.presetNames = presetNames;
         this.onLessonLoad = onLessonLoad;
+        this.getLanguage = typeof getLanguage === 'function' ? getLanguage : () => DEFAULT_LANGUAGE;
         this.currentIndex = 0;
+        this._abortController = new AbortController();
 
         this._createLessonDots();
         this._setupNavigation();
         this._setupKeyboardShortcuts();
+    }
+
+    destroy() {
+        this._abortController?.abort();
     }
 
     updateProgress(index) {
@@ -86,6 +97,22 @@ export class LessonNavigator {
         });
     }
 
+    updateDotLabels(lang = this.getLanguage()) {
+        const normalized = normalizeLanguage(lang);
+        const prefix = normalized === 'en' ? 'Lesson' : 'Lección';
+
+        document.querySelectorAll('.lesson-dot').forEach((dot, index) => {
+            const presetName = this.presetNames[index];
+            const raw = presetName ? getPreset(presetName) : null;
+            const localized = raw ? localizePreset(raw, normalized) : null;
+            const label = localized?.name
+                ? `${prefix} ${index + 1}: ${localized.name}`
+                : `${prefix} ${index + 1}`;
+            dot.setAttribute('aria-label', label);
+            dot.title = label;
+        });
+    }
+
     get index() {
         return this.currentIndex;
     }
@@ -103,51 +130,66 @@ export class LessonNavigator {
             const dot = document.createElement('button');
             dot.type = 'button';
             dot.className = 'lesson-dot' + (index === 0 ? ' active' : '');
-            dot.setAttribute('aria-label', `${index + 1}`);
+            dot.setAttribute('aria-current', index === 0 ? 'step' : 'false');
             dot.addEventListener('click', () => this.onLessonLoad(index));
             container.appendChild(dot);
         });
+        this.updateDotLabels();
     }
 
     _setupNavigation() {
-        document.getElementById('btn-prev')?.addEventListener('click', () => {
-            if (this.currentIndex > 0) this.onLessonLoad(this.currentIndex - 1);
-        });
+        const { signal } = this._abortController;
+        document.getElementById('btn-prev')?.addEventListener(
+            'click',
+            () => {
+                if (this.currentIndex > 0) this.onLessonLoad(this.currentIndex - 1);
+            },
+            { signal }
+        );
 
-        document.getElementById('btn-next')?.addEventListener('click', () => {
-            if (this.currentIndex < this.presetNames.length - 1) {
-                this.onLessonLoad(this.currentIndex + 1);
-            }
-        });
+        document.getElementById('btn-next')?.addEventListener(
+            'click',
+            () => {
+                if (this.currentIndex < this.presetNames.length - 1) {
+                    this.onLessonLoad(this.currentIndex + 1);
+                }
+            },
+            { signal }
+        );
     }
 
     _setupKeyboardShortcuts() {
-        document.addEventListener('keydown', (e) => {
-            if (isTypingOrModalTarget(e.target)) return;
-            if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const { signal } = this._abortController;
+        document.addEventListener(
+            'keydown',
+            (e) => {
+                if (isTypingOrModalTarget(e.target)) return;
+                if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-            switch (e.key) {
-                case 'ArrowLeft':
-                    e.preventDefault();
-                    if (this.currentIndex > 0) this.onLessonLoad(this.currentIndex - 1);
-                    break;
-                case 'ArrowRight':
-                    e.preventDefault();
-                    if (this.currentIndex < this.presetNames.length - 1) {
-                        this.onLessonLoad(this.currentIndex + 1);
-                    }
-                    break;
-                case 'r':
-                case 'R':
-                    appEvents.emit('resetControls');
-                    break;
-                default: {
-                    const idx = parseInt(e.key, 10) - 1;
-                    if (!isNaN(idx) && idx >= 0 && idx < this.presetNames.length) {
-                        this.onLessonLoad(idx);
+                switch (e.key) {
+                    case 'ArrowLeft':
+                        e.preventDefault();
+                        if (this.currentIndex > 0) this.onLessonLoad(this.currentIndex - 1);
+                        break;
+                    case 'ArrowRight':
+                        e.preventDefault();
+                        if (this.currentIndex < this.presetNames.length - 1) {
+                            this.onLessonLoad(this.currentIndex + 1);
+                        }
+                        break;
+                    case 'r':
+                    case 'R':
+                        appEvents.emit('resetControls');
+                        break;
+                    default: {
+                        const idx = parseInt(e.key, 10) - 1;
+                        if (!isNaN(idx) && idx >= 0 && idx < this.presetNames.length) {
+                            this.onLessonLoad(idx);
+                        }
                     }
                 }
-            }
-        });
+            },
+            { signal }
+        );
     }
 }

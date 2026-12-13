@@ -5,6 +5,35 @@
 import { createElement, clearChildren } from '../utils/dom.js';
 import { getAppCopy } from '../localization.js';
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createTrashIcon() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const paths = [
+        ['path', { d: 'M3 6h18' }],
+        ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }],
+        ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }],
+        ['line', { x1: 10, x2: 10, y1: 11, y2: 17 }],
+        ['line', { x1: 14, x2: 14, y1: 11, y2: 17 }]
+    ];
+    paths.forEach(([tag, attrs]) => {
+        const node = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        svg.appendChild(node);
+    });
+    return svg;
+}
+
 function localizeValue(value, lang) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
         return value[lang] || value.es || value.en || '';
@@ -75,26 +104,44 @@ export class SandboxManager {
             const name = localizeValue(light.name, this.getLanguage());
             const role = localizeValue(light.role, this.getLanguage());
 
-            const dotEl = createElement('div', {
+            const dotEl = createElement('span', {
                 className: 'light-dot',
-                style: { backgroundColor: light.color, color: light.color }
+                style: { backgroundColor: light.color, color: light.color },
+                'aria-hidden': 'true'
             });
 
-            const nameEl = createElement('div', { className: 'light-item-name' }, [name]);
-            const roleEl = createElement('div', { className: 'light-item-role' }, [role]);
-            const infoEl = createElement('div', { className: 'light-item-info' }, [nameEl, roleEl]);
+            const nameEl = createElement('span', { className: 'light-item-name' }, [name]);
+            const roleEl = createElement('span', { className: 'light-item-role' }, [role]);
+            const infoEl = createElement('span', { className: 'light-item-info' }, [
+                nameEl,
+                roleEl
+            ]);
 
-            const children = [dotEl, infoEl];
+            const selectBtn = createElement(
+                'button',
+                {
+                    type: 'button',
+                    className: 'light-item-select',
+                    'aria-pressed': 'false'
+                },
+                [dotEl, infoEl]
+            );
+            selectBtn.addEventListener('click', () => {
+                onSelectLight(light);
+            });
+
+            const children = [selectBtn];
 
             if (isSandbox) {
                 const deleteBtn = createElement(
                     'button',
                     {
+                        type: 'button',
                         className: 'light-delete-btn',
                         title: copy.sandbox.removeTitle,
                         'aria-label': copy.sandbox.removeAria
                     },
-                    ['🗑️']
+                    [createTrashIcon()]
                 );
                 deleteBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -111,11 +158,6 @@ export class SandboxManager {
                 },
                 children
             );
-
-            item.addEventListener('click', (e) => {
-                if (e.target.closest('.light-delete-btn')) return;
-                onSelectLight(light);
-            });
 
             container.appendChild(item);
         });
