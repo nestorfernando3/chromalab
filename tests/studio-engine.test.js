@@ -8,10 +8,12 @@ import {
     ModelManager,
     MODEL_REGISTRY,
     getModelRegistry,
+    disposeMaterial,
     disposeObject3D,
     setBackdropColor,
     resolveAssetUrl
 } from '../src/model.js';
+import * as modelModule from '../src/model.js';
 import { appEvents } from '../src/utils/events.js';
 import { createStudioRenderController } from '../main.js';
 
@@ -844,5 +846,458 @@ describe('Requirement 5 — ModelManager Offline Recovery, In-Place Backdrop & B
         disposeObject3D(plainTree);
         expect(geoSpy).toHaveBeenCalledTimes(1);
         expect(matSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('disposeMaterial and ModelManager material replacement/boost retain map/normalMap and dispose unretained textures', () => {
+        const scene = new THREE.Scene();
+        const pendingCallbacks = [];
+        const manager = new ModelManager(scene, { autoLoad: false });
+        manager.loader = {
+            load: vi.fn((url, onLoad, _onProgress, onError) => {
+                pendingCallbacks.push({ url, onLoad, onError });
+            })
+        };
+
+        // 1) !preserveMaterial ('head') retains map & normalMap, disposes original material(s) & unretained textures
+        const retainedMap = { dispose: vi.fn() };
+        const retainedNormal = { dispose: vi.fn() };
+        const unretainedRoughness = { dispose: vi.fn() };
+        const unretainedAo = { dispose: vi.fn() };
+        const unretainedMetalness = { dispose: vi.fn() };
+        const origSingleMat = {
+            map: retainedMap,
+            normalMap: retainedNormal,
+            roughnessMap: unretainedRoughness,
+            aoMap: unretainedAo,
+            dispose: vi.fn()
+        };
+        const origArrMat0 = {
+            map: retainedMap,
+            metalnessMap: unretainedMetalness,
+            dispose: vi.fn()
+        };
+        const origArrMat1 = { dispose: vi.fn() };
+
+        const headGroup = new THREE.Group();
+        const meshSingle = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), origSingleMat);
+        const meshArray = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [
+            origArrMat0,
+            origArrMat1
+        ]);
+        headGroup.add(meshSingle, meshArray);
+
+        manager.loadModel('head');
+        pendingCallbacks[0].onLoad({ scene: headGroup });
+
+        expect(meshSingle.castShadow).toBe(true);
+        expect(meshSingle.receiveShadow).toBe(true);
+        expect(meshSingle.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+        expect(meshSingle.material.color.getHex()).toBe(0xd4a574);
+        expect(meshSingle.material.roughness).toBe(0.5);
+        expect(meshSingle.material.metalness).toBe(0.0);
+        expect(meshSingle.material.map).toBe(retainedMap);
+        expect(meshSingle.material.normalMap).toBe(retainedNormal);
+
+        expect(retainedMap.dispose).not.toHaveBeenCalled();
+        expect(retainedNormal.dispose).not.toHaveBeenCalled();
+        expect(unretainedRoughness.dispose).toHaveBeenCalledTimes(1);
+        expect(unretainedAo.dispose).toHaveBeenCalledTimes(1);
+        expect(unretainedMetalness.dispose).toHaveBeenCalledTimes(1);
+        expect(origSingleMat.dispose).toHaveBeenCalledTimes(1);
+        expect(origArrMat0.dispose).toHaveBeenCalledTimes(1);
+        expect(origArrMat1.dispose).toHaveBeenCalledTimes(1);
+
+        // 2) materialBoost ('nefertiti') boosts single and array materials (skipping null entries)
+        const boostSingle = new THREE.MeshStandardMaterial({ color: 0x404040, roughness: 0.8 });
+        const boostArr = new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.9 });
+        const nefGroup = new THREE.Group();
+        const nefMesh1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), boostSingle);
+        const nefMesh2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [boostArr, null]);
+        nefGroup.add(nefMesh1, nefMesh2);
+
+        manager.loadModel('nefertiti');
+        pendingCallbacks[1].onLoad({ scene: nefGroup });
+
+        for (const mat of [boostSingle, boostArr]) {
+            expect(mat.roughness).toBe(0.25);
+            expect(mat.emissive.getHex()).toBe(0x261808);
+            expect(mat.emissiveIntensity).toBe(0.6);
+        }
+        expect(boostSingle.color.r).toBeCloseTo(new THREE.Color(0x404040).r * 1.4, 3);
+        expect(boostArr.color.r).toBeCloseTo(new THREE.Color(0x202020).r * 1.4, 3);
+
+        // 3) disposeMaterial & disposeObject3D respect retainTextures and ignoreGeometries
+        const keepTex = { dispose: vi.fn() };
+        const dropTex = { dispose: vi.fn() };
+        const sharedGeo = { dispose: vi.fn() };
+        const ownGeo = { dispose: vi.fn() };
+        const matA = { map: keepTex, aoMap: dropTex, dispose: vi.fn() };
+        const matB = { roughnessMap: dropTex, dispose: vi.fn() };
+
+        disposeObject3D(
+            {
+                children: [
+                    { geometry: sharedGeo, material: matA },
+                    { geometry: ownGeo, material: [matB, null] }
+                ]
+            },
+            {
+                retainTextures: new Set([keepTex]),
+                ignoreGeometries: new Set([sharedGeo])
+            }
+        );
+
+        expect(keepTex.dispose).not.toHaveBeenCalled();
+        expect(dropTex.dispose).toHaveBeenCalledTimes(1);
+        expect(sharedGeo.dispose).not.toHaveBeenCalled();
+        expect(ownGeo.dispose).toHaveBeenCalledTimes(1);
+        expect(matA.dispose).toHaveBeenCalledTimes(1);
+        expect(matB.dispose).toHaveBeenCalledTimes(1);
+
+        const directKeep = { dispose: vi.fn() };
+        const directDrop = { dispose: vi.fn() };
+        const directMat = { map: directKeep, emissiveMap: directDrop, dispose: vi.fn() };
+        disposeMaterial(directMat, new Set([directKeep]));
+        expect(directKeep.dispose).not.toHaveBeenCalled();
+        expect(directDrop.dispose).toHaveBeenCalledTimes(1);
+        expect(directMat.dispose).toHaveBeenCalledTimes(1);
+
+        // Dead exports removed from src/model.js
+        expect('getModelManager' in modelModule).toBe(false);
+        expect('switchModelForLighting' in modelModule).toBe(false);
+    });
+});
+
+describe('Wave 3 Deep Coverage — Render Controller Zombie-rAF Guard & LightingSystem Drag/Timeout/Reset', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it('createStudioRenderController.dispose() clears lightingSystem callbacks and rejects future requestRender/forceRenderSync calls', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+        lighting.createLight({
+            id: 'k1',
+            name: 'Key',
+            type: 'key',
+            position: { x: 2, y: 3, z: 2 },
+            intensity: 2,
+            color: '#ffffff'
+        });
+
+        const controls = {
+            enabled: true,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            update: vi.fn()
+        };
+
+        let nextId = 1;
+        const rafQueue = new Map();
+        const requestFrame = vi.fn((cb) => {
+            const id = nextId++;
+            rafQueue.set(id, cb);
+            return id;
+        });
+        const cancelFrame = vi.fn((id) => rafQueue.delete(id));
+
+        const controller = createStudioRenderController({
+            scene,
+            camera,
+            renderer,
+            controls,
+            lightingSystem: lighting,
+            canvas,
+            win: createMockCanvas(),
+            doc: Object.assign(createMockCanvas(), { hidden: false }),
+            requestFrame,
+            cancelFrame
+        });
+
+        expect(typeof lighting.onChange).toBe('function');
+        expect(typeof lighting.onLightDragStart).toBe('function');
+        expect(typeof lighting.onLightDragEnd).toBe('function');
+
+        controller.dispose();
+
+        // Callbacks owned by render controller are cleared
+        expect(lighting.onChange).toBeNull();
+        expect(lighting.onLightDragStart).toBeNull();
+        expect(lighting.onLightDragEnd).toBeNull();
+
+        // Calling lighting.dispose() (which calls clearLights() -> onChange()) must NOT schedule a zombie rAF
+        lighting.dispose();
+        expect(requestFrame).not.toHaveBeenCalled();
+        expect(rafQueue.size).toBe(0);
+
+        // Subsequent direct calls to requestRender() or forceRenderSync() are no-ops
+        controller.requestRender();
+        controller.forceRenderSync();
+        expect(requestFrame).not.toHaveBeenCalled();
+        expect(renderer.render).not.toHaveBeenCalled();
+        expect(rafQueue.size).toBe(0);
+    });
+
+    it('LightingSystem handles full drag lifecycle, multi-pointer isolation, >5m rejection vs 4.5m->4.0m clamp, hover guards, 10s timeout, and resetLightPosition', () => {
+        vi.useFakeTimers();
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 800 / 600, 0.1, 100);
+        camera.position.set(0, 6, 8);
+        camera.lookAt(0, 1.6, 0);
+        camera.updateMatrixWorld();
+
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: true,
+            showHelpers: true
+        });
+
+        // Dead methods must be removed
+        expect(lighting.onMouseUp).toBeUndefined();
+        expect(lighting.isDraggingLight).toBeUndefined();
+        expect(lighting.updateAmbientIntensity).toBeUndefined();
+
+        const lightConfig = {
+            id: 'key-drag',
+            name: { es: 'Principal', en: 'Key' },
+            type: 'key',
+            position: { x: 1, y: 1.6, z: 1 },
+            intensity: 2,
+            color: '#ffffff'
+        };
+        const light = lighting.createLight(lightConfig);
+        const helperGroup = lighting.helperMap.get('key-drag').group;
+
+        const helpersSpy = vi
+            .spyOn(lighting, 'getHelpersUnderMouse')
+            .mockReturnValue([{ object: helperGroup.children[0] }]);
+
+        const onStart = vi.fn();
+        const onDrag = vi.fn();
+        const onEnd = vi.fn();
+        const onChange = vi.fn();
+        lighting.onLightDragStart = onStart;
+        lighting.onLightDrag = onDrag;
+        lighting.onLightDragEnd = onEnd;
+        lighting.onChange = onChange;
+
+        // onPointerDown guards: non-primary, right-click mouse, !showHelpers
+        canvas.dispatch('pointerdown', {
+            pointerId: 1,
+            isPrimary: false,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(lighting.isDragging).toBe(false);
+
+        canvas.dispatch('pointerdown', {
+            pointerId: 1,
+            pointerType: 'mouse',
+            button: 2,
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(lighting.isDragging).toBe(false);
+
+        lighting.showHelpers = false;
+        canvas.dispatch('pointerdown', {
+            pointerId: 1,
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(lighting.isDragging).toBe(false);
+        lighting.showHelpers = true;
+
+        // Hover cursor: mouse with buttons === 0 toggles 'light-draggable'; touch & buttons > 0 skip
+        helpersSpy.mockClear();
+        canvas.dispatch('pointermove', {
+            pointerType: 'touch',
+            buttons: 0,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(helpersSpy).not.toHaveBeenCalled();
+
+        canvas.dispatch('pointermove', {
+            pointerType: 'mouse',
+            buttons: 1,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(helpersSpy).not.toHaveBeenCalled();
+
+        canvas.dispatch('pointermove', {
+            pointerType: 'mouse',
+            buttons: 0,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(canvas.classList.add).toHaveBeenCalledWith('light-draggable');
+
+        helpersSpy.mockReturnValueOnce([]);
+        canvas.dispatch('pointermove', {
+            pointerType: 'mouse',
+            buttons: 0,
+            clientX: 10,
+            clientY: 10
+        });
+        expect(canvas.classList.remove).toHaveBeenCalledWith('light-draggable');
+
+        // Start drag even if setPointerCapture throws
+        canvas.setPointerCapture.mockImplementationOnce(() => {
+            throw new Error('synthetic capture fail');
+        });
+        canvas.dispatch('pointerdown', {
+            pointerId: 7,
+            pointerType: 'mouse',
+            button: 0,
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+            stopImmediatePropagation: vi.fn()
+        });
+        expect(lighting.isDragging).toBe(true);
+        expect(onStart).toHaveBeenCalledWith('key-drag');
+
+        // Re-entrant pointerdown while dragging is ignored
+        canvas.dispatch('pointerdown', {
+            pointerId: 8,
+            pointerType: 'mouse',
+            button: 0,
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300
+        });
+        expect(onStart).toHaveBeenCalledTimes(1);
+
+        // Control raycast plane intersection directly for deterministic coordinate tests
+        let nextHit = new THREE.Vector3(2.25, 1.6, -1.5);
+        vi.spyOn(lighting.raycaster.ray, 'intersectPlane').mockImplementation((_plane, target) => {
+            target.copy(nextHit);
+            return target;
+        });
+
+        // Secondary pointer (pointerId: 8) cannot move or end pointerId: 7's drag
+        canvas.dispatch('pointermove', {
+            pointerId: 8,
+            clientX: 500,
+            clientY: 300,
+            preventDefault: vi.fn()
+        });
+        expect(onDrag).not.toHaveBeenCalled();
+        canvas.dispatch('pointerup', { pointerId: 8 });
+        canvas.dispatch('pointercancel', { pointerId: 8 });
+        expect(lighting.isDragging).toBe(true);
+
+        // Primary pointer move inside bounds updates light + config + callbacks
+        canvas.dispatch('pointermove', {
+            pointerId: 7,
+            clientX: 500,
+            clientY: 300,
+            preventDefault: vi.fn()
+        });
+        expect(light.position.x).toBeCloseTo(2.25);
+        expect(light.position.z).toBeCloseTo(-1.5);
+        expect(lightConfig.position.x).toBeCloseTo(2.25);
+        expect(lightConfig.position.z).toBeCloseTo(-1.5);
+        expect(onDrag).toHaveBeenCalledWith('key-drag', { x: 2.25, y: 1.6, z: -1.5 });
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        // >5m distance rejection & non-finite rejection
+        onDrag.mockClear();
+        onChange.mockClear();
+        nextHit.set(6.0, 1.6, 0);
+        canvas.dispatch('pointermove', {
+            pointerId: 7,
+            clientX: 700,
+            clientY: 300,
+            preventDefault: vi.fn()
+        });
+        expect(light.position.x).toBeCloseTo(2.25);
+        expect(onDrag).not.toHaveBeenCalled();
+        expect(onChange).not.toHaveBeenCalled();
+
+        nextHit.set(Number.NaN, 1.6, 0);
+        canvas.dispatch('pointermove', {
+            pointerId: 7,
+            clientX: 700,
+            clientY: 300,
+            preventDefault: vi.fn()
+        });
+        expect(onDrag).not.toHaveBeenCalled();
+
+        // Clamp band: distance 4.5m <= 5m -> clamped to 4.0m
+        nextHit.set(4.5, 1.6, -0.5);
+        canvas.dispatch('pointermove', {
+            pointerId: 7,
+            clientX: 600,
+            clientY: 300,
+            preventDefault: vi.fn()
+        });
+        expect(light.position.x).toBe(4);
+        expect(light.position.z).toBeCloseTo(-0.5);
+        expect(lightConfig.position.x).toBe(4);
+        expect(onDrag).toHaveBeenCalledWith('key-drag', { x: 4, y: 1.6, z: -0.5 });
+
+        // Primary pointerup ends drag cleanly
+        canvas.dispatch('pointerup', { pointerId: 7 });
+        expect(lighting.isDragging).toBe(false);
+        expect(onEnd).toHaveBeenCalledWith('key-drag');
+
+        // resetLightPosition restores originalPosition into light + config and fires callbacks
+        onDrag.mockClear();
+        onChange.mockClear();
+        lighting.resetLightPosition('key-drag');
+        expect(light.position.x).toBe(1);
+        expect(light.position.y).toBe(1.6);
+        expect(light.position.z).toBe(1);
+        expect(lightConfig.position).toEqual({ x: 1, y: 1.6, z: 1 });
+        expect(onDrag).toHaveBeenCalledWith('key-drag', { x: 1, y: 1.6, z: 1 });
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        // Unknown ID no-ops
+        onDrag.mockClear();
+        lighting.resetLightPosition('nonexistent');
+        expect(onDrag).not.toHaveBeenCalled();
+
+        // 10s DRAG_TIMEOUT_MS auto-recovery + hasPointerCapture === false skips releasePointerCapture
+        canvas.capturedPointers.clear();
+        canvas.releasePointerCapture.mockClear();
+        onEnd.mockClear();
+        canvas.hasPointerCapture.mockReturnValue(false);
+        canvas.dispatch('pointerdown', {
+            pointerId: 12,
+            pointerType: 'mouse',
+            button: 0,
+            isPrimary: true,
+            clientX: 400,
+            clientY: 300,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+            stopImmediatePropagation: vi.fn()
+        });
+        expect(lighting.isDragging).toBe(true);
+        vi.advanceTimersByTime(10000);
+        expect(lighting.isDragging).toBe(false);
+        expect(onEnd).toHaveBeenCalledWith('key-drag');
+        expect(canvas.releasePointerCapture).not.toHaveBeenCalled();
+
+        // duplicateLight normalizes bilingual labels cleanly
+        const dup = lighting.duplicateLight('key-drag');
+        expect(dup.name).toEqual({ es: 'Principal Copia', en: 'Key Copy' });
+
+        lighting.dispose();
     });
 });

@@ -112,10 +112,7 @@ const COPY = {
         buttons: {
             prev: 'Anterior',
             next: 'Siguiente',
-            start: 'Comenzar',
-            reset: 'Resetear Posición',
-            duplicate: 'Duplicar luz',
-            remove: 'Eliminar luz'
+            start: 'Comenzar'
         },
         tips: {
             drag: 'Arrastra para rotar la vista • Arrastra los puntos de luz en 3D o en la rueda'
@@ -137,7 +134,6 @@ const COPY = {
             addPointTitle: 'Agregar una luz puntual',
             addDirectionalTitle: 'Agregar una luz direccional',
             addRectTitle: 'Agregar un panel softbox',
-            removeTitle: 'Eliminar luz',
             removeAria: 'Eliminar luz',
             removeVerb: 'Eliminar',
             dragHint: 'Arrastra en 3D'
@@ -203,6 +199,10 @@ const COPY = {
             backdropLabel: 'Fondo',
             angleLabel: 'Ángulo',
             positionLabel: 'Pos'
+        },
+        toast: {
+            modelOfflineError:
+                'Sin conexión: este modelo 3D aún no está en caché. Se mantiene el modelo anterior.'
         },
         footer: {
             by: 'Desarrollado por',
@@ -322,10 +322,7 @@ const COPY = {
         buttons: {
             prev: 'Previous',
             next: 'Next',
-            start: 'Start',
-            reset: 'Reset Position',
-            duplicate: 'Duplicate light',
-            remove: 'Remove light'
+            start: 'Start'
         },
         tips: {
             drag: 'Drag to orbit the view • Drag light nodes in 3D or on the wheel'
@@ -347,7 +344,6 @@ const COPY = {
             addPointTitle: 'Add a point light',
             addDirectionalTitle: 'Add a directional light',
             addRectTitle: 'Add a softbox panel',
-            removeTitle: 'Remove light',
             removeAria: 'Remove light',
             removeVerb: 'Delete',
             dragHint: 'Drag in 3D'
@@ -413,6 +409,10 @@ const COPY = {
             backdropLabel: 'Backdrop',
             angleLabel: 'Angle',
             positionLabel: 'Pos'
+        },
+        toast: {
+            modelOfflineError:
+                'Offline: this 3D model is not cached yet. Keeping the previous model.'
         },
         footer: {
             by: 'Developed by',

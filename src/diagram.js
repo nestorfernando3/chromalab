@@ -7,6 +7,7 @@ import {
     computeLightRigAngles
 } from './utils/color.js';
 import { getAppCopy, getLightTypeLabel } from './localization.js';
+import { normalizeLanguage } from './runtime.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CX = 100;
@@ -35,23 +36,15 @@ function el(tag, attrs = {}, text = null) {
 }
 
 function normalizeHue(h) {
+    if (!Number.isFinite(h)) return 0;
     return ((h % 360) + 360) % 360;
-}
-
-function normalizeLangKey(lang) {
-    return String(lang || 'es')
-        .trim()
-        .toLowerCase()
-        .startsWith('en')
-        ? 'en'
-        : 'es';
 }
 
 function resolveLocalizedLabel(label, lang) {
     if (!label) return '';
     if (typeof label === 'string') return label;
     if (typeof label === 'object') {
-        const key = normalizeLangKey(lang);
+        const key = normalizeLanguage(lang);
         return label[key] || label.es || label.en || '';
     }
     return String(label);
@@ -351,7 +344,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
     // Top-down key / fill / rim rig markers
     const rigNodes = computeLightRigAngles(lights);
     const rigGroup = el('g', { class: 'diagram-rig-layer' });
-    const isEn = normalizeLangKey(lang) === 'en';
+    const isEn = normalizeLanguage(lang) === 'en';
     rigNodes.forEach((node) => {
         const distR = Math.max(11, node.radiusNorm * RIG_MAX_R);
         const p = point(node.angleDeg, distR);
@@ -591,9 +584,16 @@ export class ColorWheelInstrument {
         this._lastAngle = 0;
         this._dragBaseHue = null;
         this._inDragCallback = false;
+        this._abortController = new AbortController();
 
         this._bindPointerEvents();
         this._bindKeyboardEvents();
+    }
+
+    destroy() {
+        this._abortController?.abort();
+        this._dragTarget = null;
+        this._dragBaseHue = null;
     }
 
     setState({ preset, lang, colorSpace, locked, customHues, saturation, chroma, lightness } = {}) {
@@ -688,19 +688,29 @@ export class ColorWheelInstrument {
             if (!this._dragTarget) return;
             this._dragTarget = null;
             this._dragBaseHue = null;
-            if (typeof this.svg.releasePointerCapture === 'function') {
+            if (
+                typeof this.svg.releasePointerCapture === 'function' &&
+                e?.pointerId !== undefined
+            ) {
                 try {
-                    this.svg.releasePointerCapture(e.pointerId);
+                    if (
+                        typeof this.svg.hasPointerCapture !== 'function' ||
+                        this.svg.hasPointerCapture(e.pointerId)
+                    ) {
+                        this.svg.releasePointerCapture(e.pointerId);
+                    }
                 } catch {
                     // Ignore
                 }
             }
         };
 
-        this.svg.addEventListener('pointerdown', onPointerDown);
-        this.svg.addEventListener('pointermove', onPointerMove);
-        this.svg.addEventListener('pointerup', onPointerEnd);
-        this.svg.addEventListener('pointercancel', onPointerEnd);
+        const { signal } = this._abortController;
+        this.svg.addEventListener('pointerdown', onPointerDown, { signal });
+        this.svg.addEventListener('pointermove', onPointerMove, { signal });
+        this.svg.addEventListener('pointerup', onPointerEnd, { signal });
+        this.svg.addEventListener('pointercancel', onPointerEnd, { signal });
+        this.svg.addEventListener('lostpointercapture', onPointerEnd, { signal });
     }
 
     _bindKeyboardEvents() {
@@ -794,7 +804,7 @@ export class ColorWheelInstrument {
             }
         };
 
-        this.svg.addEventListener('keydown', onKeyDown);
+        this.svg.addEventListener('keydown', onKeyDown, { signal: this._abortController.signal });
     }
 
     _applyHueAngle(idx, rawAngle) {

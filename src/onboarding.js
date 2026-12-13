@@ -30,8 +30,9 @@ export function isOnboardingOpen() {
 
 export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {}) {
     activeAbortController?.abort();
-    activeAbortController = new AbortController();
-    const { signal } = activeAbortController;
+    const controller = new AbortController();
+    activeAbortController = controller;
+    const { signal } = controller;
 
     const overlay = document.getElementById('onboarding');
     const card = overlay?.querySelector('.onboarding-card');
@@ -153,9 +154,18 @@ export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {})
         { signal }
     );
 
+    const destroy = () => {
+        controller.abort();
+        if (activeAbortController === controller) {
+            activeAbortController = null;
+        }
+        returnFocusEl = null;
+    };
+
     return {
         open,
         close: dismiss,
-        isOpen: isOnboardingOpen
+        isOpen: isOnboardingOpen,
+        destroy
     };
 }

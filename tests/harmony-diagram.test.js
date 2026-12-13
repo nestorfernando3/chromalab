@@ -186,9 +186,26 @@ function createMiniDocument() {
             this._children = [];
             nodes.forEach((n) => this.appendChild(n));
         }
-        addEventListener(type, fn) {
+        addEventListener(type, fn, options) {
+            const signal = typeof options === 'object' ? options?.signal : null;
+            if (signal?.aborted) return;
             if (!this._listeners.has(type)) this._listeners.set(type, []);
             this._listeners.get(type).push(fn);
+            if (signal) {
+                signal.addEventListener(
+                    'abort',
+                    () => {
+                        this.removeEventListener(type, fn);
+                    },
+                    { once: true }
+                );
+            }
+        }
+        removeEventListener(type, fn) {
+            const list = this._listeners.get(type);
+            if (!list) return;
+            const idx = list.indexOf(fn);
+            if (idx >= 0) list.splice(idx, 1);
         }
         dispatchEvent(event) {
             event.target = event.target || this;
@@ -887,5 +904,105 @@ describe('HarmonyControls OKLCH Hue Track Gradient, Gamut-Clipping Badge & ARIA'
         const oklchLSlider = document.getElementById('harmony-oklch-l');
         expect(chromaSlider.getAttribute('aria-valuetext')).toBe('C 0.16');
         expect(oklchLSlider.getAttribute('aria-valuetext')).toBe('L 68%');
+    });
+});
+
+describe('ColorWheelInstrument lifecycle — destroy(), lostpointercapture & non-finite hue guard', () => {
+    it('destroy() aborts all pointer and keyboard listeners idempotently and clears active drag state', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const onHueChange = vi.fn();
+        const onRigPositionChange = vi.fn();
+
+        const wheel = new ColorWheelInstrument(svg, { onHueChange, onRigPositionChange });
+        wheel.setState({ preset, lang: 'en-US', colorSpace: 'hsl', locked: true });
+
+        // en-US resolves to English ARIA labels via normalizeLanguage
+        const rigHandle = svg.querySelector('[data-rig-light-id="key-light"]');
+        expect(rigHandle.getAttribute('aria-label')).toContain('Key Light');
+        expect(rigHandle.getAttribute('aria-label')).toContain('rig angle');
+
+        const handle0 = svg.querySelector('[data-hue-index="0"]');
+        const p0 = angleToClient(200);
+        const p1 = angleToClient(240);
+        dispatchPointer(handle0, 'pointerdown', p0.clientX, p0.clientY);
+
+        // Destroy mid-drag and call a second time to verify idempotency
+        wheel.destroy();
+        wheel.destroy();
+
+        onHueChange.mockClear();
+        onRigPositionChange.mockClear();
+
+        // Subsequent pointer and keyboard events must not invoke callbacks
+        dispatchPointer(svg, 'pointermove', p1.clientX, p1.clientY);
+        dispatchPointer(handle0, 'pointerdown', p0.clientX, p0.clientY);
+        dispatchPointer(svg, 'pointermove', p1.clientX, p1.clientY);
+        handle0.dispatchEvent({
+            type: 'keydown',
+            bubbles: true,
+            key: 'ArrowRight',
+            target: handle0,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn()
+        });
+
+        expect(onHueChange).not.toHaveBeenCalled();
+        expect(onRigPositionChange).not.toHaveBeenCalled();
+    });
+
+    it('guards setPointerCapture/releasePointerCapture throws and ends drag cleanly on lostpointercapture', () => {
+        const svg = makeSvg();
+        svg.setPointerCapture = vi.fn(() => {
+            throw new Error('NotSupportedError');
+        });
+        svg.releasePointerCapture = vi.fn(() => {
+            throw new Error('NotFoundError');
+        });
+
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 180 });
+        const onHueChange = vi.fn();
+        const wheel = new ColorWheelInstrument(svg, { onHueChange });
+        wheel.setState({ preset, lang: 'en', colorSpace: 'hsl', locked: true });
+
+        const handle0 = svg.querySelector('[data-hue-index="0"]');
+        const start = angleToClient(180);
+        const mid = angleToClient(210);
+        const afterLost = angleToClient(260);
+
+        expect(() => {
+            dispatchPointer(handle0, 'pointerdown', start.clientX, start.clientY);
+        }).not.toThrow();
+        expect(svg.setPointerCapture).toHaveBeenCalledTimes(1);
+
+        dispatchPointer(svg, 'pointermove', mid.clientX, mid.clientY);
+        expect(onHueChange).toHaveBeenCalledTimes(1);
+
+        // lostpointercapture must cleanly end the drag without throwing even if releasePointerCapture throws
+        expect(() => {
+            dispatchPointer(svg, 'lostpointercapture', mid.clientX, mid.clientY);
+        }).not.toThrow();
+
+        onHueChange.mockClear();
+        dispatchPointer(svg, 'pointermove', afterLost.clientX, afterLost.clientY);
+        expect(onHueChange).not.toHaveBeenCalled();
+
+        wheel.destroy();
+    });
+
+    it('guards normalizeHue against NaN and Infinity without emitting NaN attributes', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ baseHue: Number.NaN, harmonyType: 'complementary' });
+        renderDiagram(preset, svg, 'es', {
+            colorSpace: 'hsl',
+            locked: true,
+            customHues: [Number.NaN, Number.POSITIVE_INFINITY]
+        });
+
+        const hueHandles = svg.querySelectorAll('.diagram-hue-handle');
+        expect(hueHandles).toHaveLength(2);
+        hueHandles.forEach((h) => {
+            expect(h.getAttribute('aria-valuenow')).toBe('0');
+        });
     });
 });

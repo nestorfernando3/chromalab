@@ -3,13 +3,7 @@
  * interactive color wheel/rig, CVD viewport simulation, and practice export.
  */
 import { getPresetNames, getPreset, localizePreset } from './presets.js';
-import {
-    switchModelForLighting,
-    switchModel,
-    getModelRegistry,
-    getBackgroundPresets,
-    setBackdropColor
-} from './model.js';
+import { switchModel, getModelRegistry, getBackgroundPresets, setBackdropColor } from './model.js';
 import { setupOnboarding } from './onboarding.js';
 import { ColorWheelInstrument, renderDiagram } from './diagram.js';
 import { attachDialogLightDismiss, clearChildren } from './utils/dom.js';
@@ -95,6 +89,9 @@ export class UI {
         this._snapshotA = null;
         this._snapshotB = null;
         this._abShowingA = false;
+        this._abortController = new AbortController();
+        this._detachExportLightDismiss = null;
+        this._destroyed = false;
 
         const presetNames = getPresetNames();
 
@@ -193,8 +190,8 @@ export class UI {
         return this.loadLesson(index >= 0 ? index : 0);
     }
 
-    _switchModelForLesson(presetId) {
-        return switchModelForLighting(presetId);
+    _switchModelForLesson() {
+        return Promise.resolve();
     }
 
     async loadLesson(index) {
@@ -225,7 +222,6 @@ export class UI {
         this.harmonyControls.syncFromPreset(this.currentPreset);
         this._syncDiagramToolbar();
         this._renderCurrentLesson({ preserveSelection: false });
-        appEvents.emit('presetLoaded', this.currentPreset);
 
         const localized = this._getLocalizedCurrentPreset();
         const total = presetNames.length;
@@ -564,12 +560,21 @@ export class UI {
     }
 
     _setupAbCompare() {
-        document.getElementById('btn-ab-save')?.addEventListener('click', () => {
-            this.saveAbSnapshot();
-        });
-        document.getElementById('btn-ab-toggle')?.addEventListener('click', () => {
-            this.toggleAbSnapshot();
-        });
+        const { signal } = this._abortController;
+        document.getElementById('btn-ab-save')?.addEventListener(
+            'click',
+            () => {
+                this.saveAbSnapshot();
+            },
+            { signal }
+        );
+        document.getElementById('btn-ab-toggle')?.addEventListener(
+            'click',
+            () => {
+                this.toggleAbSnapshot();
+            },
+            { signal }
+        );
         this._syncAbCompareUi();
     }
 
@@ -721,29 +726,42 @@ export class UI {
     }
 
     _setupDiagramToolbar() {
+        const { signal } = this._abortController;
         const hslBtn = document.getElementById('diagram-space-hsl');
         const oklchBtn = document.getElementById('diagram-space-oklch');
         const lockBtn = document.getElementById('diagram-lock-btn');
 
-        hslBtn?.addEventListener('click', () => {
-            this.harmonyControls.setColorSpace('hsl');
-            this.harmonyControls.applyHarmonyToScene({ rebuildControls: true });
-            this._syncDiagramToolbar();
-            this._updateDiagram();
-        });
+        hslBtn?.addEventListener(
+            'click',
+            () => {
+                this.harmonyControls.setColorSpace('hsl');
+                this.harmonyControls.applyHarmonyToScene({ rebuildControls: true });
+                this._syncDiagramToolbar();
+                this._updateDiagram();
+            },
+            { signal }
+        );
 
-        oklchBtn?.addEventListener('click', () => {
-            this.harmonyControls.setColorSpace('oklch');
-            this.harmonyControls.applyHarmonyToScene({ rebuildControls: true });
-            this._syncDiagramToolbar();
-            this._updateDiagram();
-        });
+        oklchBtn?.addEventListener(
+            'click',
+            () => {
+                this.harmonyControls.setColorSpace('oklch');
+                this.harmonyControls.applyHarmonyToScene({ rebuildControls: true });
+                this._syncDiagramToolbar();
+                this._updateDiagram();
+            },
+            { signal }
+        );
 
-        lockBtn?.addEventListener('click', () => {
-            this.harmonyControls.setAngleLocked(!this.harmonyControls.angleLocked);
-            this._syncDiagramToolbar();
-            this._updateDiagram();
-        });
+        lockBtn?.addEventListener(
+            'click',
+            () => {
+                this.harmonyControls.setAngleLocked(!this.harmonyControls.angleLocked);
+                this._syncDiagramToolbar();
+                this._updateDiagram();
+            },
+            { signal }
+        );
 
         this._syncDiagramToolbar();
     }
@@ -785,10 +803,15 @@ export class UI {
     }
 
     _setupVisionSimulator() {
+        const { signal } = this._abortController;
         document.querySelectorAll('.vision-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                this.setCvdMode(btn.dataset.cvd || 'normal');
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    this.setCvdMode(btn.dataset.cvd || 'normal');
+                },
+                { signal }
+            );
         });
     }
 
@@ -806,30 +829,39 @@ export class UI {
     }
 
     _setupGeneralControls() {
+        const { signal } = this._abortController;
         const controlsPanel = document.getElementById('controls-panel');
         const teachPanel = document.getElementById('teach-panel');
         const mobileTeachBtn = document.getElementById('mobile-btn-teach');
         const mobileControlsBtn = document.getElementById('mobile-btn-controls');
 
-        document.getElementById('controls-toggle')?.addEventListener('click', (e) => {
-            if (controlsPanel) {
-                controlsPanel.classList.toggle('collapsed');
-                e.currentTarget.setAttribute(
-                    'aria-expanded',
-                    controlsPanel.classList.contains('collapsed') ? 'false' : 'true'
-                );
-            }
-        });
+        document.getElementById('controls-toggle')?.addEventListener(
+            'click',
+            (e) => {
+                if (controlsPanel) {
+                    controlsPanel.classList.toggle('collapsed');
+                    e.currentTarget.setAttribute(
+                        'aria-expanded',
+                        controlsPanel.classList.contains('collapsed') ? 'false' : 'true'
+                    );
+                }
+            },
+            { signal }
+        );
 
-        document.getElementById('teach-toggle')?.addEventListener('click', (e) => {
-            if (teachPanel) {
-                teachPanel.classList.toggle('collapsed');
-                e.currentTarget.setAttribute(
-                    'aria-expanded',
-                    teachPanel.classList.contains('collapsed') ? 'false' : 'true'
-                );
-            }
-        });
+        document.getElementById('teach-toggle')?.addEventListener(
+            'click',
+            (e) => {
+                if (teachPanel) {
+                    teachPanel.classList.toggle('collapsed');
+                    e.currentTarget.setAttribute(
+                        'aria-expanded',
+                        teachPanel.classList.contains('collapsed') ? 'false' : 'true'
+                    );
+                }
+            },
+            { signal }
+        );
 
         const setMobileDrawer = (target, { restoreTriggerFocus = false } = {}) => {
             const wasTeachOpen = Boolean(teachPanel?.classList.contains('mobile-open'));
@@ -883,21 +915,25 @@ export class UI {
             this._syncMobileDrawerInert();
         };
 
-        mobileTeachBtn?.addEventListener('click', () => setMobileDrawer('teach'));
-        mobileControlsBtn?.addEventListener('click', () => setMobileDrawer('controls'));
+        mobileTeachBtn?.addEventListener('click', () => setMobileDrawer('teach'), { signal });
+        mobileControlsBtn?.addEventListener('click', () => setMobileDrawer('controls'), { signal });
 
         this._syncMobileDrawerInert();
         if (typeof window !== 'undefined') {
-            window.addEventListener('resize', () => this._syncMobileDrawerInert());
-            document.addEventListener('keydown', (e) => {
-                if (e.key !== 'Escape' || !this._isMobileViewport()) return;
-                if (
-                    teachPanel?.classList.contains('mobile-open') ||
-                    controlsPanel?.classList.contains('mobile-open')
-                ) {
-                    setMobileDrawer(null, { restoreTriggerFocus: true });
-                }
-            });
+            window.addEventListener('resize', () => this._syncMobileDrawerInert(), { signal });
+            document.addEventListener(
+                'keydown',
+                (e) => {
+                    if (e.key !== 'Escape' || !this._isMobileViewport()) return;
+                    if (
+                        teachPanel?.classList.contains('mobile-open') ||
+                        controlsPanel?.classList.contains('mobile-open')
+                    ) {
+                        setMobileDrawer(null, { restoreTriggerFocus: true });
+                    }
+                },
+                { signal }
+            );
         }
 
         const exposureInput = document.getElementById('exposure');
@@ -911,34 +947,46 @@ export class UI {
                 exposureInput.setAttribute('aria-valuetext', formatExposureValueText(initVal));
             }
         }
-        exposureInput?.addEventListener('input', (e) => {
-            const val = parseFloat(e.target.value);
-            if (exposureVal && Number.isFinite(val)) {
-                exposureVal.textContent = val.toFixed(2);
-            }
-            if (Number.isFinite(val)) {
-                exposureInput.setAttribute('aria-valuetext', formatExposureValueText(val));
-            }
-            if (this.renderer && Number.isFinite(val)) {
-                this.renderer.toneMappingExposure = val;
-                appEvents.emit('requestRender');
-            }
-        });
+        exposureInput?.addEventListener(
+            'input',
+            (e) => {
+                const val = parseFloat(e.target.value);
+                if (exposureVal && Number.isFinite(val)) {
+                    exposureVal.textContent = val.toFixed(2);
+                }
+                if (Number.isFinite(val)) {
+                    exposureInput.setAttribute('aria-valuetext', formatExposureValueText(val));
+                }
+                if (this.renderer && Number.isFinite(val)) {
+                    this.renderer.toneMappingExposure = val;
+                    appEvents.emit('requestRender');
+                }
+            },
+            { signal }
+        );
 
         const helpBtn = document.getElementById('btn-help');
-        helpBtn?.addEventListener('click', () => {
-            if (this._onboarding?.open) {
-                this._onboarding.open(helpBtn);
-            } else {
-                document.getElementById('onboarding')?.classList.remove('hidden');
-            }
-        });
+        helpBtn?.addEventListener(
+            'click',
+            () => {
+                if (this._onboarding?.open) {
+                    this._onboarding.open(helpBtn);
+                } else {
+                    document.getElementById('onboarding')?.classList.remove('hidden');
+                }
+            },
+            { signal }
+        );
+    }
+
+    _importPracticeExporter() {
+        return import('./ui/PracticeExporter.js');
     }
 
     async _ensurePracticeExporter() {
         if (this.practiceExporter) return this.practiceExporter;
         if (!this._practiceExporterPromise) {
-            this._practiceExporterPromise = import('./ui/PracticeExporter.js')
+            this._practiceExporterPromise = this._importPracticeExporter()
                 .then(({ PracticeExporter }) => {
                     this.practiceExporter = new PracticeExporter();
                     return this.practiceExporter;
@@ -951,10 +999,14 @@ export class UI {
         return this._practiceExporterPromise;
     }
 
+    _importAiTutor() {
+        return import('./ui/AiTutor.js');
+    }
+
     async _ensureAiTutor() {
         if (this.aiTutor) return this.aiTutor;
         if (!this._aiTutorPromise) {
-            this._aiTutorPromise = import('./ui/AiTutor.js')
+            this._aiTutorPromise = this._importAiTutor()
                 .then(({ AiTutor }) => {
                     const tutor = new AiTutor({
                         getPreset: () => this.currentPreset,
@@ -966,11 +1018,17 @@ export class UI {
                     });
                     const origClose = tutor.close.bind(tutor);
                     tutor.close = () => {
+                        const hasNativeClose = typeof tutor.dialog?.close === 'function';
                         origClose();
-                        this._restoreTutorFocus();
+                        if (!hasNativeClose) {
+                            this._restoreTutorFocus();
+                        }
                     };
                     tutor.mount();
                     tutor.setLanguage?.(this.lang);
+                    if (this._destroyed) {
+                        tutor.destroy?.();
+                    }
                     this.aiTutor = tutor;
                     return tutor;
                 })
@@ -992,44 +1050,55 @@ export class UI {
     }
 
     _setupTutorLauncher() {
+        const { signal } = this._abortController;
         const openBtn = document.getElementById('btn-tutor');
         const dialog = document.getElementById('tutor-modal');
 
-        dialog?.addEventListener('close', () => {
-            this._restoreTutorFocus();
-        });
+        dialog?.addEventListener(
+            'close',
+            () => {
+                this._restoreTutorFocus();
+            },
+            { signal }
+        );
 
-        openBtn?.addEventListener('click', async () => {
-            this._tutorOpener =
-                document.activeElement && document.activeElement !== document.body
-                    ? document.activeElement
-                    : openBtn;
+        openBtn?.addEventListener(
+            'click',
+            async () => {
+                this._tutorOpener =
+                    document.activeElement && document.activeElement !== document.body
+                        ? document.activeElement
+                        : openBtn;
 
-            if (!this.aiTutor) {
-                try {
-                    const tutor = await this._ensureAiTutor();
-                    tutor.open();
-                    document.getElementById('tutor-hypothesis')?.focus?.();
-                } catch (err) {
-                    console.error('Failed to load AI Tutor:', err);
-                    this._showToast(
-                        this.lang === 'en'
-                            ? 'Could not load the formative tutor.'
-                            : 'No se pudo cargar el tutor formativo.'
-                    );
+                if (!this.aiTutor) {
+                    try {
+                        const tutor = await this._ensureAiTutor();
+                        if (this._destroyed) return;
+                        tutor.open();
+                        document.getElementById('tutor-hypothesis')?.focus?.();
+                    } catch (err) {
+                        console.error('Failed to load AI Tutor:', err);
+                        this._showToast(
+                            this.lang === 'en'
+                                ? 'Could not load the formative tutor.'
+                                : 'No se pudo cargar el tutor formativo.'
+                        );
+                    }
+                } else {
+                    if (!this.aiTutor._bound) {
+                        this.aiTutor.open?.();
+                    }
+                    queueMicrotask(() => {
+                        document.getElementById('tutor-hypothesis')?.focus?.();
+                    });
                 }
-            } else {
-                if (!this.aiTutor._bound) {
-                    this.aiTutor.open?.();
-                }
-                queueMicrotask(() => {
-                    document.getElementById('tutor-hypothesis')?.focus?.();
-                });
-            }
-        });
+            },
+            { signal }
+        );
     }
 
     _setupExportModal() {
+        const { signal } = this._abortController;
         const dialog = document.getElementById('export-modal');
         const openBtn = document.getElementById('btn-screenshot');
         const closeBtn = document.getElementById('export-modal-close');
@@ -1084,42 +1153,46 @@ export class UI {
             }
         };
 
-        dialog?.addEventListener('close', restoreExportFocus);
+        dialog?.addEventListener('close', restoreExportFocus, { signal });
 
-        openBtn?.addEventListener('click', openDialog);
-        closeBtn?.addEventListener('click', closeDialog);
-        cancelBtn?.addEventListener('click', closeDialog);
+        openBtn?.addEventListener('click', openDialog, { signal });
+        closeBtn?.addEventListener('click', closeDialog, { signal });
+        cancelBtn?.addEventListener('click', closeDialog, { signal });
 
         // Fallback light-dismiss for browsers without <dialog closedby="any">
         if (dialog) {
-            attachDialogLightDismiss(dialog, closeDialog);
+            this._detachExportLightDismiss = attachDialogLightDismiss(dialog, closeDialog);
         }
 
-        form?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const authorName = document.getElementById('export-author')?.value || '';
-            const justification = document.getElementById('export-justification')?.value || '';
-            const applyCvdOnExport = Boolean(
-                document.getElementById('export-include-cvd')?.checked
-            );
-
-            try {
-                await this.takeScreenshot({
-                    authorName,
-                    justification,
-                    applyCvdOnExport
-                });
-            } catch (err) {
-                console.error('Export screenshot failed:', err);
-                this._showToast(
-                    this.lang === 'en'
-                        ? 'Could not export the practice sheet.'
-                        : 'No se pudo exportar la ficha de práctica.'
+        form?.addEventListener(
+            'submit',
+            async (e) => {
+                e.preventDefault();
+                const authorName = document.getElementById('export-author')?.value || '';
+                const justification = document.getElementById('export-justification')?.value || '';
+                const applyCvdOnExport = Boolean(
+                    document.getElementById('export-include-cvd')?.checked
                 );
-            } finally {
-                closeDialog();
-            }
-        });
+
+                try {
+                    await this.takeScreenshot({
+                        authorName,
+                        justification,
+                        applyCvdOnExport
+                    });
+                } catch (err) {
+                    console.error('Export screenshot failed:', err);
+                    this._showToast(
+                        this.lang === 'en'
+                            ? 'Could not export the practice sheet.'
+                            : 'No se pudo exportar la ficha de práctica.'
+                    );
+                } finally {
+                    closeDialog();
+                }
+            },
+            { signal }
+        );
     }
 
     async takeScreenshot({ authorName = '', justification = '', applyCvdOnExport = true } = {}) {
@@ -1162,10 +1235,14 @@ export class UI {
                 });
             }
 
+            const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const copy = getAppCopy(this.lang);
             this._showToast(
-                this.lang === 'en'
-                    ? 'Could not load the 3D model. Keeping the previous model.'
-                    : 'No se pudo cargar el modelo 3D. Se mantiene el modelo anterior.'
+                isOffline
+                    ? copy.toast.modelOfflineError
+                    : this.lang === 'en'
+                      ? 'Could not load the 3D model. Keeping the previous model.'
+                      : 'No se pudo cargar el modelo 3D. Se mantiene el modelo anterior.'
             );
         };
         appEvents.on('modelLoadError', this._onModelLoadError);
@@ -1193,10 +1270,15 @@ export class UI {
     }
 
     _setupLanguageSwitch() {
+        const { signal } = this._abortController;
         document.querySelectorAll('.language-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                this.setLanguage(btn.dataset.lang || DEFAULT_LANGUAGE);
-            });
+            btn.addEventListener(
+                'click',
+                () => {
+                    this.setLanguage(btn.dataset.lang || DEFAULT_LANGUAGE);
+                },
+                { signal }
+            );
         });
         this._updateLanguageSwitch();
     }
@@ -1254,7 +1336,9 @@ export class UI {
                 this._updateBgCustomHex(e.target.value);
                 this._syncBgSwatchActiveState(e.target.value);
             };
-            customInput.addEventListener('input', this._bgCustomColorHandler);
+            customInput.addEventListener('input', this._bgCustomColorHandler, {
+                signal: this._abortController.signal
+            });
             this._bgCustomColorInput = customInput;
         }
     }
@@ -1314,9 +1398,28 @@ export class UI {
         });
     }
 
-    hideLoading() {
-        setTimeout(() => {
-            document.getElementById('loading')?.classList.add('hidden');
-        }, 800);
+    destroy() {
+        if (this._destroyed) return;
+        this._destroyed = true;
+        this._abortController?.abort();
+        if (this._onModelLoadError) {
+            appEvents.off('modelLoadError', this._onModelLoadError);
+            this._onModelLoadError = null;
+        }
+        this._detachExportLightDismiss?.();
+        this._detachExportLightDismiss = null;
+        if (this._bgCustomColorInput && this._bgCustomColorHandler) {
+            this._bgCustomColorInput.removeEventListener('input', this._bgCustomColorHandler);
+            this._bgCustomColorInput = null;
+            this._bgCustomColorHandler = null;
+        }
+        if (this._toastTimer) {
+            clearTimeout(this._toastTimer);
+            this._toastTimer = null;
+        }
+        this._onboarding?.destroy?.();
+        this.navigator?.destroy?.();
+        this.colorWheel?.destroy?.();
+        this.aiTutor?.destroy?.();
     }
 }

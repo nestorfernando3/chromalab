@@ -37,8 +37,10 @@ export function createStudioRenderController({
     let isHidden = Boolean(doc?.hidden);
     let needsRenderOnResume = false;
     let resizeTimeout = null;
+    let disposed = false;
 
     function requestRenderIfNotRequested() {
+        if (disposed) return;
         if (isContextLost || isHidden) {
             needsRenderOnResume = true;
             return;
@@ -54,6 +56,7 @@ export function createStudioRenderController({
         renderRequested = false;
         rafId = null;
 
+        if (disposed) return;
         if (isContextLost || isHidden) {
             needsRenderOnResume = true;
             return;
@@ -76,7 +79,7 @@ export function createStudioRenderController({
     }
 
     function forceRenderSync() {
-        if (isContextLost) return;
+        if (disposed || isContextLost) return;
         if (lightingSystem.isTransitioning) {
             lightingSystem.updateTransition(0.5);
         }
@@ -85,7 +88,7 @@ export function createStudioRenderController({
     }
 
     function applyResize() {
-        if (!win) return;
+        if (disposed || !win) return;
         const width = win.innerWidth;
         const height = win.innerHeight || 1;
         const aspect = width / height;
@@ -104,6 +107,7 @@ export function createStudioRenderController({
     }
 
     function handleResize() {
+        if (disposed) return;
         clearTimeout(resizeTimeout);
         resizeTimeout = setTimeout(applyResize, 100);
     }
@@ -160,16 +164,18 @@ export function createStudioRenderController({
     events.on('resetControls', handleResetControls);
     controls.addEventListener('change', requestRenderIfNotRequested);
 
-    lightingSystem.onLightDragStart = () => {
+    const onLightDragStart = () => {
         controls.enabled = false;
         requestRenderIfNotRequested();
     };
 
-    lightingSystem.onLightDragEnd = () => {
+    const onLightDragEnd = () => {
         controls.enabled = true;
         requestRenderIfNotRequested();
     };
 
+    lightingSystem.onLightDragStart = onLightDragStart;
+    lightingSystem.onLightDragEnd = onLightDragEnd;
     lightingSystem.onChange = requestRenderIfNotRequested;
 
     win?.addEventListener?.('resize', handleResize);
@@ -178,11 +184,22 @@ export function createStudioRenderController({
     canvas?.addEventListener?.('webglcontextrestored', handleContextRestored);
 
     function dispose() {
+        disposed = true;
         clearTimeout(resizeTimeout);
+        resizeTimeout = null;
         if (renderRequested && rafId !== null) {
             cancelFrame(rafId);
             rafId = null;
             renderRequested = false;
+        }
+        if (lightingSystem.onLightDragStart === onLightDragStart) {
+            lightingSystem.onLightDragStart = null;
+        }
+        if (lightingSystem.onLightDragEnd === onLightDragEnd) {
+            lightingSystem.onLightDragEnd = null;
+        }
+        if (lightingSystem.onChange === requestRenderIfNotRequested) {
+            lightingSystem.onChange = null;
         }
         events.off('requestRender', requestRenderIfNotRequested);
         events.off('forceRenderSync', forceRenderSync);
@@ -201,7 +218,7 @@ export function createStudioRenderController({
         applyResize,
         dispose,
         get state() {
-            return { renderRequested, isContextLost, isHidden };
+            return { renderRequested, isContextLost, isHidden, disposed };
         }
     };
 }

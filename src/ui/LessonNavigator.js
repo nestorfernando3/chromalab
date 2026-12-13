@@ -143,12 +143,13 @@ export class LessonNavigator {
         if (!container) return;
 
         clearChildren(container);
+        const { signal } = this._abortController;
         this.presetNames.forEach((_, index) => {
             const dot = document.createElement('button');
             dot.type = 'button';
             dot.className = 'lesson-dot' + (index === 0 ? ' active' : '');
             dot.setAttribute('aria-current', index === 0 ? 'step' : 'false');
-            dot.addEventListener('click', () => this.onLessonLoad(index));
+            dot.addEventListener('click', () => this.onLessonLoad(index), { signal });
             container.appendChild(dot);
         });
         this.updateDotLabels();

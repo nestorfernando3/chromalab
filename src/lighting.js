@@ -21,6 +21,7 @@ import {
     Line,
     Color
 } from 'three';
+import { normalizeLanguage } from './runtime.js';
 
 let rectAreaSupportPromise = null;
 let rectAreaInitialized = false;
@@ -64,7 +65,8 @@ const DRAG_TIMEOUT_MS = 10000;
 
 function valueForLang(value, lang) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[lang] || value.es || value.en || '';
+        const normalized = normalizeLanguage(lang);
+        return value[normalized] || value.es || value.en || '';
     }
     return value || '';
 }
@@ -365,14 +367,6 @@ export class LightingSystem {
         if (this.onLightDragEnd && draggedName) {
             this.onLightDragEnd(draggedName);
         }
-    }
-
-    onMouseUp() {
-        this.endDrag();
-    }
-
-    isDraggingLight() {
-        return this.isDragging;
     }
 
     resetLightPosition(name) {
@@ -1111,13 +1105,6 @@ export class LightingSystem {
     setAmbientLight(light) {
         this.ambientLight = light;
         if (this.onChange) this.onChange();
-    }
-
-    updateAmbientIntensity(intensity) {
-        if (this.ambientLight) {
-            this.ambientLight.intensity = intensity;
-            if (this.onChange) this.onChange();
-        }
     }
 
     getLights() {

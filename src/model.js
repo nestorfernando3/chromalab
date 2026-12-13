@@ -461,17 +461,8 @@ export function createPortraitModel(scene) {
     return modelManager.getModelGroup();
 }
 
-export function getModelManager() {
-    return modelManager;
-}
-
 export function switchModel(modelId) {
     if (modelManager) modelManager.loadModel(modelId);
-}
-
-// kept for preset compatibility
-export function switchModelForLighting() {
-    return Promise.resolve();
 }
 
 export function createEnvironment(scene) {
