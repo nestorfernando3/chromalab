@@ -9,12 +9,30 @@ export function normalizeLanguage(value) {
     return 'es';
 }
 
+function safeStorageGet(key) {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return null;
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+function safeStorageSet(key, value) {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return false;
+        localStorage.setItem(key, value);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function parseRuntimeConfig(
     search = typeof window !== 'undefined' ? window.location.search : ''
 ) {
     const params = new URLSearchParams(search);
-    const storedLanguage =
-        typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_STORAGE_KEY) : null;
+    const storedLanguage = safeStorageGet(LANG_STORAGE_KEY);
 
     const requestedLanguage = params.get('lang') || storedLanguage || DEFAULT_LANGUAGE;
     const embedValue = String(params.get('embed') || '').toLowerCase();
@@ -27,6 +45,67 @@ export function parseRuntimeConfig(
 }
 
 export function storeLanguage(lang) {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(LANG_STORAGE_KEY, normalizeLanguage(lang));
+    return safeStorageSet(LANG_STORAGE_KEY, normalizeLanguage(lang));
+}
+
+/**
+ * Update the `?lang=` query parameter via `history.replaceState` while preserving
+ * existing parameters (`lesson`, `embed`, etc.) and hash fragments.
+ * @param {string} lang
+ * @param {Window|Object} [win]
+ * @returns {string|null} Updated relative URL, or null when unavailable
+ */
+export function syncLanguageUrl(lang, win = globalThis.window) {
+    const normalized = normalizeLanguage(lang);
+    if (!win?.location || typeof win.history?.replaceState !== 'function') {
+        return null;
+    }
+
+    try {
+        let pathname = '';
+        let search = '';
+        let hash = '';
+
+        if (typeof win.location.href === 'string' && win.location.href) {
+            const url = new URL(win.location.href, 'http://localhost');
+            pathname = url.pathname;
+            search = url.search;
+            hash = url.hash;
+        } else {
+            pathname = win.location.pathname || '';
+            search = win.location.search || '';
+            hash = win.location.hash || '';
+        }
+
+        const params = new URLSearchParams(search);
+        params.set('lang', normalized);
+        const query = params.toString();
+        const nextUrl = `${pathname}${query ? `?${query}` : ''}${hash}`;
+        win.history.replaceState(win.history.state ?? null, '', nextUrl);
+        return nextUrl;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Build a localized cross-page link (`index.html` <-> `apartment.html`) with `?lang=`,
+ * preserving relative paths, existing query parameters, and hash fragments.
+ * @param {string} baseHref
+ * @param {string} lang
+ * @returns {string}
+ */
+export function buildLocalizedPageHref(baseHref = './', lang = DEFAULT_LANGUAGE) {
+    const normalized = normalizeLanguage(lang);
+    const raw = String(baseHref || './').trim() || './';
+    const hashIdx = raw.indexOf('#');
+    const beforeHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+    const hash = hashIdx >= 0 ? raw.slice(hashIdx) : '';
+    const queryIdx = beforeHash.indexOf('?');
+    const pathPart = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
+    const queryPart = queryIdx >= 0 ? beforeHash.slice(queryIdx + 1) : '';
+
+    const params = new URLSearchParams(queryPart);
+    params.set('lang', normalized);
+    return `${pathPart}?${params.toString()}${hash}`;
 }

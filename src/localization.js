@@ -30,17 +30,6 @@ const COPY = {
             tritanopia: 'Tritanopia',
             monochrome: 'Mono'
         },
-        apartment: {
-            back: 'Volver al laboratorio',
-            subtitle: 'Apartamento 4A: laboratorio arquitectónico de color y luz',
-            prompt: 'Haz clic para explorar',
-            move: 'moverse',
-            sprint: 'correr',
-            look: 'mirar',
-            release: 'soltar el cursor',
-            touchNote: 'Usa los controles táctiles en pantalla para moverte y mirar alrededor.',
-            loading: 'Construyendo el apartamento...'
-        },
         sections: {
             goal: 'Tu Objetivo',
             observe: 'Qué Observar',
@@ -121,8 +110,8 @@ const COPY = {
         loader: 'Preparando el laboratorio...',
         sandbox: {
             addSpot: 'Spot',
-            addPoint: 'Point',
-            addDirectional: 'Directional',
+            addPoint: 'Puntual',
+            addDirectional: 'Direccional',
             addRect: 'Softbox',
             addSpotTitle: 'Agregar una luz spot enfocada',
             addPointTitle: 'Agregar una luz puntual',
@@ -176,6 +165,24 @@ const COPY = {
             offlineBtn: 'Actualizar autocrítica local',
             askBtn: 'Consultar Tutor Gemini'
         },
+        practiceSheet: {
+            title: 'ChromaLab — Ficha de Práctica',
+            diagramHeading: 'Diagrama Cromático y Rig 3D',
+            lightsHeading: 'Valores de Iluminación (HEX · HSL · OKLCH)',
+            justificationHeading: 'Justificación Semiótica y Cromática',
+            fallbackNote:
+                'Sin nota escrita. Explica cómo la temperatura, armonía y dirección de las luces comunican la intención visual.',
+            footer: 'ChromaLab — Laboratorio Virtual Abierto de Color e Iluminación · Licencia MIT',
+            visionLabel: 'Visión',
+            lightFallback: 'Luz',
+            studyFallback: 'Estudio ChromaLab',
+            offBadge: 'APAGADA',
+            overflowMore: '+{count} más',
+            ratioLabel: 'Principal/Relleno',
+            backdropLabel: 'Fondo',
+            angleLabel: 'Ángulo',
+            positionLabel: 'Pos'
+        },
         footer: {
             by: 'Desarrollado por',
             for: 'Laboratorio abierto bajo licencia MIT'
@@ -211,17 +218,6 @@ const COPY = {
             deuteranopia: 'Deuteranopia',
             tritanopia: 'Tritanopia',
             monochrome: 'Mono'
-        },
-        apartment: {
-            back: 'Back to the lab',
-            subtitle: 'Apartment 4A: architectural color and lighting lab',
-            prompt: 'Click to explore',
-            move: 'move',
-            sprint: 'sprint',
-            look: 'look around',
-            release: 'release cursor',
-            touchNote: 'Use the on-screen touch controls to walk and look around.',
-            loading: 'Building the apartment...'
         },
         sections: {
             goal: 'Your Goal',
@@ -358,6 +354,24 @@ const COPY = {
             offlineBtn: 'Refresh local self-critique',
             askBtn: 'Ask Gemini Tutor'
         },
+        practiceSheet: {
+            title: 'ChromaLab — Practice Sheet',
+            diagramHeading: 'Color Harmony & 3D Rig',
+            lightsHeading: 'Lighting Values (HEX · HSL · OKLCH)',
+            justificationHeading: 'Semiotic & Chromatic Justification',
+            fallbackNote:
+                'No written note provided. Describe how light temperature, harmony, and angle communicate your visual intent.',
+            footer: 'ChromaLab — Open Virtual Color & Lighting Laboratory · MIT License',
+            visionLabel: 'Vision',
+            lightFallback: 'Light',
+            studyFallback: 'ChromaLab Study',
+            offBadge: 'OFF',
+            overflowMore: '+{count} more',
+            ratioLabel: 'Key/Fill',
+            backdropLabel: 'Backdrop',
+            angleLabel: 'Angle',
+            positionLabel: 'Pos'
+        },
         footer: {
             by: 'Developed by',
             for: 'Open lab under the MIT License'
@@ -375,8 +389,9 @@ const LIGHT_TYPE_LABELS = {
         back: 'Fondo',
         rect: 'Panel',
         spot: 'Spot',
-        point: 'Point',
-        directional: 'Direccional'
+        point: 'Puntual',
+        directional: 'Direccional',
+        light: 'Luz'
     },
     en: {
         key: 'Key',
@@ -386,22 +401,25 @@ const LIGHT_TYPE_LABELS = {
         rect: 'Panel',
         spot: 'Spot',
         point: 'Point',
-        directional: 'Directional'
+        directional: 'Directional',
+        light: 'Light'
     }
 };
 
 const SANDBOX_TYPE_LABELS = {
     es: {
         spot: 'Spot',
-        point: 'Point',
-        directional: 'Directional',
-        rect: 'Softbox'
+        point: 'Puntual',
+        directional: 'Direccional',
+        rect: 'Softbox',
+        light: 'Luz'
     },
     en: {
         spot: 'Spot',
         point: 'Point',
         directional: 'Directional',
-        rect: 'Softbox'
+        rect: 'Softbox',
+        light: 'Light'
     }
 };
 
@@ -421,13 +439,17 @@ export function getAppCopy(lang = DEFAULT_LANGUAGE) {
 
 export function getLightTypeLabel(lang, type) {
     const copy = LIGHT_TYPE_LABELS[normalizeLanguage(lang)] || LIGHT_TYPE_LABELS[DEFAULT_LANGUAGE];
-    return copy[type] || type;
+    if (!type) return copy.light;
+    const key = String(type).toLowerCase();
+    return copy[key] || type;
 }
 
 export function getSandboxTypeLabel(lang, type) {
     const copy =
         SANDBOX_TYPE_LABELS[normalizeLanguage(lang)] || SANDBOX_TYPE_LABELS[DEFAULT_LANGUAGE];
-    return copy[type] || type;
+    if (!type) return copy.light;
+    const key = String(type).toLowerCase();
+    return copy[key] || type;
 }
 
 export function applyStaticTranslations(lang = DEFAULT_LANGUAGE) {

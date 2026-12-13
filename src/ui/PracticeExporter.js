@@ -1,7 +1,16 @@
-import { hexToHsl, hexToOklch, hexToCssOklch, rgbToHex } from '../utils/color.js';
+import {
+    computeLightRigAngles,
+    hexToHsl,
+    hexToOklch,
+    hexToCssOklch,
+    rgbToHex
+} from '../utils/color.js';
 import { CVD_MODES, simulateCvdRgb } from '../utils/cvd.js';
 import { appEvents } from '../utils/events.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
+import { getAppCopy, getLightTypeLabel } from '../localization.js';
+
+const MAX_DISPLAYED_LIGHTS = 5;
 
 function localizeField(value, lang) {
     const normalized = normalizeLanguage(lang);
@@ -11,7 +20,7 @@ function localizeField(value, lang) {
     return value || '';
 }
 
-function normalizeHex(color) {
+function normalizeHex(color, fallback = '#ffffff') {
     if (typeof color === 'string') {
         const trimmed = color.trim();
         if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
@@ -28,7 +37,7 @@ function normalizeHex(color) {
     ) {
         return rgbToHex(color.r * 255, color.g * 255, color.b * 255).toLowerCase();
     }
-    return '#ffffff';
+    return fallback;
 }
 
 /**
@@ -40,6 +49,10 @@ function normalizeHex(color) {
 export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
     if (!Array.isArray(lights)) return [];
     const normalizedLang = normalizeLanguage(lang);
+    const copy = getAppCopy(normalizedLang);
+    const lightFallback =
+        copy.practiceSheet?.lightFallback || (normalizedLang === 'es' ? 'Luz' : 'Light');
+    const rigAngles = computeLightRigAngles(lights);
 
     return lights.map((light, index) => {
         const cfg = light.userData?.config || light;
@@ -47,7 +60,7 @@ export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
         const hsl = hexToHsl(hex);
         const oklch = hexToOklch(hex);
         const oklchCss = hexToCssOklch(hex);
-        const hslCss = `hsl(${Math.round(hsl.h)}° ${Math.round(hsl.s * 100)}% ${Math.round(hsl.l * 100)}%)`;
+        const hslCss = `hsl(${Math.round(hsl.h)}deg ${Math.round(hsl.s * 100)}% ${Math.round(hsl.l * 100)}%)`;
 
         const pos = light.position || cfg.position || { x: 0, y: 0, z: 0 };
         const intensity =
@@ -58,6 +71,8 @@ export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
                 : light.visible !== undefined
                   ? Boolean(light.visible)
                   : cfg.enabled !== false;
+        const type = light.userData?.type || cfg.type || 'point';
+        const rig = rigAngles[index] || { angleDeg: 0 };
 
         return {
             id: cfg.id || light.name || `light-${index + 1}`,
@@ -65,15 +80,17 @@ export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
                 localizeField(
                     light.userData?.displayName || cfg.name || light.name,
                     normalizedLang
-                ) || `Light ${index + 1}`,
+                ) || `${lightFallback} ${index + 1}`,
             role: localizeField(cfg.role, normalizedLang),
-            type: light.userData?.type || cfg.type || 'point',
+            type,
+            typeLabel: getLightTypeLabel(normalizedLang, type),
             hex: hex.toUpperCase(),
             hsl,
             hslCss,
             oklch,
             oklchCss,
             intensity: Number(intensity.toFixed(2)),
+            angleDeg: Math.round(rig.angleDeg),
             position: {
                 x: Number((Number(pos.x) || 0).toFixed(2)),
                 y: Number((Number(pos.y) || 0).toFixed(2)),
@@ -82,6 +99,18 @@ export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
             enabled
         };
     });
+}
+
+function computeKeyToFillRatio(rows) {
+    const active = rows.filter((r) => r.enabled !== false);
+    if (active.length < 2) return null;
+    const keyLight = active.find((r) => r.type === 'key') || active[0];
+    const fillLight =
+        active.find((r) => r.type === 'fill' && r !== keyLight) ||
+        active.find((r) => r !== keyLight) ||
+        null;
+    if (!keyLight || !fillLight || fillLight.intensity <= 0) return null;
+    return Number((keyLight.intensity / fillLight.intensity).toFixed(2));
 }
 
 /**
@@ -94,9 +123,15 @@ export function buildPracticeSheetMetadata({
     justification = '',
     authorName = '',
     cvdMode = 'normal',
+    backdropColor = null,
     timestamp = new Date()
 } = {}) {
     const normalizedLang = normalizeLanguage(lang);
+    const copy = getAppCopy(normalizedLang);
+    const studyFallback =
+        copy.practiceSheet?.studyFallback ||
+        (normalizedLang === 'es' ? 'Estudio ChromaLab' : 'ChromaLab Study');
+
     const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
     const validDate = Number.isNaN(date.getTime()) ? new Date() : date;
     const presetId = preset?.id || 'studio';
@@ -104,21 +139,30 @@ export function buildPracticeSheetMetadata({
     const stamp = validDate.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
     const sourceLights = Array.isArray(lights) ? lights : preset?.lights || [];
+    const rows = formatPracticeLightRows(sourceLights, normalizedLang);
+    const resolvedBackdrop = normalizeHex(
+        backdropColor ?? preset?.backdropColor ?? preset?.background,
+        '#080810'
+    );
 
     return {
         lang: normalizedLang,
         presetId,
-        lessonTitle: localizeField(preset?.name, normalizedLang) || 'ChromaLab Study',
+        lessonTitle: localizeField(preset?.name, normalizedLang) || studyFallback,
         lessonCategory: localizeField(preset?.category, normalizedLang) || '',
         harmonyType: preset?.harmonyType || 'custom',
         baseHue: typeof preset?.baseHue === 'number' ? Math.round(preset.baseHue) : null,
         cvdMode: safeCvd,
+        backdropColor: resolvedBackdrop.toUpperCase(),
+        backdropOklchCss: hexToCssOklch(resolvedBackdrop),
+        keyToFillRatio: computeKeyToFillRatio(rows),
+        overflowCount: Math.max(0, rows.length - MAX_DISPLAYED_LIGHTS),
         authorName: String(authorName || '').trim(),
         justification: String(justification || '').trim(),
         isoTimestamp: validDate.toISOString(),
         displayTimestamp: validDate.toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
         filename: `chromalab-practice-${presetId}-${stamp}.png`,
-        rows: formatPracticeLightRows(sourceLights, normalizedLang)
+        rows
     };
 }
 
@@ -202,30 +246,39 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 
 function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
     const paragraphs = String(text || '').split(/\r?\n/);
-    let curY = y;
-    let linesUsed = 0;
+    const lines = [];
 
     for (const para of paragraphs) {
         const words = para.split(/\s+/).filter(Boolean);
+        if (words.length === 0) continue;
         let line = '';
         for (const word of words) {
             const candidate = line ? `${line} ${word}` : word;
             if (ctx.measureText(candidate).width > maxWidth && line) {
-                ctx.fillText(line, x, curY);
-                curY += lineHeight;
-                linesUsed++;
+                lines.push(line);
                 line = word;
-                if (linesUsed >= maxLines) return;
             } else {
                 line = candidate;
             }
         }
-        if (line && linesUsed < maxLines) {
-            ctx.fillText(line, x, curY);
-            curY += lineHeight;
-            linesUsed++;
+        if (line) lines.push(line);
+    }
+
+    const truncated = lines.length > maxLines;
+    const visibleLines = truncated ? lines.slice(0, maxLines) : lines;
+
+    if (truncated && visibleLines.length > 0) {
+        let last = visibleLines[visibleLines.length - 1].trimEnd();
+        while (last.length > 0 && ctx.measureText(`${last}…`).width > maxWidth) {
+            last = last.slice(0, -1).trimEnd();
         }
-        if (linesUsed >= maxLines) return;
+        visibleLines[visibleLines.length - 1] = `${last}…`;
+    }
+
+    let curY = y;
+    for (const line of visibleLines) {
+        ctx.fillText(line, x, curY);
+        curY += lineHeight;
     }
 }
 
@@ -239,6 +292,7 @@ export class PracticeExporter {
         justification = '',
         authorName = '',
         cvdMode = 'normal',
+        backdropColor = null,
         applyCvdOnExport = true,
         triggerDownload = true
     } = {}) {
@@ -249,8 +303,10 @@ export class PracticeExporter {
         // CRITICAL: Force synchronous WebGL render & snapshot BEFORE any await
         appEvents.emit('forceRenderSync');
         const renderSnapshot = captureCanvasSync(canvas);
-        if (applyCvdOnExport && cvdMode && cvdMode !== 'normal') {
-            applyCvdToCanvas(renderSnapshot, cvdMode);
+        const activeExportCvd =
+            applyCvdOnExport && cvdMode && cvdMode !== 'normal' ? cvdMode : 'normal';
+        if (activeExportCvd !== 'normal') {
+            applyCvdToCanvas(renderSnapshot, activeExportCvd);
         }
 
         const metadata = buildPracticeSheetMetadata({
@@ -259,10 +315,23 @@ export class PracticeExporter {
             lang,
             justification,
             authorName,
-            cvdMode: applyCvdOnExport ? cvdMode : 'normal'
+            cvdMode: activeExportCvd,
+            backdropColor
         });
 
         const diagramImg = await rasterizeSvg(diagramSvg);
+        let diagramDrawable = diagramImg;
+        if (diagramImg && activeExportCvd !== 'normal' && typeof document !== 'undefined') {
+            const diagramCanvas = document.createElement('canvas');
+            diagramCanvas.width = diagramImg.naturalWidth || diagramImg.width || 280;
+            diagramCanvas.height = diagramImg.naturalHeight || diagramImg.height || 280;
+            const diagramCtx = diagramCanvas.getContext('2d');
+            if (diagramCtx) {
+                diagramCtx.drawImage(diagramImg, 0, 0, diagramCanvas.width, diagramCanvas.height);
+                applyCvdToCanvas(diagramCanvas, activeExportCvd);
+                diagramDrawable = diagramCanvas;
+            }
+        }
 
         const W = 1600;
         const H = 1000;
@@ -272,7 +341,8 @@ export class PracticeExporter {
         const ctx = sheet.getContext('2d');
 
         if (ctx) {
-            const isEs = metadata.lang === 'es';
+            const copy = getAppCopy(metadata.lang);
+            const ps = copy.practiceSheet;
 
             // Background
             ctx.fillStyle = '#0f0f14';
@@ -286,11 +356,7 @@ export class PracticeExporter {
 
             ctx.fillStyle = '#f2f2f5';
             ctx.font = '700 24px Inter, system-ui, sans-serif';
-            ctx.fillText(
-                isEs ? 'ChromaLab — Ficha de Práctica' : 'ChromaLab — Practice Sheet',
-                40,
-                38
-            );
+            ctx.fillText(ps.title, 40, 38);
 
             ctx.fillStyle = '#a0a0b0';
             ctx.font = '500 15px Inter, system-ui, sans-serif';
@@ -299,14 +365,15 @@ export class PracticeExporter {
                 .join(' · ');
             ctx.fillText(subline, 40, 64);
 
-            // Right header timestamp + CVD pill
+            // Right header timestamp + localized Vision pill
             ctx.textAlign = 'right';
-            ctx.fillStyle = '#8b8b9c';
+            ctx.fillStyle = '#9ca3b5';
             ctx.font = '500 13px Inter, system-ui, sans-serif';
             ctx.fillText(metadata.displayTimestamp, W - 40, 36);
 
             if (metadata.cvdMode !== 'normal') {
-                const pillText = `CVD: ${metadata.cvdMode.toUpperCase()}`;
+                const visionName = copy.vision?.[metadata.cvdMode] || metadata.cvdMode;
+                const pillText = `${ps.visionLabel}: ${visionName}`;
                 ctx.font = '600 12px Inter, system-ui, sans-serif';
                 const pillW = ctx.measureText(pillText).width + 24;
                 drawRoundedRect(ctx, W - 40 - pillW, 46, pillW, 24, 12);
@@ -365,69 +432,131 @@ export class PracticeExporter {
             // Harmony diagram area
             ctx.fillStyle = '#f2f2f5';
             ctx.font = '600 15px Inter, system-ui, sans-serif';
-            ctx.fillText(
-                isEs ? 'Diagrama Cromático y Rig 3D' : 'Color Harmony & 3D Rig',
-                rightX + 22,
-                rightY + 32
-            );
+            ctx.fillText(ps.diagramHeading, rightX + 22, rightY + 28);
 
-            if (diagramImg) {
-                ctx.drawImage(diagramImg, rightX + 176, rightY + 42, 240, 240);
+            if (diagramDrawable) {
+                ctx.drawImage(diagramDrawable, rightX + 196, rightY + 36, 200, 200);
             } else {
                 ctx.beginPath();
-                ctx.arc(rightX + 296, rightY + 162, 84, 0, Math.PI * 2);
+                ctx.arc(rightX + 296, rightY + 136, 74, 0, Math.PI * 2);
                 ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-                ctx.lineWidth = 14;
+                ctx.lineWidth = 12;
                 ctx.stroke();
+            }
+
+            // Scene telemetry strip: Backdrop HEX/OKLCH + Key/Fill ratio
+            const stripY = rightY + 244;
+            drawRoundedRect(ctx, rightX + 20, stripY, rightW - 40, 34, 8);
+            ctx.fillStyle = 'rgba(255,255,255,0.04)';
+            ctx.fill();
+
+            drawRoundedRect(ctx, rightX + 30, stripY + 9, 16, 16, 4);
+            ctx.fillStyle = metadata.backdropColor;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.fillStyle = '#c8cad6';
+            ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.fillText(
+                `${ps.backdropLabel}: ${metadata.backdropColor} · ${metadata.backdropOklchCss}`,
+                rightX + 54,
+                stripY + 21
+            );
+
+            if (metadata.keyToFillRatio !== null) {
+                ctx.textAlign = 'right';
+                ctx.fillStyle = '#e5b978';
+                ctx.font = '600 11px Inter, system-ui, sans-serif';
+                ctx.fillText(
+                    `${ps.ratioLabel}: ${metadata.keyToFillRatio}:1`,
+                    rightX + rightW - 30,
+                    stripY + 21
+                );
+                ctx.textAlign = 'left';
             }
 
             // Per-light values table
             const tableY = rightY + 300;
             ctx.fillStyle = '#f2f2f5';
             ctx.font = '600 15px Inter, system-ui, sans-serif';
-            ctx.fillText(
-                isEs
-                    ? 'Valores de Iluminación (HEX · HSL · OKLCH)'
-                    : 'Lighting Values (HEX · HSL · OKLCH)',
-                rightX + 22,
-                tableY
-            );
+            ctx.fillText(ps.lightsHeading, rightX + 22, tableY);
 
-            let rowY = tableY + 22;
-            const maxRows = Math.min(metadata.rows.length, 5);
+            let rowY = tableY + 14;
+            const maxRows = Math.min(metadata.rows.length, MAX_DISPLAYED_LIGHTS);
             for (let i = 0; i < maxRows; i++) {
                 const row = metadata.rows[i];
-                drawRoundedRect(ctx, rightX + 20, rowY, rightW - 40, 62, 8);
-                ctx.fillStyle = 'rgba(255,255,255,0.04)';
+                const isOff = row.enabled === false;
+                drawRoundedRect(ctx, rightX + 20, rowY, rightW - 40, 60, 8);
+                ctx.fillStyle = isOff ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.04)';
                 ctx.fill();
 
                 // Color swatch
-                drawRoundedRect(ctx, rightX + 32, rowY + 15, 32, 32, 6);
+                drawRoundedRect(ctx, rightX + 30, rowY + 14, 32, 32, 6);
                 ctx.fillStyle = row.hex;
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+                ctx.strokeStyle = isOff ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.35)';
                 ctx.lineWidth = 1;
                 ctx.stroke();
 
-                // Name + Intensity + Position
-                ctx.fillStyle = '#f2f2f5';
-                ctx.font = '600 13px Inter, system-ui, sans-serif';
+                // Name + localized type + Intensity
+                ctx.fillStyle = isOff ? '#9ca3b5' : '#f2f2f5';
+                ctx.font = '600 12.5px Inter, system-ui, sans-serif';
                 ctx.fillText(
-                    `${row.name} (${row.type.toUpperCase()} · I:${row.intensity})`,
-                    rightX + 76,
-                    rowY + 24
+                    `${row.name} (${getLightTypeLabel(metadata.lang, row.type)} · I:${row.intensity})`,
+                    rightX + 74,
+                    rowY + 20
                 );
+
+                // Disabled light OFF badge
+                if (isOff) {
+                    const badgeText = ps.offBadge;
+                    ctx.font = '700 10.5px Inter, system-ui, sans-serif';
+                    const badgeW = ctx.measureText(badgeText).width + 14;
+                    const badgeX = rightX + rightW - 30 - badgeW;
+                    drawRoundedRect(ctx, badgeX, rowY + 8, badgeW, 18, 9);
+                    ctx.fillStyle = 'rgba(196, 30, 58, 0.28)';
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(255, 153, 170, 0.55)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = '#ff99aa';
+                    ctx.fillText(badgeText, badgeX + badgeW / 2, rowY + 20.5);
+                    ctx.textAlign = 'left';
+                }
 
                 // HEX / HSL / OKLCH readout
                 ctx.fillStyle = '#b4b4c4';
-                ctx.font = '500 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+                ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace';
                 ctx.fillText(
                     `${row.hex}  |  ${row.hslCss}  |  ${row.oklchCss}`,
-                    rightX + 76,
-                    rowY + 46
+                    rightX + 74,
+                    rowY + 37
                 );
 
-                rowY += 68;
+                // Polar angle + 3D position readout
+                ctx.fillStyle = '#9ca3b5';
+                ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+                ctx.fillText(
+                    `${ps.angleLabel}: ${row.angleDeg}°  ·  ${ps.positionLabel}: (${row.position.x}, ${row.position.y}, ${row.position.z})`,
+                    rightX + 74,
+                    rowY + 52
+                );
+
+                rowY += 64;
+            }
+
+            // Overflow notice when > 5 lights exist
+            if (metadata.overflowCount > 0) {
+                const overflowText = ps.overflowMore.replace(
+                    '{count}',
+                    String(metadata.overflowCount)
+                );
+                ctx.fillStyle = '#9ca3b5';
+                ctx.font = '600 12px Inter, system-ui, sans-serif';
+                ctx.fillText(overflowText, rightX + 24, rightY + rightH - 12);
             }
 
             // Bottom Justification & Footer Strip
@@ -443,23 +572,18 @@ export class PracticeExporter {
 
             ctx.fillStyle = '#f2f2f5';
             ctx.font = '600 15px Inter, system-ui, sans-serif';
-            const noteHeading = isEs
-                ? 'Justificación Semiótica y Cromática'
-                : 'Semiotic & Chromatic Justification';
+            const noteHeading = ps.justificationHeading;
             ctx.fillText(
                 metadata.authorName ? `${noteHeading} — ${metadata.authorName}` : noteHeading,
                 noteX + 24,
                 noteY + 32
             );
 
-            ctx.fillStyle = metadata.justification ? '#d2d2de' : '#7b7b8d';
+            ctx.fillStyle = metadata.justification ? '#d2d2de' : '#9ca3b5';
             ctx.font = '400 14px Inter, system-ui, sans-serif';
-            const fallbackNote = isEs
-                ? 'Sin nota escrita. Explica cómo la temperatura, armonía y dirección de las luces comunican la intención visual.'
-                : 'No written note provided. Describe how light temperature, harmony, and angle communicate your visual intent.';
             drawWrappedText(
                 ctx,
-                metadata.justification || fallbackNote,
+                metadata.justification || ps.fallbackNote,
                 noteX + 24,
                 noteY + 60,
                 noteW - 48,
@@ -467,13 +591,9 @@ export class PracticeExporter {
                 3
             );
 
-            ctx.fillStyle = '#7e7e90';
+            ctx.fillStyle = '#9ca3b5';
             ctx.font = '500 12px Inter, system-ui, sans-serif';
-            ctx.fillText(
-                'ChromaLab — Open Virtual Color & Lighting Laboratory · MIT License',
-                noteX + 24,
-                noteY + noteH - 18
-            );
+            ctx.fillText(ps.footer, noteX + 24, noteY + noteH - 18);
         }
 
         const dataUrl = typeof sheet.toDataURL === 'function' ? sheet.toDataURL('image/png') : '';
