@@ -26,7 +26,222 @@ import {
     createRenderScheduler
 } from './apartment-lighting.js';
 import { ApartmentUI } from './apartment-ui.js';
+import { getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
 import { parseRuntimeConfig } from '../runtime.js';
+
+const TOUCH_SWITCH_PROMPT_FALLBACK = {
+    es: 'Toca para alternar {zone}',
+    en: 'Tap to toggle {zone}'
+};
+
+/**
+ * Returns true when touch controls are active (via body.touch-controls-enabled
+ * or a coarse pointer that has not explicitly disabled touch controls).
+ */
+export function isTouchSwitchModeActive({
+    win = typeof window !== 'undefined' ? window : null,
+    doc = typeof document !== 'undefined' ? document : null
+} = {}) {
+    const body = doc?.body;
+    if (body?.classList?.contains?.('touch-controls-disabled')) {
+        return false;
+    }
+    if (body?.classList?.contains?.('touch-controls-enabled')) {
+        return true;
+    }
+    return Boolean(
+        typeof win?.matchMedia === 'function' && win.matchMedia('(pointer: coarse)')?.matches
+    );
+}
+
+/**
+ * Formats touch-appropriate prompt copy for a 3D wall switch zone.
+ */
+export function formatTouchSwitchPrompt(zoneId, lang = 'es') {
+    const copy = getApartmentCopy(lang);
+    const zoneName = getZoneLabel(zoneId, lang).name;
+    const template =
+        copy?.hud?.switchPromptTouch ||
+        TOUCH_SWITCH_PROMPT_FALLBACK[lang === 'en' ? 'en' : 'es'] ||
+        TOUCH_SWITCH_PROMPT_FALLBACK.es;
+    return template.replace('{zone}', zoneName);
+}
+
+/**
+ * Updates #apt-switch-prompt when pointer-locked on desktop OR when facing a
+ * 3D wall switch within `maxDistance` (3.2m) in touch mode (unless a bottom sheet is open).
+ */
+export function updateCrosshairSwitchPrompt({
+    pointerLocked = false,
+    touchActive = false,
+    raycastWallSwitch = null,
+    ui = null,
+    switchPromptEl = null,
+    doc = typeof document !== 'undefined' ? document : null,
+    maxDistance = 3.2
+} = {}) {
+    const promptEl = switchPromptEl || doc?.getElementById?.('apt-switch-prompt') || null;
+    const sheetOpen = Boolean(doc?.body?.classList?.contains?.('apt-sheet-open'));
+
+    if (!pointerLocked && (!touchActive || sheetOpen)) {
+        ui?.setSwitchPrompt?.(null, { touchMode: false });
+        if (promptEl) {
+            if (!ui?.setSwitchPrompt) {
+                promptEl.hidden = true;
+                promptEl.textContent = '';
+            }
+            if (promptEl.dataset) {
+                delete promptEl.dataset.zoneSwitch;
+                delete promptEl.dataset.touchMode;
+            }
+            if (promptEl.style) {
+                promptEl.style.pointerEvents = '';
+            }
+        }
+        return null;
+    }
+
+    const hitZone =
+        typeof raycastWallSwitch === 'function'
+            ? raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance })
+            : null;
+
+    if (!hitZone) {
+        ui?.setSwitchPrompt?.(null, { touchMode: false });
+        if (promptEl) {
+            if (!ui?.setSwitchPrompt) {
+                promptEl.hidden = true;
+                promptEl.textContent = '';
+            }
+            if (promptEl.dataset) {
+                delete promptEl.dataset.zoneSwitch;
+                delete promptEl.dataset.touchMode;
+            }
+            if (promptEl.style) {
+                promptEl.style.pointerEvents = '';
+            }
+        }
+        return null;
+    }
+
+    const useTouchMode = !pointerLocked && Boolean(touchActive);
+    ui?.setSwitchPrompt?.(hitZone, { touchMode: useTouchMode });
+
+    if (promptEl) {
+        if (promptEl.dataset) {
+            promptEl.dataset.zoneSwitch = hitZone;
+        }
+        if (useTouchMode) {
+            if (promptEl.dataset) {
+                promptEl.dataset.touchMode = 'true';
+            }
+            const lang = ui?.lang || doc?.documentElement?.lang || 'es';
+            promptEl.textContent = formatTouchSwitchPrompt(hitZone, lang);
+            promptEl.hidden = false;
+            if (promptEl.style) {
+                promptEl.style.pointerEvents = 'auto';
+            }
+            if (promptEl.tagName?.toUpperCase?.() !== 'BUTTON') {
+                promptEl.setAttribute?.('role', 'button');
+                promptEl.setAttribute?.('tabindex', '0');
+            }
+        } else {
+            if (promptEl.dataset) {
+                delete promptEl.dataset.touchMode;
+            }
+            if (!ui?.setSwitchPrompt) {
+                const lang = ui?.lang || doc?.documentElement?.lang || 'es';
+                const copy = getApartmentCopy(lang);
+                const zoneName = getZoneLabel(hitZone, lang).name;
+                promptEl.textContent = copy.hud.switchPrompt.replace('{zone}', zoneName);
+                promptEl.hidden = false;
+            }
+            if (promptEl.style) {
+                promptEl.style.pointerEvents = '';
+            }
+        }
+    }
+
+    return hitZone;
+}
+
+/**
+ * Binds tap/click and keyboard activation on #apt-switch-prompt so touch users
+ * can tap the visible prompt to toggle the targeted 3D wall switch.
+ */
+export function bindSwitchPromptInteraction({ switchPromptEl = null, onToggleZone = null } = {}) {
+    if (!switchPromptEl || typeof onToggleZone !== 'function') {
+        return { dispose() {} };
+    }
+
+    const triggerToggle = (event) => {
+        const zoneId = switchPromptEl.dataset?.zoneSwitch;
+        if (!zoneId) return;
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        onToggleZone(zoneId);
+    };
+
+    const onKeyDown = (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
+        triggerToggle(event);
+    };
+
+    switchPromptEl.addEventListener('click', triggerToggle);
+    switchPromptEl.addEventListener('keydown', onKeyDown);
+
+    return {
+        dispose() {
+            switchPromptEl.removeEventListener('click', triggerToggle);
+            switchPromptEl.removeEventListener('keydown', onKeyDown);
+        }
+    };
+}
+
+/**
+ * Lazily wires the shared PWA prompt/offline lifecycle on browser boot without
+ * waking the 3D render loop (preserving 0% idle GPU). Skips in embed mode.
+ */
+export function wireApartmentPwa({
+    runtime = {},
+    ui = null,
+    loadPwa = () => import('../pwa.js')
+} = {}) {
+    if (runtime?.embed) {
+        return { promise: Promise.resolve(null), getController: () => null };
+    }
+
+    let pwaController = null;
+    if (ui && typeof ui.applyLanguage === 'function') {
+        const origApplyLanguage = ui.applyLanguage.bind(ui);
+        ui.applyLanguage = (nextLang) => {
+            const result = origApplyLanguage(nextLang);
+            pwaController?.setLanguage?.(ui.lang || nextLang);
+            return result;
+        };
+    }
+
+    const initialBootLang = ui?.lang || runtime?.language || 'es';
+    const promise = Promise.resolve()
+        .then(() => loadPwa())
+        .then((mod) => {
+            if (typeof mod?.initPwa !== 'function') return null;
+            pwaController = mod.initPwa({
+                lang: initialBootLang,
+                embed: Boolean(runtime?.embed)
+            });
+            if (ui?.lang && ui.lang !== initialBootLang) {
+                pwaController?.setLanguage?.(ui.lang);
+            }
+            return pwaController;
+        })
+        .catch(() => null);
+
+    return {
+        promise,
+        getController: () => pwaController
+    };
+}
 
 /**
  * Configures on-demand shadow maps (`autoUpdate = false`) so walking/looking frames
@@ -319,6 +534,7 @@ function initApartmentApp() {
         .filter(Boolean);
 
     let pointerLocked = false;
+    const switchPromptEl = document.getElementById('apt-switch-prompt');
 
     function raycastWallSwitch({ ndcX = 0, ndcY = 0, maxDistance = 3.2 } = {}) {
         if (switchHitTargets.length === 0) return null;
@@ -331,13 +547,16 @@ function initApartmentApp() {
         return hitZone || null;
     }
 
-    function updateCrosshairSwitchPrompt() {
-        if (!pointerLocked) {
-            ui?.setSwitchPrompt(null);
-            return;
-        }
-        const hitZone = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
-        ui?.setSwitchPrompt(hitZone);
+    function refreshSwitchPrompt() {
+        return updateCrosshairSwitchPrompt({
+            pointerLocked,
+            touchActive: isTouchSwitchModeActive({ win: window, doc: document }),
+            raycastWallSwitch,
+            ui,
+            switchPromptEl,
+            doc: document,
+            maxDistance: 3.2
+        });
     }
 
     // ── Lighting & Lessons Controller ───────────────────────────────────────
@@ -387,9 +606,7 @@ function initApartmentApp() {
                 invalidateShadows();
             }
             syncCamera();
-            if (pointerLocked) {
-                updateCrosshairSwitchPrompt();
-            }
+            refreshSwitchPrompt();
             renderer.render(scene, camera);
 
             if (firstFrame) {
@@ -441,15 +658,43 @@ function initApartmentApp() {
     });
     syncVisualsFromLighting();
 
+    // ── PWA Lifecycle Wiring (non-embed browser boot, 0% idle GPU impact) ──
+    wireApartmentPwa({ runtime, ui });
+    if (typeof ui.applyLanguage === 'function') {
+        const origApplyLanguage = ui.applyLanguage.bind(ui);
+        ui.applyLanguage = (nextLang) => {
+            origApplyLanguage(nextLang);
+            refreshSwitchPrompt();
+        };
+    }
+
     // ── Pointer Lock (Desktop), 3D Switch Toggle & Touch Drag Look ──────────
     const crosshair = document.getElementById('apt-crosshair');
     const promptBtn = document.getElementById('apt-prompt');
     const helpEl = document.getElementById('apt-help');
+    const touchToggleBtn = document.getElementById('apt-touch-toggle');
+
+    const toggleWallSwitchZone = (zoneId) => {
+        if (!zoneId) return false;
+        const ok = lightingController.toggleZone(zoneId);
+        if (!ok) return false;
+        const nextEnabled = Boolean(lightingController.getState().zones[zoneId]?.enabled);
+        ui?.announceZoneToggle?.(zoneId, nextEnabled);
+        refreshSwitchPrompt();
+        return true;
+    };
+
+    bindSwitchPromptInteraction({
+        switchPromptEl,
+        onToggleZone: toggleWallSwitchZone
+    });
+
+    touchToggleBtn?.addEventListener('click', () => {
+        refreshSwitchPrompt();
+    });
 
     const requestLockIfDesktop = () => {
-        const touchActive =
-            window.matchMedia('(pointer: coarse)').matches ||
-            document.body.classList.contains('touch-controls-enabled');
+        const touchActive = isTouchSwitchModeActive({ win: window, doc: document });
         if (touchActive || pointerLocked) return;
         canvas.requestPointerLock?.();
     };
@@ -474,8 +719,7 @@ function initApartmentApp() {
         if (pointerLocked) {
             const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
             if (zoneId) {
-                lightingController.toggleZone(zoneId);
-                updateCrosshairSwitchPrompt();
+                toggleWallSwitchZone(zoneId);
             }
             return;
         }
@@ -483,7 +727,7 @@ function initApartmentApp() {
         const { ndcX, ndcY } = getCanvasPointerNdc(event.clientX, event.clientY);
         const zoneId = raycastWallSwitch({ ndcX, ndcY, maxDistance: 4.0 });
         if (zoneId) {
-            lightingController.toggleZone(zoneId);
+            toggleWallSwitchZone(zoneId);
             return;
         }
 
@@ -497,7 +741,7 @@ function initApartmentApp() {
         if (crosshair) crosshair.hidden = !pointerLocked;
         if (promptBtn) promptBtn.hidden = pointerLocked;
         if (helpEl) helpEl.hidden = !pointerLocked;
-        updateCrosshairSwitchPrompt();
+        refreshSwitchPrompt();
     });
 
     document.addEventListener('keydown', (event) => {
@@ -515,8 +759,7 @@ function initApartmentApp() {
         }
         const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
         if (zoneId) {
-            lightingController.toggleZone(zoneId);
-            updateCrosshairSwitchPrompt();
+            toggleWallSwitchZone(zoneId);
         }
     });
 
@@ -540,7 +783,7 @@ function initApartmentApp() {
             const { ndcX, ndcY } = getCanvasPointerNdc(e.clientX, e.clientY);
             const zoneId = raycastWallSwitch({ ndcX, ndcY, maxDistance: 4.0 });
             if (zoneId) {
-                lightingController.toggleZone(zoneId);
+                toggleWallSwitchZone(zoneId);
             }
         }
     });

@@ -31,7 +31,11 @@ import {
 import {
     configureOnDemandShadows,
     bindViewportLifecycle,
-    bindCanvasTouchControls
+    bindCanvasTouchControls,
+    updateCrosshairSwitchPrompt,
+    bindSwitchPromptInteraction,
+    isTouchSwitchModeActive,
+    wireApartmentPwa
 } from '../src/apartment/apartment-main.js';
 
 function createMockRenderer() {
@@ -639,6 +643,41 @@ describe('W1-02 Req 4: Apartment textures cache keys, 2D context null guard, sha
         );
     });
 
+    it('hardens resolveApartmentTextureUrl against ./ and / prefixes, empty/null baseUrl, and protocol/data/blob URLs', () => {
+        expect(resolveApartmentTextureUrl('./floor_albedo.webp', '/chromalab/')).toBe(
+            '/chromalab/textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('/floor_albedo.webp', '/chromalab/')).toBe(
+            '/chromalab/textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('././floor_albedo.webp', null)).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('///./floor_albedo.webp', '')).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', '   ')).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+
+        // Pass-through absolute, protocol-relative, data:, and blob: URLs untouched
+        expect(
+            resolveApartmentTextureUrl('https://cdn.example.com/tex/floor.webp', '/chromalab/')
+        ).toBe('https://cdn.example.com/tex/floor.webp');
+        expect(
+            resolveApartmentTextureUrl('http://localhost:5173/tex/floor.webp', '/chromalab/')
+        ).toBe('http://localhost:5173/tex/floor.webp');
+        expect(resolveApartmentTextureUrl('//cdn.example.com/tex/floor.webp', '/chromalab/')).toBe(
+            '//cdn.example.com/tex/floor.webp'
+        );
+        expect(
+            resolveApartmentTextureUrl('data:image/webp;base64,UklGRh4AAABXRUJQ', '/chromalab/')
+        ).toBe('data:image/webp;base64,UklGRh4AAABXRUJQ');
+        expect(
+            resolveApartmentTextureUrl('blob:https://example.com/550e8400-e29b', '/chromalab/')
+        ).toBe('blob:https://example.com/550e8400-e29b');
+    });
+
     it('shares a single TextureLoader, deduplicates in-flight WebP loads, and disposes replaced CanvasTexture placeholders', () => {
         globalThis.document = {
             createElement: () => ({
@@ -761,5 +800,205 @@ describe('W1-02 Req 5: WalkController 12% radial deadzone in setVirtualInput', (
         walk.setVirtualInput(1, 1, false);
         expect(Math.hypot(walk.virtualInput.fx, walk.virtualInput.fz)).toBeCloseTo(1, 5);
         expect(walk.virtualInput.fx).toBeCloseTo(walk.virtualInput.fz, 5);
+    });
+});
+
+describe('W2-05: Touch-mode switch prompt within 3.2m & desktop pointer-lock parity', () => {
+    function createMockPromptEl(tagName = 'BUTTON') {
+        const target = createMockEventTarget();
+        return Object.assign(target, {
+            tagName,
+            hidden: true,
+            textContent: '',
+            dataset: {},
+            style: {},
+            setAttribute: vi.fn()
+        });
+    }
+
+    function createMockDoc({ classes = [], lang = 'es', promptEl = null } = {}) {
+        const classSet = new Set(classes);
+        return {
+            documentElement: { lang },
+            body: {
+                classList: {
+                    contains: (cls) => classSet.has(cls),
+                    add: (cls) => classSet.add(cls),
+                    remove: (cls) => classSet.delete(cls)
+                }
+            },
+            getElementById: (id) => (id === 'apt-switch-prompt' ? promptEl : null)
+        };
+    }
+
+    it('detects touch switch mode from body classes and (pointer: coarse) media query', () => {
+        const desktopWin = { matchMedia: () => ({ matches: false }) };
+        const coarseWin = { matchMedia: () => ({ matches: true }) };
+
+        expect(
+            isTouchSwitchModeActive({ win: desktopWin, doc: createMockDoc({ classes: [] }) })
+        ).toBe(false);
+        expect(
+            isTouchSwitchModeActive({
+                win: desktopWin,
+                doc: createMockDoc({ classes: ['touch-controls-enabled'] })
+            })
+        ).toBe(true);
+        expect(
+            isTouchSwitchModeActive({ win: coarseWin, doc: createMockDoc({ classes: [] }) })
+        ).toBe(true);
+        expect(
+            isTouchSwitchModeActive({
+                win: coarseWin,
+                doc: createMockDoc({ classes: ['touch-controls-disabled'] })
+            })
+        ).toBe(false);
+    });
+
+    it('shows touch-appropriate #apt-switch-prompt within 3.2m when not pointer-locked in touch mode and toggles zone on tap/click', () => {
+        const promptEl = createMockPromptEl('BUTTON');
+        const doc = createMockDoc({
+            classes: ['touch-controls-enabled'],
+            lang: 'en',
+            promptEl
+        });
+        const ui = {
+            lang: 'en',
+            setSwitchPrompt: vi.fn((zoneId) => {
+                if (!zoneId) {
+                    promptEl.hidden = true;
+                    promptEl.textContent = '';
+                } else {
+                    promptEl.hidden = false;
+                }
+            }),
+            announceZoneToggle: vi.fn()
+        };
+        const raycastWallSwitch = vi.fn(({ maxDistance }) =>
+            maxDistance === 3.2 ? 'living' : null
+        );
+
+        const hit = updateCrosshairSwitchPrompt({
+            pointerLocked: false,
+            touchActive: true,
+            raycastWallSwitch,
+            ui,
+            switchPromptEl: promptEl,
+            doc
+        });
+
+        expect(hit).toBe('living');
+        expect(raycastWallSwitch).toHaveBeenCalledWith({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
+        expect(ui.setSwitchPrompt).toHaveBeenCalledWith('living', { touchMode: true });
+        expect(promptEl.hidden).toBe(false);
+        expect(promptEl.dataset.zoneSwitch).toBe('living');
+        expect(promptEl.dataset.touchMode).toBe('true');
+        expect(promptEl.textContent).toMatch(/tap to toggle/i);
+        expect(promptEl.style.pointerEvents).toBe('auto');
+
+        // Clicking/tapping the prompt toggles the aimed switch and announces state
+        const onToggleZone = vi.fn((zoneId) => {
+            ui.announceZoneToggle(zoneId, false);
+        });
+        const binding = bindSwitchPromptInteraction({ switchPromptEl: promptEl, onToggleZone });
+        promptEl.dispatch('click');
+        expect(onToggleZone).toHaveBeenCalledWith('living');
+        expect(ui.announceZoneToggle).toHaveBeenCalledWith('living', false);
+
+        // When a mobile bottom sheet is open, hide prompt without raycasting
+        raycastWallSwitch.mockClear();
+        doc.body.classList.add('apt-sheet-open');
+        const hiddenHit = updateCrosshairSwitchPrompt({
+            pointerLocked: false,
+            touchActive: true,
+            raycastWallSwitch,
+            ui,
+            switchPromptEl: promptEl,
+            doc
+        });
+        expect(hiddenHit).toBeNull();
+        expect(raycastWallSwitch).not.toHaveBeenCalled();
+        expect(promptEl.hidden).toBe(true);
+        expect(promptEl.dataset.zoneSwitch).toBeUndefined();
+
+        binding.dispose();
+    });
+
+    it('preserves desktop pointer-lock behavior and hides prompt when unlocked on desktop', () => {
+        const promptEl = createMockPromptEl('BUTTON');
+        const doc = createMockDoc({ classes: [], lang: 'es', promptEl });
+        const ui = {
+            lang: 'es',
+            setSwitchPrompt: vi.fn((zoneId) => {
+                promptEl.hidden = !zoneId;
+                promptEl.textContent = zoneId ? `Pulsa E o haz clic para alternar ${zoneId}` : '';
+            })
+        };
+        const raycastWallSwitch = vi.fn(() => 'kitchen');
+
+        // Unlocked desktop -> no raycast, hidden
+        expect(
+            updateCrosshairSwitchPrompt({
+                pointerLocked: false,
+                touchActive: false,
+                raycastWallSwitch,
+                ui,
+                switchPromptEl: promptEl,
+                doc
+            })
+        ).toBeNull();
+        expect(raycastWallSwitch).not.toHaveBeenCalled();
+        expect(promptEl.hidden).toBe(true);
+
+        // Pointer-locked desktop -> raycasts within 3.2m with touchMode: false
+        expect(
+            updateCrosshairSwitchPrompt({
+                pointerLocked: true,
+                touchActive: false,
+                raycastWallSwitch,
+                ui,
+                switchPromptEl: promptEl,
+                doc
+            })
+        ).toBe('kitchen');
+        expect(raycastWallSwitch).toHaveBeenCalledWith({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
+        expect(ui.setSwitchPrompt).toHaveBeenLastCalledWith('kitchen', { touchMode: false });
+        expect(promptEl.hidden).toBe(false);
+        expect(promptEl.dataset.touchMode).toBeUndefined();
+        expect(promptEl.textContent).toContain('Pulsa E');
+    });
+
+    it('wires initPwa dynamically in non-embed mode, skips in embed mode, and syncs language changes', async () => {
+        const setLanguage = vi.fn();
+        const initPwa = vi.fn(() => ({ setLanguage, destroy: vi.fn() }));
+        const loadPwa = vi.fn(async () => ({ initPwa }));
+
+        // 1. Embed mode skips loading PWA entirely
+        const embedRes = wireApartmentPwa({
+            runtime: { language: 'es', embed: true },
+            ui: { lang: 'es', applyLanguage: vi.fn() },
+            loadPwa
+        });
+        expect(await embedRes.promise).toBeNull();
+        expect(loadPwa).not.toHaveBeenCalled();
+
+        // 2. Non-embed mode boots initPwa and propagates subsequent language changes
+        const ui = {
+            lang: 'es',
+            applyLanguage(next) {
+                this.lang = next;
+            }
+        };
+        const res = wireApartmentPwa({
+            runtime: { language: 'es', embed: false },
+            ui,
+            loadPwa
+        });
+        await res.promise;
+        expect(loadPwa).toHaveBeenCalledTimes(1);
+        expect(initPwa).toHaveBeenCalledWith({ lang: 'es', embed: false });
+
+        ui.applyLanguage('en');
+        expect(setLanguage).toHaveBeenCalledWith('en');
     });
 });

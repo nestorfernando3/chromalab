@@ -78,12 +78,22 @@ export const MOOD_PRESETS = {
         rigEnabled: true,
         rigIntensity: 1.35,
         zones: {
-            living: { enabled: true, intensity: 1.05, kelvin: 2700, color: kelvinToHex(2700) },
-            study: { enabled: true, intensity: 1.2, kelvin: 6500, color: kelvinToHex(6500) },
-            kitchen: { enabled: true, intensity: 1.0, kelvin: 4000, color: kelvinToHex(4000) }
+            living: { enabled: true, intensity: 1.25, kelvin: 2700, color: kelvinToHex(2700) },
+            study: { enabled: true, intensity: 0.95, kelvin: 4000, color: kelvinToHex(4000) },
+            kitchen: { enabled: true, intensity: 1.25, kelvin: 6500, color: kelvinToHex(6500) }
         }
     }
 };
+
+function resolveZoneRenderColor(state, fallback = null) {
+    if (state && state.kelvin !== null && state.kelvin !== undefined) {
+        const num = Number(state.kelvin);
+        if (Number.isFinite(num) && num > 0) {
+            return kelvinToHex(num);
+        }
+    }
+    return state?.color || fallback;
+}
 
 function easeOutCubic(t) {
     const c = clamp(t, 0, 1);
@@ -325,13 +335,14 @@ export class ApartmentLightingController {
 
         const targets = [];
         const scale = state.enabled ? state.intensity : 0;
+        const resolvedStateColor = resolveZoneRenderColor(state, null);
 
         for (const entry of zone.lights || []) {
             if (!entry?.light) continue;
             const targetColor =
                 useBaseColors || entry.role === 'accent'
                     ? entry.baseColor || '#ffffff'
-                    : state.color || entry.baseColor || '#ffc98a';
+                    : resolvedStateColor || entry.baseColor || '#ffc98a';
 
             targets.push({
                 kind: 'light',
@@ -350,7 +361,7 @@ export class ApartmentLightingController {
             const targetColor =
                 useBaseColors || keepOriginalTint
                     ? entry.baseColor || '#ffffff'
-                    : state.color || entry.baseColor || '#ffc98a';
+                    : resolvedStateColor || entry.baseColor || '#ffc98a';
 
             targets.push({
                 kind: 'emissive',
@@ -541,9 +552,109 @@ export class ApartmentLightingController {
             state.intensity = clamp(Number(zoneMood.intensity) || 0, 0, 2);
             state.kelvin = Number.isFinite(zoneMood.kelvin) ? Math.round(zoneMood.kelvin) : null;
             state.color =
-                zoneMood.color || (state.kelvin !== null ? kelvinToHex(state.kelvin) : state.color);
+                state.kelvin !== null ? kelvinToHex(state.kelvin) : zoneMood.color || state.color;
             state.customColor = false;
             this._enqueueZoneTransition(zoneId, durationMs);
+        }
+
+        this._notify();
+        return true;
+    }
+
+    applyState(snapshot, options = {}) {
+        if (!snapshot || typeof snapshot !== 'object') return false;
+        const { durationMs = 0 } = options && typeof options === 'object' ? options : {};
+
+        const prevLessonId = this.lessonId;
+        if (typeof snapshot.lessonId === 'string' && snapshot.lessonId.trim().length > 0) {
+            const resolved = this._resolvePreset(snapshot.lessonId);
+            if (resolved) {
+                this.currentPreset = resolved;
+                this.lessonId = resolved.id || snapshot.lessonId;
+            }
+        }
+
+        if (typeof snapshot.syncZonesWithLesson === 'boolean') {
+            this.syncZonesWithLesson = snapshot.syncZonesWithLesson;
+        } else {
+            this.syncZonesWithLesson = false;
+        }
+
+        const nextRigEnabled =
+            typeof snapshot.rigEnabled === 'boolean'
+                ? snapshot.rigEnabled
+                : typeof snapshot.rig?.enabled === 'boolean'
+                  ? snapshot.rig.enabled
+                  : this.rigEnabled;
+        const rawRigIntensity =
+            snapshot.rigIntensity !== undefined ? snapshot.rigIntensity : snapshot.rig?.intensity;
+        const nextRigIntensity = Number.isFinite(Number(rawRigIntensity))
+            ? clamp(Number(rawRigIntensity), 0, 3)
+            : this.rigIntensity;
+
+        this.rigEnabled = Boolean(nextRigEnabled);
+        this.rigIntensity = nextRigIntensity;
+
+        if (this.lightingSystem) {
+            const lessonChanged = this.lessonId !== prevLessonId;
+            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
+                this.lightingSystem.transitionToPreset(adapted, durationMs);
+            } else if (!lessonChanged && this._canUpdateRigInPlace()) {
+                this._applyRigIntensityInPlace();
+            } else {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
+                this.lightingSystem.loadPreset(adapted);
+            }
+        }
+
+        const incomingZones =
+            snapshot.zones && typeof snapshot.zones === 'object' ? snapshot.zones : null;
+        if (incomingZones) {
+            for (const zoneId of ZONE_IDS) {
+                if (!Object.hasOwn(incomingZones, zoneId)) continue;
+                const state = this.zoneState[zoneId];
+                const z = incomingZones[zoneId];
+                if (!state || !z || typeof z !== 'object') continue;
+
+                if (typeof z.enabled === 'boolean') {
+                    state.enabled = z.enabled;
+                }
+                if (z.intensity !== undefined && Number.isFinite(Number(z.intensity))) {
+                    state.intensity = clamp(Number(z.intensity), 0, 2);
+                }
+
+                // Kelvin takes precedence over hex color (matching Unity ApartmentZoneController.Tint)
+                if (
+                    z.kelvin !== null &&
+                    z.kelvin !== undefined &&
+                    Number.isFinite(Number(z.kelvin)) &&
+                    Number(z.kelvin) > 0
+                ) {
+                    const clampedK = Math.round(clamp(Number(z.kelvin), 1800, 10000));
+                    state.kelvin = clampedK;
+                    state.color = kelvinToHex(clampedK);
+                    state.customColor = false;
+                } else {
+                    state.kelvin = null;
+                    if (typeof z.color === 'string' && /^#[0-9a-f]{6}$/i.test(z.color.trim())) {
+                        state.color = z.color.trim().toLowerCase();
+                        state.customColor = true;
+                    }
+                }
+
+                this._enqueueZoneTransition(zoneId, durationMs);
+            }
         }
 
         this._notify();

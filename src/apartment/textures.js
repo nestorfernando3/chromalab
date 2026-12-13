@@ -48,11 +48,15 @@ function getTextureLoader() {
 }
 
 export function resolveApartmentTextureUrl(filename, baseUrl) {
+    const rawFile = String(filename ?? '').trim();
+    if (/^(?:https?:\/\/|\/\/[^/]|data:|blob:)/i.test(rawFile)) {
+        return rawFile;
+    }
     const resolvedBase = arguments.length >= 2 ? baseUrl : import.meta.env?.BASE_URL;
-    const rawBase =
-        typeof resolvedBase === 'string' && resolvedBase.length > 0 ? resolvedBase : './';
+    const trimmedBase = typeof resolvedBase === 'string' ? resolvedBase.trim() : '';
+    const rawBase = trimmedBase.length > 0 ? trimmedBase : './';
     const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-    const cleanFile = String(filename || '').replace(/^\/+/, '');
+    const cleanFile = rawFile.replace(/^(?:\.\/|\/)+/, '');
     return `${normalizedBase}textures/apartment/${cleanFile}`;
 }
 

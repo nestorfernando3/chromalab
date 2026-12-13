@@ -882,4 +882,102 @@ describe('Kelvin temperature mapping & architectural MOOD_PRESETS', () => {
         expect(controller.setZoneColor('living', 'not-a-hex', { durationMs: 0 })).toBe(false);
         expect(controller.getState().zones.living.color).toBe('#ffc98a');
     });
+
+    it('aligns MOOD_PRESETS.warm_cool_split with Prompt #7 (living 2700K -> kitchen 6500K warm-to-cool boundary)', () => {
+        const split = MOOD_PRESETS.warm_cool_split;
+        expect(split).toBeDefined();
+        expect(split.zones.living.enabled).toBe(true);
+        expect(split.zones.living.intensity).toBe(1.25);
+        expect(split.zones.living.kelvin).toBe(2700);
+        expect(split.zones.living.color).toBe(kelvinToHex(2700));
+
+        expect(split.zones.study.enabled).toBe(true);
+        expect(split.zones.study.intensity).toBe(0.95);
+        expect(split.zones.study.kelvin).toBe(4000);
+        expect(split.zones.study.color).toBe(kelvinToHex(4000));
+
+        expect(split.zones.kitchen.enabled).toBe(true);
+        expect(split.zones.kitchen.intensity).toBe(1.25);
+        expect(split.zones.kitchen.kelvin).toBe(6500);
+        expect(split.zones.kitchen.color).toBe(kelvinToHex(6500));
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+        const controller = new ApartmentLightingController({ scene, camera, renderer, zones });
+
+        expect(controller.applyMoodPreset('warm_cool_split', { durationMs: 0 })).toBe(true);
+        const state = controller.getState();
+        expect(state.zones.living.kelvin).toBe(2700);
+        expect(state.zones.kitchen.kelvin).toBe(6500);
+
+        const warmColor = new THREE.Color(kelvinToHex(2700));
+        const coolColor = new THREE.Color(kelvinToHex(6500));
+        expect(zones.living.lights[0].light.color.r).toBeCloseTo(warmColor.r, 4);
+        expect(zones.living.lights[0].light.color.b).toBeCloseTo(warmColor.b, 4);
+        expect(zones.kitchen.lights[0].light.color.r).toBeCloseTo(coolColor.r, 4);
+        expect(zones.kitchen.lights[0].light.color.b).toBeCloseTo(coolColor.b, 4);
+    });
+
+    it('enforces Kelvin precedence over hex color in _buildZoneTargets() and applyState() (matching Unity ApartmentZoneController.Tint)', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+        const controller = new ApartmentLightingController({ scene, camera, renderer, zones });
+        controller.setLesson('hsv', { durationMs: 0 });
+
+        // 1. Direct _buildZoneTargets() precedence: kelvin !== null overrides conflicting state.color
+        controller.zoneState.living.color = '#ff0000';
+        controller.zoneState.living.kelvin = 6500;
+        const targets = controller._buildZoneTargets('living');
+        const expectedCool = new THREE.Color(kelvinToHex(6500));
+        const practicalTarget = targets.find(
+            (t) => t.kind === 'light' && t.target === zones.living.lights[0].light
+        );
+        const shadeTarget = targets.find(
+            (t) => t.kind === 'emissive' && t.target === zones.living.emissives[0].material
+        );
+        expect(practicalTarget.toColor.r).toBeCloseTo(expectedCool.r, 4);
+        expect(practicalTarget.toColor.g).toBeCloseTo(expectedCool.g, 4);
+        expect(practicalTarget.toColor.b).toBeCloseTo(expectedCool.b, 4);
+        expect(shadeTarget.toColor.r).toBeCloseTo(expectedCool.r, 4);
+        expect(shadeTarget.toColor.g).toBeCloseTo(expectedCool.g, 4);
+        expect(shadeTarget.toColor.b).toBeCloseTo(expectedCool.b, 4);
+
+        // 2. applyState() enforces Kelvin precedence when kelvin !== null and uses custom hex when kelvin === null
+        expect(
+            controller.applyState(
+                {
+                    rigEnabled: true,
+                    rigIntensity: 1.1,
+                    zones: {
+                        living: { enabled: true, intensity: 1.2, kelvin: 2700, color: '#00ff00' },
+                        study: { enabled: true, intensity: 0.9, kelvin: null, color: '#00d4ff' },
+                        kitchen: { enabled: false, intensity: 1.0, kelvin: 6500, color: '#ff00ff' }
+                    }
+                },
+                { durationMs: 0 }
+            )
+        ).toBe(true);
+
+        const next = controller.getState();
+        expect(next.zones.living.kelvin).toBe(2700);
+        expect(next.zones.living.color).toBe(kelvinToHex(2700));
+        expect(next.zones.study.kelvin).toBeNull();
+        expect(next.zones.study.color).toBe('#00d4ff');
+        expect(next.zones.kitchen.enabled).toBe(false);
+        expect(next.zones.kitchen.kelvin).toBe(6500);
+        expect(next.zones.kitchen.color).toBe(kelvinToHex(6500));
+
+        const expectedWarm = new THREE.Color(kelvinToHex(2700));
+        const expectedCyan = new THREE.Color('#00d4ff');
+        expect(zones.living.lights[0].light.color.r).toBeCloseTo(expectedWarm.r, 4);
+        expect(zones.living.lights[0].light.color.g).toBeCloseTo(expectedWarm.g, 4);
+        expect(zones.living.lights[0].light.color.b).toBeCloseTo(expectedWarm.b, 4);
+        expect(zones.study.lights[0].light.color.r).toBeCloseTo(expectedCyan.r, 4);
+        expect(zones.study.lights[0].light.color.g).toBeCloseTo(expectedCyan.g, 4);
+        expect(zones.study.lights[0].light.color.b).toBeCloseTo(expectedCyan.b, 4);
+    });
 });
