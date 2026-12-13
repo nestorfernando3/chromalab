@@ -79,6 +79,21 @@ function createMiniDocument() {
         return true;
     }
 
+    class MiniStyle {
+        constructor() {
+            this._props = new Map();
+        }
+        setProperty(name, value) {
+            this._props.set(String(name), String(value));
+            this[name] = String(value);
+        }
+        getPropertyValue(name) {
+            return this._props.get(String(name)) || '';
+        }
+    }
+
+    let activeElement = null;
+
     class MiniElement {
         constructor(tagName, namespace = null) {
             this.tagName = tagName;
@@ -88,7 +103,7 @@ function createMiniDocument() {
             this._listeners = new Map();
             this._text = '';
             this.parentNode = null;
-            this.style = {};
+            this.style = new MiniStyle();
             this.classList = new MiniClassList(this);
             this.dataset = new Proxy(
                 {},
@@ -100,6 +115,10 @@ function createMiniDocument() {
                     }
                 }
             );
+        }
+
+        focus() {
+            activeElement = this;
         }
 
         get firstChild() {
@@ -174,11 +193,17 @@ function createMiniDocument() {
         dispatchEvent(event) {
             event.target = event.target || this;
             event.preventDefault = event.preventDefault || (() => {});
+            let stopped = false;
+            const origStop = event.stopPropagation;
+            event.stopPropagation = () => {
+                stopped = true;
+                if (typeof origStop === 'function') origStop();
+            };
             let cur = this;
             while (cur) {
                 const list = cur._listeners.get(event.type) || [];
                 for (const fn of list) fn(event);
-                if (!event.bubbles) break;
+                if (!event.bubbles || stopped) break;
                 cur = cur.parentNode;
             }
             return true;
@@ -216,8 +241,15 @@ function createMiniDocument() {
     }
 
     const body = new MiniElement('body');
+    activeElement = body;
     const doc = {
         body,
+        get activeElement() {
+            return activeElement;
+        },
+        set activeElement(el) {
+            activeElement = el;
+        },
         createElement: (tag) => new MiniElement(tag),
         createElementNS: (ns, tag) => new MiniElement(tag, ns),
         getElementById: (id) => body.querySelector(`#${id}`),
@@ -540,7 +572,7 @@ describe('ColorWheelInstrument & renderDiagram — Analogous drag, caching, typo
         renderDiagram(preset, svg, 'es', { colorSpace: 'oklch', locked: true });
 
         // Role, aria-label, and <title> on SVG
-        expect(svg.getAttribute('role')).toBe('img');
+        expect(svg.getAttribute('role')).toBe('group');
         expect(svg.getAttribute('aria-label')).toBeTruthy();
         const rootTitle = svg.querySelector(':scope > title');
         expect(rootTitle?.textContent).toBeTruthy();
@@ -571,5 +603,289 @@ describe('ColorWheelInstrument & renderDiagram — Analogous drag, caching, typo
         // OKLCH perceptual hue name at 109° in ES should be Amarillo (not Verde lima)
         const hueLabels = texts.map((t) => t.textContent);
         expect(hueLabels).toContain('Amarillo');
+    });
+
+    it('exposes keyboard-accessible slider ARIA attributes and <title> on hue and rig handles', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        renderDiagram(preset, svg, 'es', { colorSpace: 'hsl', locked: true });
+
+        expect(svg.getAttribute('role')).toBe('group');
+
+        const hueHandles = svg.querySelectorAll('.diagram-hue-handle');
+        expect(hueHandles).toHaveLength(2);
+        hueHandles.forEach((h, idx) => {
+            expect(h.getAttribute('tabindex')).toBe('0');
+            expect(h.getAttribute('role')).toBe('slider');
+            expect(h.getAttribute('aria-label')).toBeTruthy();
+            expect(h.getAttribute('aria-valuemin')).toBe('0');
+            expect(h.getAttribute('aria-valuemax')).toBe('359');
+            expect(h.getAttribute('aria-valuenow')).toBe(idx === 0 ? '200' : '20');
+            expect(h.getAttribute('aria-valuetext')).toMatch(/° · /);
+            expect(h.querySelector('title')?.textContent).toBeTruthy();
+        });
+
+        const rigHandles = svg.querySelectorAll('.diagram-rig-handle');
+        expect(rigHandles).toHaveLength(3);
+        rigHandles.forEach((r) => {
+            expect(r.getAttribute('tabindex')).toBe('0');
+            expect(r.getAttribute('role')).toBe('slider');
+            expect(r.getAttribute('aria-label')).toBeTruthy();
+            expect(r.getAttribute('aria-valuemin')).toBe('0');
+            expect(r.getAttribute('aria-valuemax')).toBe('359');
+            const now = Number(r.getAttribute('aria-valuenow'));
+            expect(now).toBeGreaterThanOrEqual(0);
+            expect(now).toBeLessThanOrEqual(359);
+            expect(r.getAttribute('aria-valuetext')).toMatch(/· \d+°, r=\d+%/);
+        });
+    });
+
+    it('supports keyboard adjustment on hue handles (arrows, Shift, Home, End), stops propagation, and preserves focus', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const onHueChange = vi.fn();
+        const wheel = new ColorWheelInstrument(svg, { onHueChange });
+        wheel.setState({ preset, lang: 'es', colorSpace: 'hsl', locked: true });
+
+        const sendKey = (target, key, opts = {}) => {
+            const preventDefault = vi.fn();
+            const stopPropagation = vi.fn();
+            target.dispatchEvent({
+                type: 'keydown',
+                bubbles: true,
+                key,
+                shiftKey: Boolean(opts.shiftKey),
+                altKey: Boolean(opts.altKey),
+                target,
+                preventDefault,
+                stopPropagation
+            });
+            return { preventDefault, stopPropagation };
+        };
+
+        let handle0 = svg.querySelector('[data-hue-index="0"]');
+        handle0.focus();
+        expect(document.activeElement).toBe(handle0);
+
+        // ArrowRight -> +5° (205°)
+        let ev = sendKey(handle0, 'ArrowRight');
+        expect(ev.preventDefault).toHaveBeenCalled();
+        expect(ev.stopPropagation).toHaveBeenCalled();
+        expect(preset.baseHue).toBe(205);
+        expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
+        expect(document.activeElement.getAttribute('aria-valuenow')).toBe('205');
+
+        // Shift+ArrowLeft -> -15° (190°)
+        handle0 = document.activeElement;
+        ev = sendKey(handle0, 'ArrowLeft', { shiftKey: true });
+        expect(preset.baseHue).toBe(190);
+        expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
+
+        // Home -> 0°, End -> 355°
+        sendKey(document.activeElement, 'Home');
+        expect(preset.baseHue).toBe(0);
+        expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
+
+        sendKey(document.activeElement, 'End');
+        expect(preset.baseHue).toBe(355);
+        expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
+
+        // Unrelated keys (e.g. Tab) are not hijacked
+        const tabEv = sendKey(document.activeElement, 'Tab');
+        expect(tabEv.preventDefault).not.toHaveBeenCalled();
+        expect(tabEv.stopPropagation).not.toHaveBeenCalled();
+
+        // Unlocked mode adjusts individual secondary handle via keyboard and preserves its focus
+        const onIndividualHueChange = vi.fn();
+        wheel.callbacks.onIndividualHueChange = onIndividualHueChange;
+        wheel.setState({ locked: false });
+        const handle1 = svg.querySelector('[data-hue-index="1"]');
+        handle1.focus();
+        const prevHue1 = Number(handle1.getAttribute('aria-valuenow'));
+        sendKey(handle1, 'ArrowUp');
+        expect(onIndividualHueChange).toHaveBeenCalled();
+        expect(document.activeElement.getAttribute('data-handle-idx')).toBe('1');
+        expect(Number(document.activeElement.getAttribute('aria-valuenow'))).toBe(
+            (prevHue1 + 5) % 360
+        );
+    });
+
+    it('supports keyboard angle and radius adjustment on rig handles and preserves focus across rebuilds', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const onRigPositionChange = vi.fn();
+        const wheel = new ColorWheelInstrument(svg, { onRigPositionChange });
+        wheel.setState({ preset, lang: 'en', colorSpace: 'hsl', locked: true });
+
+        const sendKey = (target, key, opts = {}) => {
+            const preventDefault = vi.fn();
+            const stopPropagation = vi.fn();
+            target.dispatchEvent({
+                type: 'keydown',
+                bubbles: true,
+                key,
+                shiftKey: Boolean(opts.shiftKey),
+                altKey: Boolean(opts.altKey),
+                target,
+                preventDefault,
+                stopPropagation
+            });
+            return { preventDefault, stopPropagation };
+        };
+
+        const keyCfg = preset.lights.find((l) => l.id === 'key-light');
+        const initialDist = Math.hypot(keyCfg.position.x, keyCfg.position.z);
+
+        let rigHandle = svg.querySelector('[data-rig-light-id="key-light"]');
+        rigHandle.focus();
+        const initialAngle = Number(rigHandle.getAttribute('aria-valuenow'));
+
+        // ArrowRight -> +5°
+        const ev = sendKey(rigHandle, 'ArrowRight');
+        expect(ev.preventDefault).toHaveBeenCalled();
+        expect(ev.stopPropagation).toHaveBeenCalled();
+        expect(onRigPositionChange).toHaveBeenCalled();
+        expect(document.activeElement.getAttribute('data-rig-light-id')).toBe('key-light');
+        expect(Number(document.activeElement.getAttribute('aria-valuenow'))).toBe(
+            (initialAngle + 5) % 360
+        );
+
+        // Alt+ArrowUp increases radius
+        sendKey(document.activeElement, 'ArrowUp', { altKey: true });
+        const widerDist = Math.hypot(keyCfg.position.x, keyCfg.position.z);
+        expect(widerDist).toBeGreaterThan(initialDist);
+        expect(document.activeElement.getAttribute('data-rig-light-id')).toBe('key-light');
+
+        // PageDown decreases radius
+        sendKey(document.activeElement, 'PageDown');
+        const narrowerDist = Math.hypot(keyCfg.position.x, keyCfg.position.z);
+        expect(narrowerDist).toBeLessThan(widerDist);
+        expect(document.activeElement.getAttribute('data-rig-light-id')).toBe('key-light');
+    });
+});
+
+describe('HarmonyControls OKLCH Hue Track Gradient, Gamut-Clipping Badge & ARIA', () => {
+    beforeEach(() => {
+        const root = document.createElement('div');
+        root.id = 'harmony-controls-content';
+        document.body.appendChild(root);
+    });
+
+    it('computes 13-stop --hue-track-gradient dynamically for HSL vs OKLCH and updates on lightness/chroma/sat changes', () => {
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+        controls.syncFromPreset(preset);
+
+        const hueSliderHsl = document.getElementById('harmony-hue');
+        const hslGrad = hueSliderHsl.style.getPropertyValue('--hue-track-gradient');
+        expect(hslGrad).toMatch(/^linear-gradient\(90deg,/);
+        expect(hslGrad.match(/#[0-9a-f]{6}/gi)).toHaveLength(13);
+
+        // Changing saturation updates HSL gradient
+        const satSlider = document.getElementById('harmony-sat');
+        satSlider.value = '35';
+        satSlider.dispatchEvent({ type: 'input', bubbles: true, target: satSlider });
+        const hslLowSatGrad = hueSliderHsl.style.getPropertyValue('--hue-track-gradient');
+        expect(hslLowSatGrad).not.toBe(hslGrad);
+        expect(hslLowSatGrad.match(/#[0-9a-f]{6}/gi)).toHaveLength(13);
+
+        // Switching to OKLCH updates gradient to OKLCH-sampled 13 stops (distinct from HSL)
+        controls.setColorSpace('oklch');
+        const hueSliderOklch = document.getElementById('harmony-hue');
+        const oklchGrad = hueSliderOklch.style.getPropertyValue('--hue-track-gradient');
+        expect(oklchGrad).toMatch(/^linear-gradient\(90deg,/);
+        expect(oklchGrad.match(/#[0-9a-f]{6}/gi)).toHaveLength(13);
+        expect(oklchGrad).not.toBe(hslGrad);
+
+        // Adjusting OKLCH lightness updates gradient
+        const lSlider = document.getElementById('harmony-oklch-l');
+        lSlider.value = '82';
+        lSlider.dispatchEvent({ type: 'input', bubbles: true, target: lSlider });
+        const oklchBrightGrad = hueSliderOklch.style.getPropertyValue('--hue-track-gradient');
+        expect(oklchBrightGrad).not.toBe(oklchGrad);
+    });
+
+    it('renders visible .swatch-gamut-badge with localized aria-label on clipped OKLCH swatches and omits it when in gamut', () => {
+        const preset = makePreset({ harmonyType: 'monochromatic', baseHue: 195 });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'en',
+            vi.fn()
+        );
+        controls.syncFromPreset(preset);
+        controls.colorSpace = 'oklch';
+        controls.oklchLightness = 0.68;
+        controls.chroma = 0.34; // Out of sRGB gamut at h=195
+        controls.render();
+
+        const clippedBadge = document.querySelector('.swatch-gamut-badge');
+        expect(clippedBadge).not.toBeNull();
+        expect(clippedBadge.textContent).toMatch(/^sRGB · C \d\.\d{2}$/);
+        expect(clippedBadge.getAttribute('aria-label')).toMatch(/sRGB gamut clipped/i);
+
+        // In-gamut chroma should not render badge
+        controls.chroma = 0.08;
+        controls.render();
+        expect(document.querySelector('.swatch-gamut-badge')).toBeNull();
+    });
+
+    it('synchronizes aria-pressed on .harmony-btn and formatted aria-valuetext on all harmony sliders', () => {
+        const preset = makePreset({
+            harmonyType: 'complementary',
+            baseHue: 200,
+            saturation: 0.7,
+            lightness: 0.6
+        });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+        controls.syncFromPreset(preset);
+
+        const buttons = document.querySelectorAll('.harmony-btn');
+        expect(buttons).toHaveLength(6);
+        const pressedButtons = buttons.filter((b) => b.getAttribute('aria-pressed') === 'true');
+        const unpressedButtons = buttons.filter((b) => b.getAttribute('aria-pressed') === 'false');
+        expect(pressedButtons).toHaveLength(1);
+        expect(unpressedButtons).toHaveLength(5);
+
+        // Clicking another harmony button updates aria-pressed
+        buttons[2].click();
+        const refreshed = document.querySelectorAll('.harmony-btn');
+        expect(refreshed[2].getAttribute('aria-pressed')).toBe('true');
+        expect(refreshed[0].getAttribute('aria-pressed')).toBe('false');
+
+        // HSL slider aria-valuetext
+        const hueSlider = document.getElementById('harmony-hue');
+        const satSlider = document.getElementById('harmony-sat');
+        const lightSlider = document.getElementById('harmony-light');
+        expect(hueSlider.getAttribute('aria-valuetext')).toMatch(/^200° · /);
+        expect(satSlider.getAttribute('aria-valuetext')).toBe('70%');
+        expect(lightSlider.getAttribute('aria-valuetext')).toBe('L 60%');
+
+        // Programmatic baseHue update refreshes hue aria-valuetext
+        controls.setBaseHue(180, { apply: false });
+        expect(hueSlider.getAttribute('aria-valuetext')).toBe('180° · Cian');
+
+        // OKLCH slider aria-valuetext
+        controls.setColorSpace('oklch');
+        const chromaSlider = document.getElementById('harmony-chroma');
+        const oklchLSlider = document.getElementById('harmony-oklch-l');
+        expect(chromaSlider.getAttribute('aria-valuetext')).toBe('C 0.16');
+        expect(oklchLSlider.getAttribute('aria-valuetext')).toBe('L 68%');
     });
 });

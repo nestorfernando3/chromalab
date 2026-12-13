@@ -196,6 +196,7 @@ export class HarmonyControls {
         if (rebuildControls) {
             this.render();
         } else {
+            this._updateHueTrackGradient();
             this._renderSwatchesOnly();
         }
 
@@ -208,12 +209,46 @@ export class HarmonyControls {
         });
     }
 
+    _computeHueTrackGradient() {
+        const stops = [];
+        for (let deg = 0; deg <= 360; deg += 30) {
+            const hex =
+                this.colorSpace === 'oklch'
+                    ? oklchToHex(this.oklchLightness, this.chroma, deg)
+                    : hslToHex(deg, this.saturation, this.lightness);
+            stops.push(hex);
+        }
+        return `linear-gradient(90deg, ${stops.join(', ')})`;
+    }
+
+    _updateHueTrackGradient(sliderEl = null) {
+        const hueInput =
+            sliderEl ||
+            (typeof document !== 'undefined' ? document.getElementById('harmony-hue') : null);
+        if (!hueInput || !hueInput.style) return;
+        const gradient = this._computeHueTrackGradient();
+        if (typeof hueInput.style.setProperty === 'function') {
+            hueInput.style.setProperty('--hue-track-gradient', gradient);
+        } else {
+            hueInput.style['--hue-track-gradient'] = gradient;
+        }
+    }
+
+    _formatHueAriaValueText(v, lang = this.getLang?.() || 'es') {
+        const deg = Math.round(normalizeHue(v));
+        return `${deg}° · ${hueName(deg, lang, this.colorSpace)}`;
+    }
+
     _syncSliderDomValues() {
         if (typeof document === 'undefined') return;
         const hueInput = document.getElementById('harmony-hue');
         const hueVal = document.getElementById('harmony-hue-val');
-        if (hueInput) hueInput.value = String(Math.round(this.baseHue));
-        if (hueVal) hueVal.textContent = `${Math.round(this.baseHue)}°`;
+        const rounded = Math.round(this.baseHue);
+        if (hueInput) {
+            hueInput.value = String(rounded);
+            hueInput.setAttribute('aria-valuetext', this._formatHueAriaValueText(rounded));
+        }
+        if (hueVal) hueVal.textContent = `${rounded}°`;
     }
 
     _renderSwatchesOnly() {
@@ -239,11 +274,15 @@ export class HarmonyControls {
         swatchData.forEach(({ hex, clipped, achievedC }, idx) => {
             const chip = document.createElement('div');
             chip.className = 'harmony-swatch-chip' + (clipped ? ' is-gamut-clipped' : '');
+            const clipLabel =
+                clipped && achievedC !== null
+                    ? isEn
+                        ? `sRGB gamut clipped (achieved C=${achievedC.toFixed(2)})`
+                        : `Recortado a gamut sRGB (C real=${achievedC.toFixed(2)})`
+                    : '';
             if (clipped && achievedC !== null) {
                 chip.dataset.gamutClipped = 'true';
-                chip.title = isEn
-                    ? `sRGB gamut clipped (achieved C=${achievedC.toFixed(2)})`
-                    : `Recortado a gamut sRGB (C real=${achievedC.toFixed(2)})`;
+                chip.title = clipLabel;
             }
 
             const box = document.createElement('span');
@@ -261,6 +300,15 @@ export class HarmonyControls {
             chip.appendChild(box);
             chip.appendChild(name);
             chip.appendChild(code);
+
+            if (clipped && achievedC !== null) {
+                const badge = document.createElement('span');
+                badge.className = 'swatch-gamut-badge';
+                badge.textContent = `sRGB · C ${achievedC.toFixed(2)}`;
+                badge.setAttribute('aria-label', clipLabel);
+                chip.appendChild(badge);
+            }
+
             preview.appendChild(chip);
         });
     }
@@ -333,10 +381,19 @@ export class HarmonyControls {
         // Harmony type grid
         const grid = document.createElement('div');
         grid.className = 'harmony-types';
+        grid.setAttribute('role', 'group');
+        grid.setAttribute(
+            'aria-label',
+            copy.sections?.harmony ||
+                (String(lang).toLowerCase().startsWith('en')
+                    ? 'Color Harmony'
+                    : 'Armonía Cromática')
+        );
         HARMONY_IDS.forEach((ht) => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'harmony-btn' + (this.harmonyType === ht ? ' active' : '');
+            btn.setAttribute('aria-pressed', this.harmonyType === ht ? 'true' : 'false');
             btn.textContent = copy.harmony.types[ht] || ht;
             btn.addEventListener('click', () => {
                 this.harmonyType = ht;
@@ -351,21 +408,23 @@ export class HarmonyControls {
         const slidersWrap = document.createElement('div');
         slidersWrap.className = 'harmony-sliders';
 
-        slidersWrap.appendChild(
-            this._buildSlider({
-                id: 'harmony-hue',
-                label: copy.harmony.hue,
-                min: 0,
-                max: 360,
-                step: 1,
-                value: Math.round(this.baseHue),
-                format: (v) => `${Math.round(v)}°`,
-                extraClass: 'hue-slider',
-                onInput: (v) => {
-                    this.setBaseHue(v, { apply: true });
-                }
-            })
-        );
+        const hueRow = this._buildSlider({
+            id: 'harmony-hue',
+            label: copy.harmony.hue,
+            min: 0,
+            max: 360,
+            step: 1,
+            value: Math.round(this.baseHue),
+            format: (v) => `${Math.round(v)}°`,
+            formatAriaValueText: (v) => this._formatHueAriaValueText(v, lang),
+            extraClass: 'hue-slider',
+            onInput: (v) => {
+                this.setBaseHue(v, { apply: true });
+            }
+        });
+        const hueSliderEl = hueRow.querySelector('#harmony-hue');
+        this._updateHueTrackGradient(hueSliderEl);
+        slidersWrap.appendChild(hueRow);
 
         if (this.colorSpace === 'oklch') {
             slidersWrap.appendChild(
@@ -377,8 +436,10 @@ export class HarmonyControls {
                     step: 0.01,
                     value: this.chroma,
                     format: (v) => Number(v).toFixed(2),
+                    formatAriaValueText: (v) => `C ${Number(v).toFixed(2)}`,
                     onInput: (v) => {
                         this.chroma = v;
+                        this._updateHueTrackGradient();
                         this.applyHarmonyToScene({ rebuildControls: false });
                     }
                 })
@@ -392,8 +453,10 @@ export class HarmonyControls {
                     step: 1,
                     value: Math.round(this.oklchLightness * 100),
                     format: (v) => `${Math.round(v)}%`,
+                    formatAriaValueText: (v) => `L ${Math.round(v)}%`,
                     onInput: (v) => {
                         this.oklchLightness = v / 100;
+                        this._updateHueTrackGradient();
                         this.applyHarmonyToScene({ rebuildControls: false });
                     }
                 })
@@ -408,8 +471,10 @@ export class HarmonyControls {
                     step: 1,
                     value: Math.round(this.saturation * 100),
                     format: (v) => `${Math.round(v)}%`,
+                    formatAriaValueText: (v) => `${Math.round(v)}%`,
                     onInput: (v) => {
                         this.saturation = v / 100;
+                        this._updateHueTrackGradient();
                         this.applyHarmonyToScene({ rebuildControls: false });
                     }
                 })
@@ -423,8 +488,10 @@ export class HarmonyControls {
                     step: 1,
                     value: Math.round(this.lightness * 100),
                     format: (v) => `${Math.round(v)}%`,
+                    formatAriaValueText: (v) => `L ${Math.round(v)}%`,
                     onInput: (v) => {
                         this.lightness = v / 100;
+                        this._updateHueTrackGradient();
                         this.applyHarmonyToScene({ rebuildControls: false });
                     }
                 })
@@ -460,7 +527,18 @@ export class HarmonyControls {
         this._renderSwatchesOnly();
     }
 
-    _buildSlider({ id, label, min, max, step, value, format, extraClass = '', onInput }) {
+    _buildSlider({
+        id,
+        label,
+        min,
+        max,
+        step,
+        value,
+        format,
+        formatAriaValueText = format,
+        extraClass = '',
+        onInput
+    }) {
         const row = document.createElement('div');
         row.className = 'control-row compact';
 
@@ -477,6 +555,7 @@ export class HarmonyControls {
         slider.max = String(max);
         slider.step = String(step);
         slider.value = String(value);
+        slider.setAttribute('aria-valuetext', formatAriaValueText(value));
 
         const valueEl = document.createElement('span');
         valueEl.className = 'control-value';
@@ -486,6 +565,7 @@ export class HarmonyControls {
         slider.addEventListener('input', (e) => {
             const v = parseFloat(e.target.value);
             valueEl.textContent = format(v);
+            slider.setAttribute('aria-valuetext', formatAriaValueText(v));
             onInput(v);
         });
 

@@ -14,7 +14,7 @@ const presets = {
         baseHue: 200,
         harmonyType: 'complementary',
         saturation: 0.75,
-        lightness: 0.45,
+        lightness: 0.6,
         goal: {
             es: 'Comprender que cualquier color se puede describir con tres coordenadas: matiz (tono), saturación (pureza o croma) y valor (claridad u oscuridad).',
             en: 'Understand that any color can be described with three coordinates: hue (color family), saturation (purity or chroma), and value (lightness or darkness).'
@@ -70,7 +70,7 @@ const presets = {
                 type: 'key',
                 position: { x: 2.5, y: 3.2, z: 2.0 },
                 intensity: 3.0,
-                color: '#e6f0ff',
+                color: '#4cb3e6',
                 role: {
                     es: 'Observa cómo cambia el color de la luz',
                     en: 'Observe how the light color changes'
@@ -82,7 +82,7 @@ const presets = {
                 type: 'fill',
                 position: { x: -2.0, y: 2.2, z: 2.5 },
                 intensity: 0.6,
-                color: '#f0e6ff',
+                color: '#e67f4c',
                 role: {
                     es: 'Luz secundaria con otro matiz',
                     en: 'Secondary light with another hue'
@@ -94,7 +94,7 @@ const presets = {
                 type: 'back',
                 position: { x: 0, y: 2.8, z: -2.5 },
                 intensity: 1.2,
-                color: '#ffe6e6',
+                color: '#e67f4c',
                 role: { es: 'Tinte de fondo', en: 'Backdrop tint' }
             }
         ]
@@ -107,7 +107,7 @@ const presets = {
         baseHue: 200,
         harmonyType: 'complementary',
         saturation: 0.7,
-        lightness: 0.5,
+        lightness: 0.6,
         goal: {
             es: 'Descubrir que dos colores opuestos en la rueda generan el máximo contraste y vibración visual cuando se dosifican con intención.',
             en: 'Discover that two opposite colors on the wheel create maximum contrast and visual vibration when dosed intentionally.'
@@ -163,7 +163,7 @@ const presets = {
                 type: 'key',
                 position: { x: 2.5, y: 3.2, z: 2.0 },
                 intensity: 3.2,
-                color: '#e6f0ff',
+                color: '#52b1e0',
                 role: { es: 'Color primario de la armonía', en: 'Primary harmony color' }
             },
             {
@@ -172,7 +172,7 @@ const presets = {
                 type: 'fill',
                 position: { x: -2.0, y: 2.2, z: 2.5 },
                 intensity: 0.6,
-                color: '#ffe6cc',
+                color: '#e08152',
                 role: { es: 'Color complementario', en: 'Complementary color' }
             },
             {
@@ -181,7 +181,7 @@ const presets = {
                 type: 'back',
                 position: { x: 0, y: 2.8, z: -2.5 },
                 intensity: 1.5,
-                color: '#e6e6ff',
+                color: '#e08152',
                 role: {
                     es: 'Fondo neutro para resaltar la armonía',
                     en: 'Neutral backdrop to highlight harmony'
@@ -197,7 +197,7 @@ const presets = {
         baseHue: 160,
         harmonyType: 'analogous',
         saturation: 0.6,
-        lightness: 0.5,
+        lightness: 0.62,
         goal: {
             es: 'Construir una paleta con colores vecinos en la rueda para lograr continuidad atmosférica, calma o inmersión sensorial.',
             en: 'Build a palette with neighboring colors on the wheel to achieve atmospheric continuity, calm, or sensory immersion.'
@@ -253,7 +253,7 @@ const presets = {
                 type: 'key',
                 position: { x: 2.5, y: 3.2, z: 2.0 },
                 intensity: 2.8,
-                color: '#e6fff0',
+                color: '#64d877',
                 role: { es: 'Color análogo 1', en: 'Analogous color 1' }
             },
             {
@@ -262,7 +262,7 @@ const presets = {
                 type: 'fill',
                 position: { x: -2.0, y: 2.2, z: 2.5 },
                 intensity: 0.7,
-                color: '#e6ffe6',
+                color: '#64d8b1',
                 role: { es: 'Color análogo 2', en: 'Analogous color 2' }
             },
             {
@@ -271,7 +271,7 @@ const presets = {
                 type: 'rim',
                 position: { x: -2.0, y: 3.2, z: -1.5 },
                 intensity: 1.5,
-                color: '#f0ffe6',
+                color: '#64c5d8',
                 role: { es: 'Color análogo 3', en: 'Analogous color 3' }
             }
         ]
@@ -284,7 +284,7 @@ const presets = {
         baseHue: 220,
         harmonyType: 'triadic',
         saturation: 0.75,
-        lightness: 0.5,
+        lightness: 0.6,
         goal: {
             es: 'Reconocer cómo la gráfica callejera, los carteles y el cine teatral usan armonías triádicas para captar atención sin caer en el caos.',
             en: 'Recognize how street graphics, posters, and theatrical cinema use triadic harmonies to command attention without visual chaos.'
@@ -340,7 +340,7 @@ const presets = {
                 type: 'key',
                 position: { x: 2.5, y: 3.2, z: 2.0 },
                 intensity: 3.0,
-                color: '#e6e6ff',
+                color: '#4c80e6',
                 role: {
                     es: 'Color triádico 1 (dominante)',
                     en: 'Triadic color 1 (dominant)'
@@ -352,7 +352,7 @@ const presets = {
                 type: 'fill',
                 position: { x: -2.0, y: 2.2, z: 2.5 },
                 intensity: 0.6,
-                color: '#ffe6e6',
+                color: '#e64c7f',
                 role: { es: 'Color triádico 2 (acento)', en: 'Triadic color 2 (accent)' }
             },
             {
@@ -361,7 +361,7 @@ const presets = {
                 type: 'rim',
                 position: { x: -2.0, y: 3.2, z: -1.5 },
                 intensity: 1.8,
-                color: '#e6ffe6',
+                color: '#7fe64c',
                 role: {
                     es: 'Color triádico 3 (contraste)',
                     en: 'Triadic color 3 (contrast)'
@@ -431,7 +431,7 @@ const presets = {
                 id: 'con-key',
                 name: { es: 'Luz Neutra', en: 'Neutral Light' },
                 type: 'key',
-                position: { x: 2.5, y: 3.2, z: 2.0 },
+                position: { x: 2.8, y: 3.8, z: 1.4 },
                 intensity: 3.0,
                 color: '#ffffff',
                 role: {
@@ -443,7 +443,7 @@ const presets = {
                 id: 'con-fill',
                 name: { es: 'Luz de Relleno', en: 'Fill Light' },
                 type: 'fill',
-                position: { x: -2.0, y: 2.2, z: 2.5 },
+                position: { x: -2.2, y: 1.4, z: 2.2 },
                 intensity: 0.3,
                 color: '#8888ff',
                 role: { es: 'Luz fría para contraste', en: 'Cool light for contrast' }
@@ -452,7 +452,7 @@ const presets = {
                 id: 'con-rim',
                 name: { es: 'Luz de Borde', en: 'Rim Light' },
                 type: 'rim',
-                position: { x: -2.0, y: 3.2, z: -1.5 },
+                position: { x: -1.6, y: 3.5, z: -2.2 },
                 intensity: 2.0,
                 color: '#ffaa44',
                 role: { es: 'Luz cálida para contraste', en: 'Warm light for contrast' }
@@ -519,7 +519,7 @@ const presets = {
                 id: 'sem-key',
                 name: { es: 'Luz Emocional', en: 'Emotional Light' },
                 type: 'key',
-                position: { x: 2.5, y: 3.2, z: 2.0 },
+                position: { x: 3.6, y: 2.1, z: 0.6 },
                 intensity: 3.0,
                 color: '#ffcccc',
                 role: {
@@ -531,7 +531,7 @@ const presets = {
                 id: 'sem-fill',
                 name: { es: 'Luz de Soporte', en: 'Support Light' },
                 type: 'fill',
-                position: { x: -2.0, y: 2.2, z: 2.5 },
+                position: { x: -2.6, y: 1.8, z: 1.8 },
                 intensity: 0.8,
                 color: '#ccddff',
                 role: {
@@ -543,7 +543,7 @@ const presets = {
                 id: 'sem-rim',
                 name: { es: 'Luz de Ambiente', en: 'Ambient Light' },
                 type: 'rim',
-                position: { x: -2.0, y: 3.2, z: -1.5 },
+                position: { x: -2.4, y: 3.4, z: -2.6 },
                 intensity: 1.5,
                 color: '#ffeecc',
                 role: { es: 'Color ambiental', en: 'Ambient color' }
@@ -555,8 +555,8 @@ const presets = {
         name: { es: 'Temperatura y atmósfera', en: 'Temperature and Atmosphere' },
         category: { es: 'Emocional', en: 'Emotional' },
         difficulty: 2,
-        baseHue: 30,
-        harmonyType: 'analogous',
+        baseHue: 33,
+        harmonyType: 'complementary',
         saturation: 0.65,
         lightness: 0.5,
         goal: {

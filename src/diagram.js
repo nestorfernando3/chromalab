@@ -117,6 +117,56 @@ function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+function isDescendantOf(node, ancestor) {
+    let cur = node;
+    while (cur) {
+        if (cur === ancestor) return true;
+        cur = cur.parentNode;
+    }
+    return false;
+}
+
+function captureFocusedHandle(svg) {
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!activeEl || !isDescendantOf(activeEl, svg)) return null;
+
+    const rigId = activeEl.getAttribute?.('data-rig-light-id');
+    if (rigId !== null && rigId !== undefined && rigId !== '') {
+        return { kind: 'rig', id: rigId };
+    }
+
+    const hueIdx =
+        activeEl.getAttribute?.('data-handle-idx') ?? activeEl.getAttribute?.('data-hue-index');
+    if (hueIdx !== null && hueIdx !== undefined && hueIdx !== '') {
+        return { kind: 'hue', idx: String(hueIdx) };
+    }
+
+    return null;
+}
+
+function restoreFocusedHandle(dynamicGroup, focusTarget) {
+    if (!focusTarget || !dynamicGroup) return;
+    let nextHandle = null;
+    if (focusTarget.kind === 'rig') {
+        nextHandle = Array.from(dynamicGroup.querySelectorAll('[data-rig-light-id]')).find(
+            (el) => el.getAttribute('data-rig-light-id') === focusTarget.id
+        );
+    } else if (focusTarget.kind === 'hue') {
+        nextHandle = Array.from(dynamicGroup.querySelectorAll('[data-hue-index]')).find(
+            (el) =>
+                el.getAttribute('data-handle-idx') === focusTarget.idx ||
+                el.getAttribute('data-hue-index') === focusTarget.idx
+        );
+    }
+    if (nextHandle && typeof nextHandle.focus === 'function') {
+        try {
+            nextHandle.focus({ preventScroll: true });
+        } catch {
+            nextHandle.focus();
+        }
+    }
+}
+
 function populateWheelRing(wheelGroup, colorSpace, hasHue) {
     clearNode(wheelGroup);
     const segments = 36;
@@ -276,13 +326,14 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
     const hasHue = typeof preset.baseHue === 'number';
     const lights = Array.isArray(options.lights) ? options.lights : preset.lights || [];
 
+    const focusTarget = captureFocusedHandle(svg);
     const layers = ensureDiagramLayers(svg, copy);
 
     // Accessible diagram semantics
     const sectionLabel = copy.sections?.diagram || 'Color Wheel & Rig';
     const rigLabel = copy.diagram?.rigTitle || '';
     const diagramLabel = rigLabel ? `${sectionLabel} — ${rigLabel}` : sectionLabel;
-    svg.setAttribute('role', 'img');
+    svg.setAttribute('role', 'group');
     svg.setAttribute('aria-label', diagramLabel);
     layers.titleEl.textContent = diagramLabel;
     layers.cameraLabelEl.textContent = copy.diagram?.cameraLabel || 'CAM';
@@ -316,7 +367,13 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
         const displayName = resolveLocalizedLabel(node.label, lang) || node.id;
         const typeLabel = getLightTypeLabel(lang, node.type);
         const statusSuffix = node.enabled ? '' : isEn ? ' (Off)' : ' (Apagada)';
-        const rigTitleText = `${displayName} (${typeLabel}) · ${Math.round(node.angleDeg)}°${statusSuffix}`;
+        const angleInt = Math.round(normalizeHue(node.angleDeg)) % 360;
+        const radiusPct = Math.round(Math.max(0, Math.min(1, node.radiusNorm)) * 100);
+        const rigTitleText = `${displayName} (${typeLabel}) · ${angleInt}°${statusSuffix}`;
+        const rigAriaLabel = isEn
+            ? `${displayName} (${typeLabel}) rig angle`
+            : `${displayName} (${typeLabel}) ángulo en el rig`;
+        const rigValueText = `${typeLabel} · ${angleInt}°, r=${radiusPct}%${statusSuffix}`;
 
         rigGroup.appendChild(
             el('line', {
@@ -334,6 +391,13 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
         const handle = el('g', {
             class: 'diagram-rig-handle',
             'data-rig-light-id': node.id,
+            tabindex: '0',
+            role: 'slider',
+            'aria-label': rigAriaLabel,
+            'aria-valuemin': '0',
+            'aria-valuemax': '359',
+            'aria-valuenow': String(angleInt),
+            'aria-valuetext': rigValueText,
             style: 'cursor: grab;'
         });
         handle.appendChild(el('title', {}, rigTitleText));
@@ -375,7 +439,10 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
     });
     dynamicGroup.appendChild(rigGroup);
 
-    if (!hasHue) return;
+    if (!hasHue) {
+        restoreFocusedHandle(dynamicGroup, focusTarget);
+        return;
+    }
 
     // Harmony hues & polygon
     const baseHue = preset.baseHue;
@@ -408,12 +475,23 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
     const sat = options.saturation ?? preset.saturation ?? 0.75;
     const light = options.lightness ?? preset.lightness ?? 0.52;
     const chroma = options.chroma ?? 0.16;
+    const spaceTag = colorSpace === 'oklch' ? 'OKLCH' : 'HSL';
 
     hues.forEach((h, idx) => {
         const isPrimary = idx === 0;
         const hex = colorForHue(h, colorSpace, colorSpace === 'oklch' ? chroma : sat, light);
         const p = point(h, handleRadius);
         const lp = point(h, WHEEL_R + 14);
+        const hueInt = Math.round(normalizeHue(h)) % 360;
+        const colorLabel = hueName(h, lang, colorSpace);
+        const hueRoleLabel = isPrimary
+            ? isEn
+                ? `Base hue (${spaceTag})`
+                : `Matiz base (${spaceTag})`
+            : isEn
+              ? `Harmony hue ${idx + 1} (${spaceTag})`
+              : `Matiz de armonía ${idx + 1} (${spaceTag})`;
+        const hueValueText = `${hueInt}° · ${colorLabel}`;
 
         dynamicGroup.appendChild(
             el('line', {
@@ -430,8 +508,17 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
         const hueHandle = el('g', {
             class: `diagram-hue-handle ${isPrimary ? 'primary' : 'secondary'}`,
             'data-hue-index': idx,
+            'data-handle-idx': idx,
+            tabindex: '0',
+            role: 'slider',
+            'aria-label': hueRoleLabel,
+            'aria-valuemin': '0',
+            'aria-valuemax': '359',
+            'aria-valuenow': String(hueInt),
+            'aria-valuetext': hueValueText,
             style: 'cursor: grab;'
         });
+        hueHandle.appendChild(el('title', {}, `${hueRoleLabel} · ${hueValueText}`));
         hueHandle.appendChild(
             el('circle', {
                 cx: p.x.toFixed(2),
@@ -475,10 +562,12 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                     'font-weight': '600',
                     'pointer-events': 'none'
                 },
-                hueName(h, lang, colorSpace)
+                colorLabel
             )
         );
     });
+
+    restoreFocusedHandle(dynamicGroup, focusTarget);
 }
 
 /**
@@ -504,6 +593,7 @@ export class ColorWheelInstrument {
         this._inDragCallback = false;
 
         this._bindPointerEvents();
+        this._bindKeyboardEvents();
     }
 
     setState({ preset, lang, colorSpace, locked, customHues, saturation, chroma, lightness } = {}) {
@@ -613,10 +703,102 @@ export class ColorWheelInstrument {
         this.svg.addEventListener('pointercancel', onPointerEnd);
     }
 
-    _applyHueDrag(svgX, svgY) {
-        const rawAngle = coordsToAngleDeg(svgX, svgY);
+    _bindKeyboardEvents() {
+        if (!this.svg) return;
+
+        const onKeyDown = (e) => {
+            if (!this.preset) return;
+            const target = e.target;
+            const hueHandle =
+                target?.closest?.('.diagram-hue-handle') ||
+                target?.closest?.('[data-hue-index]') ||
+                target?.closest?.('[data-handle-idx]');
+            const rigHandle = !hueHandle
+                ? target?.closest?.('.diagram-rig-handle') ||
+                  target?.closest?.('[data-rig-light-id]')
+                : null;
+
+            if (!hueHandle && !rigHandle) return;
+
+            if (hueHandle) {
+                const rawIdx =
+                    hueHandle.getAttribute('data-handle-idx') ??
+                    hueHandle.getAttribute('data-hue-index');
+                const parsedIdx = parseInt(rawIdx, 10);
+                const idx = Number.isNaN(parsedIdx) ? 0 : parsedIdx;
+                const harmonyType = this.preset.harmonyType || 'complementary';
+                const currentHues =
+                    !this.locked && Array.isArray(this.customHues) && this.customHues.length > 0
+                        ? [...this.customHues]
+                        : getHarmonyHues(this.preset.baseHue || 0, harmonyType);
+                const currentAngle = normalizeHue(currentHues[idx] ?? this.preset.baseHue ?? 0);
+                const step = e.shiftKey ? 15 : 5;
+
+                let nextAngle = null;
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                    nextAngle = normalizeHue(currentAngle - step);
+                } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                    nextAngle = normalizeHue(currentAngle + step);
+                } else if (e.key === 'Home') {
+                    nextAngle = 0;
+                } else if (e.key === 'End') {
+                    nextAngle = 355;
+                }
+
+                if (nextAngle === null) return;
+                e.preventDefault();
+                e.stopPropagation?.();
+                this._applyHueAngle(idx, nextAngle);
+                return;
+            }
+
+            if (rigHandle) {
+                const lightId = rigHandle.getAttribute('data-rig-light-id');
+                const cfg = (this.preset.lights || []).find((l) => l.id === lightId);
+                if (!cfg || !cfg.position) return;
+
+                const [rigNode] = computeLightRigAngles([cfg]);
+                let angleDeg = normalizeHue(rigNode?.angleDeg ?? 0);
+                const minRadiusNorm = 6 / RIG_MAX_R;
+                const rawDist = Math.hypot(cfg.position.x || 0, cfg.position.z || 0);
+                let radiusNorm = Math.max(minRadiusNorm, Math.min(1, rawDist / RIG_WORLD_RADIUS));
+
+                const angleStep = e.shiftKey ? 15 : 5;
+                const radiusStep = e.shiftKey ? 0.15 : 0.08;
+                let handled = false;
+
+                if ((e.altKey && e.key === 'ArrowUp') || e.key === 'PageUp') {
+                    radiusNorm = Math.min(1, radiusNorm + radiusStep);
+                    handled = true;
+                } else if ((e.altKey && e.key === 'ArrowDown') || e.key === 'PageDown') {
+                    radiusNorm = Math.max(minRadiusNorm, radiusNorm - radiusStep);
+                    handled = true;
+                } else if (!e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowDown')) {
+                    angleDeg = normalizeHue(angleDeg - angleStep);
+                    handled = true;
+                } else if (!e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowUp')) {
+                    angleDeg = normalizeHue(angleDeg + angleStep);
+                    handled = true;
+                } else if (e.key === 'Home') {
+                    angleDeg = 0;
+                    handled = true;
+                } else if (e.key === 'End') {
+                    angleDeg = 355;
+                    handled = true;
+                }
+
+                if (!handled) return;
+                e.preventDefault();
+                e.stopPropagation?.();
+                this._applyRigPolar(lightId, angleDeg, radiusNorm);
+            }
+        };
+
+        this.svg.addEventListener('keydown', onKeyDown);
+    }
+
+    _applyHueAngle(idx, rawAngle) {
         const angle = normalizeHue(Math.round(rawAngle));
-        const idx = this._dragTarget?.index ?? 0;
         const harmonyType = this.preset.harmonyType || 'complementary';
 
         if (this.locked) {
@@ -649,15 +831,17 @@ export class ColorWheelInstrument {
         }
     }
 
-    _applyRigDrag(svgX, svgY, lightId) {
-        const dx = svgX - CX;
-        const dy = svgY - CY;
-        const svgDist = Math.hypot(dx, dy);
-        const clampedSvgDist = Math.max(6, Math.min(RIG_MAX_R, svgDist));
-        const worldDist = (clampedSvgDist / RIG_MAX_R) * RIG_WORLD_RADIUS;
+    _applyHueDrag(svgX, svgY) {
+        const rawAngle = coordsToAngleDeg(svgX, svgY);
+        const idx = this._dragTarget?.index ?? 0;
+        this._applyHueAngle(idx, rawAngle);
+    }
 
-        const angleDeg = coordsToAngleDeg(svgX, svgY);
-        const rad = angleDeg * DEG;
+    _applyRigPolar(lightId, angleDeg, radiusNorm) {
+        const minRadiusNorm = 6 / RIG_MAX_R;
+        const clampedNorm = Math.max(minRadiusNorm, Math.min(1, radiusNorm));
+        const worldDist = clampedNorm * RIG_WORLD_RADIUS;
+        const rad = normalizeHue(angleDeg) * DEG;
         // Inverse of computeLightRigAngles: angle = atan2(x, -z)
         const worldX = Number((Math.sin(rad) * worldDist).toFixed(2));
         const worldZ = Number((-Math.cos(rad) * worldDist).toFixed(2));
@@ -671,5 +855,15 @@ export class ColorWheelInstrument {
             this.callbacks.onRigPositionChange?.(lightId, { x: worldX, z: worldZ });
         });
         this.render();
+    }
+
+    _applyRigDrag(svgX, svgY, lightId) {
+        const dx = svgX - CX;
+        const dy = svgY - CY;
+        const svgDist = Math.hypot(dx, dy);
+        const clampedSvgDist = Math.max(6, Math.min(RIG_MAX_R, svgDist));
+        const radiusNorm = clampedSvgDist / RIG_MAX_R;
+        const angleDeg = coordsToAngleDeg(svgX, svgY);
+        this._applyRigPolar(lightId, angleDeg, radiusNorm);
     }
 }
