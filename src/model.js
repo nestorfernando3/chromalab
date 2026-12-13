@@ -14,7 +14,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { appEvents } from './utils/events.js';
-import { DEFAULT_LANGUAGE, normalizeLanguage } from './runtime.js';
+import { localizeValue, resolveAppUrl } from './runtime.js';
 
 export const TEXTURE_MAP_KEYS = [
     'map',
@@ -115,23 +115,7 @@ export function disposeObject3D(
 
 export function resolveAssetUrl(relativePath, baseUrl = undefined) {
     if (!relativePath || typeof relativePath !== 'string') return relativePath;
-    if (/^(?:[a-z]+:)?\/\//i.test(relativePath) || /^(?:data|blob):/i.test(relativePath)) {
-        return relativePath;
-    }
-    const fallbackBase =
-        typeof window !== 'undefined' && import.meta.env?.BASE_URL
-            ? import.meta.env.BASE_URL
-            : './';
-    const rawBase =
-        baseUrl === undefined
-            ? fallbackBase
-            : typeof baseUrl === 'string' && baseUrl.trim().length > 0
-              ? baseUrl.trim()
-              : './';
-    const safeBase = typeof rawBase === 'string' && rawBase.length > 0 ? rawBase : './';
-    const normalizedBase = safeBase.endsWith('/') ? safeBase : `${safeBase}/`;
-    const cleanPath = relativePath.replace(/^(?:\.\/|\/)+/, '');
-    return `${normalizedBase}${cleanPath}`;
+    return resolveAppUrl(relativePath, baseUrl);
 }
 
 // ====== Model registry — Meshopt + WebP optimized GLBs ======
@@ -241,21 +225,13 @@ export const MODEL_REGISTRY = [
 
 const matNormalScale = new Vector2(0.8, 0.8);
 
-function localizeValue(value, lang) {
-    const normalized = normalizeLanguage(lang);
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[normalized] || value[DEFAULT_LANGUAGE] || value.en || value.es || value;
-    }
-    return value;
-}
-
 function localizeModelEntry(model, lang) {
     return {
         ...model,
         path: resolveAssetUrl(model.path),
         thumbnail: resolveAssetUrl(model.thumbnail),
-        name: localizeValue(model.name, lang),
-        description: localizeValue(model.description, lang)
+        name: localizeValue(model.name, lang, { preserveUnknown: true }),
+        description: localizeValue(model.description, lang, { preserveUnknown: true })
     };
 }
 
@@ -513,7 +489,7 @@ export function getBackgroundPresets(lang = null) {
     if (!lang) return BACKGROUND_PRESETS;
     return BACKGROUND_PRESETS.map((preset) => ({
         ...preset,
-        name: localizeValue(preset.name, lang)
+        name: localizeValue(preset.name, lang, { preserveUnknown: true })
     }));
 }
 

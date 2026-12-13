@@ -4,7 +4,7 @@
  */
 import { createElement, clearChildren } from '../utils/dom.js';
 import { getAppCopy } from '../localization.js';
-import { normalizeLanguage } from '../runtime.js';
+import { localizeValue } from '../runtime.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -33,14 +33,6 @@ function createTrashIcon() {
         svg.appendChild(node);
     });
     return svg;
-}
-
-function localizeValue(value, lang) {
-    const normalized = normalizeLanguage(lang);
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[normalized] || value.es || value.en || '';
-    }
-    return value || '';
 }
 
 export class SandboxManager {

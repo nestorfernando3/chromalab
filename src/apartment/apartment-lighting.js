@@ -1,9 +1,11 @@
 import { Color, Vector3 } from 'three';
 import { LightingSystem } from '../lighting.js';
 import { getPreset, getPresetNames } from '../presets.js';
-import { getHarmonyColors } from '../utils/color.js';
+import { getHarmonyColors, kelvinToHex } from '../utils/color.js';
+import { clamp, easeOutCubic } from '../utils/math.js';
 import { APARTMENT } from './config.js';
-import { clamp } from './walk.js';
+
+export { kelvinToHex };
 
 export const ZONE_IDS = ['living', 'study', 'kitchen'];
 
@@ -12,35 +14,6 @@ export const WARMTH_PRESETS = {
     neutral: '#fff1e0',
     cool: '#c9e0ff'
 };
-
-const KELVIN_STOPS = [
-    [1800, [255, 158, 66]],
-    [2700, [255, 201, 138]], // WARMTH_PRESETS.warm (#ffc98a)
-    [4000, [255, 241, 224]], // WARMTH_PRESETS.neutral (#fff1e0)
-    [6500, [201, 224, 255]], // WARMTH_PRESETS.cool (#c9e0ff)
-    [10000, [166, 200, 255]]
-];
-
-export function kelvinToHex(kelvin) {
-    const num = Number(kelvin);
-    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
-
-    for (let i = 0; i < KELVIN_STOPS.length - 1; i++) {
-        const [k0, c0] = KELVIN_STOPS[i];
-        const [k1, c1] = KELVIN_STOPS[i + 1];
-        if (k <= k1) {
-            const t = (k - k0) / (k1 - k0);
-            const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
-            const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
-            const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
-            return (
-                '#' +
-                [r, g, b].map((ch) => clamp(ch, 0, 255).toString(16).padStart(2, '0')).join('')
-            );
-        }
-    }
-    return '#a6c8ff';
-}
 
 export const MOOD_PRESETS = {
     cozy_2700k: {
@@ -93,11 +66,6 @@ function resolveZoneRenderColor(state, fallback = null) {
         }
     }
     return state?.color || fallback;
-}
-
-function easeOutCubic(t) {
-    const c = clamp(t, 0, 1);
-    return 1 - Math.pow(1 - c, 3);
 }
 
 function makeColor(value) {

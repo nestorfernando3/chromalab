@@ -18,21 +18,11 @@ import {
     EquirectangularReflectionMapping,
     RGBAFormat
 } from 'three';
+import { mulberry32 } from '../utils/math.js';
+import { resolveAppUrl } from '../runtime.js';
 
 function isNodeLikeEnv() {
     return typeof document === 'undefined';
-}
-
-// PRNG determinista (mulberry32) para que las texturas sean estables
-function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function () {
-        a |= 0;
-        a = (a + 0x6d2b79f5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
 }
 
 const cache = new Map();
@@ -52,12 +42,9 @@ export function resolveApartmentTextureUrl(filename, baseUrl) {
     if (/^(?:https?:\/\/|\/\/[^/]|data:|blob:)/i.test(rawFile)) {
         return rawFile;
     }
-    const resolvedBase = arguments.length >= 2 ? baseUrl : import.meta.env?.BASE_URL;
-    const trimmedBase = typeof resolvedBase === 'string' ? resolvedBase.trim() : '';
-    const rawBase = trimmedBase.length > 0 ? trimmedBase : './';
-    const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
     const cleanFile = rawFile.replace(/^(?:\.\/|\/)+/, '');
-    return `${normalizedBase}textures/apartment/${cleanFile}`;
+    const resolvedBase = arguments.length >= 2 ? (baseUrl ?? '') : undefined;
+    return resolveAppUrl(`textures/apartment/${cleanFile}`, resolvedBase);
 }
 
 function disposeAndEvictProceduralTexture(cacheKey, tex) {

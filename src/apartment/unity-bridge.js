@@ -1,4 +1,8 @@
 import { APARTMENT } from './config.js';
+import { clamp } from '../utils/math.js';
+import { kelvinToHex as kelvinToUnityHex } from '../utils/color.js';
+
+export { kelvinToUnityHex };
 
 export const UNITY_SCHEMA_VERSION = '1.0.0';
 const zones = ['living', 'study', 'kitchen'];
@@ -10,7 +14,6 @@ const record = (v) =>
     [Object.prototype, null].includes(Object.getPrototypeOf(v));
 const map = (o, fn) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, fn(v, k)]));
 const finite = (v, d) => (Number.isFinite(v) ? v : d);
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const enabled = (v) => (typeof v === 'boolean' ? v : true);
 const rigIntensity = (v, d) => clamp(finite(v, d), 0, 3);
 const zoneIntensity = (v, d) => clamp(finite(v, d), 0, 2);
@@ -60,33 +63,6 @@ function sanitizeLessonId(id) {
         : 'hsv';
 }
 const temperature = (k) => (Number.isFinite(k) ? Math.round(clamp(k, 1800, 10000)) : null);
-const anchors = [
-    [1800, [255, 158, 66]],
-    [2700, [255, 201, 138]],
-    [4000, [255, 241, 224]],
-    [6500, [201, 224, 255]],
-    [10000, [166, 200, 255]]
-];
-export function kelvinToUnityHex(kelvin) {
-    const num = Number(kelvin);
-    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
-    const i = Math.max(
-        1,
-        anchors.findIndex(([t]) => t >= k)
-    );
-    const [a, c] = anchors[i - 1],
-        [b, d] = anchors[i];
-    return (
-        '#' +
-        c
-            .map((n, j) =>
-                Math.round(n + ((d[j] - n) * (k - a)) / (b - a))
-                    .toString(16)
-                    .padStart(2, '0')
-            )
-            .join('')
-    );
-}
 function measureJsonDepth(raw, maxDepth) {
     let depth = 0;
     let inString = false;

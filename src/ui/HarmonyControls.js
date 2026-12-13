@@ -4,18 +4,14 @@ import {
     oklchToHex,
     oklchToHexWithGamut,
     getHarmonyHues,
-    hueName
+    hueName,
+    normalizeHue
 } from '../utils/color.js';
 import { setBackdropColor } from '../model.js';
 import { getAppCopy } from '../localization.js';
 
 const HARMONY_IDS = ['complementary', 'analogous', 'triadic', 'split', 'tetradic', 'monochromatic'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function normalizeHue(h) {
-    if (!Number.isFinite(h)) return 0;
-    return ((h % 360) + 360) % 360;
-}
 
 function createLockIcon(locked) {
     const svg = document.createElementNS(SVG_NS, 'svg');

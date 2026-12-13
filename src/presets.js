@@ -3,7 +3,7 @@
 // Each preset contains color theory metadata, bilingual pedagogical capsules,
 // cultural/cinema references, and a lights array for the 3D scene.
 
-import { DEFAULT_LANGUAGE, normalizeLanguage } from './runtime.js';
+import { DEFAULT_LANGUAGE, normalizeLanguage, localizeValue } from './runtime.js';
 
 const presets = {
     hsv: {
@@ -715,35 +715,27 @@ const presets = {
     }
 };
 
-function localizeValue(value, lang) {
-    const normalized = normalizeLanguage(lang);
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[normalized] || value[DEFAULT_LANGUAGE] || value.en || value.es || value;
-    }
-    return value;
-}
-
 function localizeLight(light, lang) {
     return {
         ...light,
-        name: localizeValue(light.name, lang),
-        role: localizeValue(light.role, lang)
+        name: localizeValue(light.name, lang, { preserveUnknown: true }),
+        role: localizeValue(light.role, lang, { preserveUnknown: true })
     };
 }
 
 function localizeCapsule(capsule, lang) {
     if (!capsule || typeof capsule !== 'object') return null;
     return {
-        summary: localizeValue(capsule.summary, lang),
-        perceptualNote: localizeValue(capsule.perceptualNote, lang)
+        summary: localizeValue(capsule.summary, lang, { preserveUnknown: true }),
+        perceptualNote: localizeValue(capsule.perceptualNote, lang, { preserveUnknown: true })
     };
 }
 
 function localizeCulturalReferences(refs, lang) {
     if (!refs || typeof refs !== 'object') return null;
     return {
-        cinema: localizeValue(refs.cinema, lang),
-        caribbean: localizeValue(refs.caribbean, lang)
+        cinema: localizeValue(refs.cinema, lang, { preserveUnknown: true }),
+        caribbean: localizeValue(refs.caribbean, lang, { preserveUnknown: true })
     };
 }
 
@@ -758,13 +750,17 @@ export function localizePreset(preset, lang = DEFAULT_LANGUAGE) {
           [];
     return {
         ...preset,
-        name: localizeValue(preset.name, normalized),
-        category: localizeValue(preset.category, normalized),
-        goal: localizeValue(preset.goal, normalized),
-        whatToObserve: observations.map((item) => localizeValue(item, normalized)),
+        name: localizeValue(preset.name, normalized, { preserveUnknown: true }),
+        category: localizeValue(preset.category, normalized, { preserveUnknown: true }),
+        goal: localizeValue(preset.goal, normalized, { preserveUnknown: true }),
+        whatToObserve: observations.map((item) =>
+            localizeValue(item, normalized, { preserveUnknown: true })
+        ),
         practice: {
-            task: localizeValue(preset.practice?.task, normalized),
-            expectedOutput: localizeValue(preset.practice?.expectedOutput, normalized)
+            task: localizeValue(preset.practice?.task, normalized, { preserveUnknown: true }),
+            expectedOutput: localizeValue(preset.practice?.expectedOutput, normalized, {
+                preserveUnknown: true
+            })
         },
         capsule: localizeCapsule(preset.capsule, normalized),
         culturalReferences: localizeCulturalReferences(preset.culturalReferences, normalized),

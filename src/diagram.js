@@ -4,10 +4,11 @@ import {
     hueName,
     contrastRatio,
     getHarmonyHues,
-    computeLightRigAngles
+    computeLightRigAngles,
+    normalizeHue
 } from './utils/color.js';
 import { getAppCopy, getLightTypeLabel } from './localization.js';
-import { normalizeLanguage } from './runtime.js';
+import { normalizeLanguage, localizeValue } from './runtime.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CX = 100;
@@ -33,21 +34,6 @@ function el(tag, attrs = {}, text = null) {
         node.textContent = text;
     }
     return node;
-}
-
-function normalizeHue(h) {
-    if (!Number.isFinite(h)) return 0;
-    return ((h % 360) + 360) % 360;
-}
-
-function resolveLocalizedLabel(label, lang) {
-    if (!label) return '';
-    if (typeof label === 'string') return label;
-    if (typeof label === 'object') {
-        const key = normalizeLanguage(lang);
-        return label[key] || label.es || label.en || '';
-    }
-    return String(label);
 }
 
 function pickContrastingInk(bgHex) {
@@ -357,7 +343,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                     ? 'R'
                     : 'L';
         const tagFill = pickContrastingInk(node.color);
-        const displayName = resolveLocalizedLabel(node.label, lang) || node.id;
+        const displayName = localizeValue(node.label, lang) || node.id;
         const typeLabel = getLightTypeLabel(lang, node.type);
         const statusSuffix = node.enabled ? '' : isEn ? ' (Off)' : ' (Apagada)';
         const angleInt = Math.round(normalizeHue(node.angleDeg)) % 360;

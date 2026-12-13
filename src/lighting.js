@@ -21,7 +21,8 @@ import {
     Line,
     Color
 } from 'three';
-import { normalizeLanguage } from './runtime.js';
+import { localizeValue } from './runtime.js';
+import { easeOutCubic } from './utils/math.js';
 
 let rectAreaSupportPromise = null;
 let rectAreaInitialized = false;
@@ -63,21 +64,8 @@ const DRAG_CLAMP_XZ = 4;
 const DRAG_MAX_DISTANCE = 5;
 const DRAG_TIMEOUT_MS = 10000;
 
-function valueForLang(value, lang) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const normalized = normalizeLanguage(lang);
-        return value[normalized] || value.es || value.en || '';
-    }
-    return value || '';
-}
-
 function makeBilingualLabel(esText, enText) {
     return { es: esText, en: enText };
-}
-
-function easeOutCubic(t) {
-    const clamped = Math.max(0, Math.min(1, t));
-    return 1 - Math.pow(1 - clamped, 3);
 }
 
 export class LightingSystem {
@@ -398,8 +386,8 @@ export class LightingSystem {
         const config = {
             id: `${name}-copy-${this._freeLightCounter}`,
             name: makeBilingualLabel(
-                `${valueForLang(sourceName, 'es')} Copia`,
-                `${valueForLang(sourceName, 'en')} Copy`
+                `${localizeValue(sourceName, 'es')} Copia`,
+                `${localizeValue(sourceName, 'en')} Copy`
             ),
             type: light.userData.type || 'fill',
             position: { x: pos.x + 0.5, y: pos.y, z: pos.z + 0.5 },
@@ -412,8 +400,8 @@ export class LightingSystem {
             height: sourceConfig.height ?? (light.isRectAreaLight ? light.height : undefined),
             enabled: light.visible,
             role: makeBilingualLabel(
-                `Copia de ${valueForLang(sourceName, 'es')}`,
-                `Copy of ${valueForLang(sourceName, 'en')}`
+                `Copia de ${localizeValue(sourceName, 'es')}`,
+                `Copy of ${localizeValue(sourceName, 'en')}`
             ),
             freeLight: true,
             freeLightType: light.userData.freeLightType || light.userData.type || 'point'
@@ -590,7 +578,7 @@ export class LightingSystem {
 
     createLight(config) {
         const { type, name, position, intensity, color, enabled } = config;
-        const key = config.id || (typeof name === 'string' ? name : valueForLang(name, 'es'));
+        const key = config.id || (typeof name === 'string' ? name : localizeValue(name, 'es'));
 
         let light;
 
@@ -931,7 +919,7 @@ export class LightingSystem {
         const targetToOld = new Map();
         targetConfigs.forEach((cfg, idx) => {
             const key =
-                cfg.id || (typeof cfg.name === 'string' ? cfg.name : valueForLang(cfg.name, 'es'));
+                cfg.id || (typeof cfg.name === 'string' ? cfg.name : localizeValue(cfg.name, 'es'));
             const exactIdx = available.findIndex((l) => l.name === key);
             if (exactIdx !== -1) {
                 targetToOld.set(idx, available.splice(exactIdx, 1)[0]);
@@ -955,7 +943,7 @@ export class LightingSystem {
 
         targetConfigs.forEach((cfg, idx) => {
             const key =
-                cfg.id || (typeof cfg.name === 'string' ? cfg.name : valueForLang(cfg.name, 'es'));
+                cfg.id || (typeof cfg.name === 'string' ? cfg.name : localizeValue(cfg.name, 'es'));
             const existing = targetToOld.get(idx);
 
             if (existing) {

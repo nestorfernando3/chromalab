@@ -7,18 +7,10 @@ import {
 } from '../utils/color.js';
 import { CVD_MODES, simulateCvdRgb } from '../utils/cvd.js';
 import { appEvents } from '../utils/events.js';
-import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
+import { DEFAULT_LANGUAGE, normalizeLanguage, localizeValue } from '../runtime.js';
 import { getAppCopy, getLightTypeLabel } from '../localization.js';
 
 const MAX_DISPLAYED_LIGHTS = 5;
-
-function localizeField(value, lang) {
-    const normalized = normalizeLanguage(lang);
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[normalized] || value[DEFAULT_LANGUAGE] || value.en || value.es || '';
-    }
-    return value || '';
-}
 
 function normalizeHex(color, fallback = '#ffffff') {
     if (typeof color === 'string') {
@@ -77,11 +69,11 @@ export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
         return {
             id: cfg.id || light.name || `light-${index + 1}`,
             name:
-                localizeField(
+                localizeValue(
                     light.userData?.displayName || cfg.name || light.name,
                     normalizedLang
                 ) || `${lightFallback} ${index + 1}`,
-            role: localizeField(cfg.role, normalizedLang),
+            role: localizeValue(cfg.role, normalizedLang),
             type,
             typeLabel: getLightTypeLabel(normalizedLang, type),
             hex: hex.toUpperCase(),
@@ -148,8 +140,8 @@ export function buildPracticeSheetMetadata({
     return {
         lang: normalizedLang,
         presetId,
-        lessonTitle: localizeField(preset?.name, normalizedLang) || studyFallback,
-        lessonCategory: localizeField(preset?.category, normalizedLang) || '',
+        lessonTitle: localizeValue(preset?.name, normalizedLang) || studyFallback,
+        lessonCategory: localizeValue(preset?.category, normalizedLang) || '',
         harmonyType: preset?.harmonyType || 'custom',
         baseHue: typeof preset?.baseHue === 'number' ? Math.round(preset.baseHue) : null,
         cvdMode: safeCvd,

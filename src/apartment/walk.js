@@ -10,6 +10,8 @@
  *   forward = (cos yaw, sin yaw)   right = (-sin yaw, cos yaw)
  */
 import { isEditableOrDialogTarget } from '../utils/dom.js';
+import { clamp } from '../utils/math.js';
+export { clamp } from '../utils/math.js';
 
 const KEY_FORWARD = new Set(['KeyW', 'ArrowUp']);
 const KEY_BACK = new Set(['KeyS', 'ArrowDown']);
@@ -18,10 +20,6 @@ const KEY_RIGHT = new Set(['KeyD', 'ArrowRight']);
 const KEY_SPRINT = new Set(['ShiftLeft', 'ShiftRight']);
 
 export const VIRTUAL_INPUT_DEADZONE = 0.12;
-
-export function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
-}
 
 export class WalkController {
     constructor({
