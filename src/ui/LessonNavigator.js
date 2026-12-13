@@ -199,7 +199,13 @@ export class LessonNavigator {
                         break;
                     case 'r':
                     case 'R':
-                        appEvents.emit('resetControls');
+                        if (e.shiftKey) {
+                            if (e.repeat) return;
+                            e.preventDefault();
+                            appEvents.emit('resetLessonLights');
+                        } else {
+                            appEvents.emit('resetControls');
+                        }
                         break;
                     default: {
                         const idx = parseInt(e.key, 10) - 1;

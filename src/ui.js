@@ -4,9 +4,9 @@
  */
 import { getPresetNames, getPreset, localizePreset } from './presets.js';
 import { switchModel, getModelRegistry, getBackgroundPresets, setBackdropColor } from './model.js';
-import { setupOnboarding } from './onboarding.js';
+import { setupOnboarding, isOnboardingOpen } from './onboarding.js';
 import { ColorWheelInstrument, renderDiagram } from './diagram.js';
-import { attachDialogLightDismiss, clearChildren } from './utils/dom.js';
+import { attachDialogLightDismiss, clearChildren, isEditableOrDialogTarget } from './utils/dom.js';
 import { LessonNavigator } from './ui/LessonNavigator.js';
 import { LightControls } from './ui/LightControls.js';
 import { HarmonyControls } from './ui/HarmonyControls.js';
@@ -21,6 +21,7 @@ import {
     buildLocalizedPageHref
 } from './runtime.js';
 import { CVD_MODES, getCvdFilterValues } from './utils/cvd.js';
+import { computeRigTelemetry } from './utils/rig-metrics.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -81,16 +82,20 @@ export class UI {
         this._previousModelId = this.activeModelId;
         this.activeBackgroundColor = getBackgroundPresets().at(0)?.color || '#080810';
         this.activeCvdMode = 'normal';
+        this._lastNonMonoCvdMode = 'normal';
         this._bgCustomColorInput = null;
         this._bgCustomColorHandler = null;
         this._toastTimer = null;
         this._exportOpener = null;
         this._tutorOpener = null;
+        this._shortcutsOpener = null;
         this._snapshotA = null;
         this._snapshotB = null;
         this._abShowingA = false;
         this._abortController = new AbortController();
         this._detachExportLightDismiss = null;
+        this._detachShortcutsLightDismiss = null;
+        this._onResetLessonLights = null;
         this._destroyed = false;
 
         const presetNames = getPresetNames();
@@ -159,8 +164,12 @@ export class UI {
         this._syncCvdSvgMatrices();
         this._setupGeneralControls();
         this._setupAbCompare();
+        this._setupLessonReset();
         this._setupDiagramToolbar();
         this._setupVisionSimulator();
+        this._setupShortcutsModal();
+        this._setupStudioShortcuts();
+        this._setupRecommendedModelPill();
         this._setupExportModal();
         this._setupModelErrorListener();
         this._setupTutorLauncher();
@@ -175,6 +184,10 @@ export class UI {
             document.getElementById('onboarding')?.classList.add('hidden');
             this._collapseEmbedControls();
         }
+    }
+
+    get selectedLightId() {
+        return this.lightControls?.selectedLightId ?? null;
     }
 
     // ── Lesson Loading ────────────────────────────────────────────────────────
@@ -260,6 +273,9 @@ export class UI {
     setCvdMode(mode) {
         const next = CVD_MODES.includes(mode) ? mode : 'normal';
         this.activeCvdMode = next;
+        if (next !== 'monochrome') {
+            this._lastNonMonoCvdMode = next;
+        }
 
         const filterValue = next === 'normal' ? 'none' : `url(#cvd-${next})`;
         const canvas = document.getElementById('scene-canvas');
@@ -277,6 +293,76 @@ export class UI {
         const copy = getAppCopy(this.lang);
         const modeLabel = copy.vision?.[next] || next;
         this.announce(`${copy.vision.label}: ${modeLabel}`);
+    }
+
+    toggleMonoMode() {
+        if (this.activeCvdMode === 'monochrome') {
+            this.setCvdMode(this._lastNonMonoCvdMode || 'normal');
+        } else {
+            this._lastNonMonoCvdMode = this.activeCvdMode || 'normal';
+            this.setCvdMode('monochrome');
+        }
+        return this.activeCvdMode;
+    }
+
+    resetLessonLights() {
+        const presetNames = getPresetNames();
+        const presetName =
+            this.currentPreset?.id || presetNames[this.currentPresetIndex] || presetNames[0];
+        const rawPreset = getPreset(presetName);
+        if (!rawPreset) return;
+
+        this.currentPreset = JSON.parse(JSON.stringify(rawPreset));
+        const durationMs = this._prefersReducedMotion() ? 0 : 250;
+        if (typeof this.lightingSystem.transitionToPreset === 'function') {
+            this.lightingSystem.transitionToPreset(this.currentPreset, durationMs);
+        } else if (typeof this.lightingSystem.loadPreset === 'function') {
+            this.lightingSystem.loadPreset(this.currentPreset);
+        }
+
+        this.harmonyControls.angleLocked = true;
+        this.harmonyControls.syncBackdrop = false;
+        this.harmonyControls.chroma =
+            typeof this.currentPreset.chroma === 'number' ? this.currentPreset.chroma : 0.16;
+        this.harmonyControls.oklchLightness =
+            typeof this.currentPreset.oklchLightness === 'number'
+                ? this.currentPreset.oklchLightness
+                : 0.68;
+        this.harmonyControls.colorSpace =
+            this.currentPreset.defaultColorSpace === 'oklch' ? 'oklch' : 'hsl';
+        this.harmonyControls.customHues = null;
+        this.harmonyControls.syncFromPreset(this.currentPreset);
+
+        const defaultExposure = 1.5;
+        if (this.renderer) {
+            this.renderer.toneMappingExposure = defaultExposure;
+        }
+        const exposureInput = document.getElementById('exposure');
+        const exposureVal = document.getElementById('exposure-val');
+        if (exposureInput) {
+            exposureInput.value = String(defaultExposure);
+            exposureInput.setAttribute('aria-valuetext', formatExposureValueText(defaultExposure));
+        }
+        if (exposureVal) {
+            exposureVal.textContent = defaultExposure.toFixed(2);
+        }
+
+        const defaultBg = getBackgroundPresets().at(0)?.color || '#080810';
+        this.activeBackgroundColor = defaultBg;
+        setBackdropColor(this.scene, this.environment, defaultBg);
+        const customInput = document.getElementById('bg-custom-color');
+        if (customInput) customInput.value = defaultBg;
+        this._updateBgCustomHex(defaultBg);
+        this._syncBgSwatchActiveState(defaultBg);
+
+        this._abShowingA = false;
+        this._syncAbCompareUi();
+        this._syncDiagramToolbar();
+        this._renderCurrentLesson({ preserveSelection: false });
+        appEvents.emit('requestRender');
+
+        const copy = getAppCopy(this.lang);
+        this.announce(copy.lessonReset.announce);
     }
 
     announce(message) {
@@ -442,16 +528,21 @@ export class UI {
         this.navigator.updatePracticeSection(localizedPreset);
         this.navigator.updateObserveSection(localizedPreset);
         this._updateCapsuleSection(localizedPreset);
+        this._updateRecommendedModelPill();
         this.navigator.updateNavigation(this.currentPresetIndex);
+
+        if (!selectedLight) {
+            this.lightControls.selectedLightId = null;
+        }
 
         this._updateDiagram();
         this._updateLightsOverview();
+        this._updateRigTelemetry();
 
         if (selectedLight) {
             this.lightControls.selectLight(selectedLight, { openMobileDrawer: false });
         } else {
             this.lightControls.renderLightSelector(localizedPreset, null);
-            this.lightControls.selectedLightId = null;
             document.getElementById('drag-indicator')?.classList.add('hidden');
             const container = document.getElementById('light-controls');
             if (container) clearChildren(container);
@@ -540,6 +631,7 @@ export class UI {
         this._syncDiagramToolbar();
         this._updateDiagram();
         this._updateLightsOverview();
+        this._updateRigTelemetry();
 
         const localizedPreset = this._getLocalizedCurrentPreset();
         if (localizedPreset) {
@@ -596,10 +688,254 @@ export class UI {
             toggleBtn.disabled = !hasA;
             toggleBtn.classList.toggle('active', hasA && this._abShowingA);
             toggleBtn.setAttribute('aria-pressed', hasA && this._abShowingA ? 'true' : 'false');
+            toggleBtn.setAttribute('aria-label', copy.abCompare.compare);
         }
         if (toggleLabel) {
             toggleLabel.textContent =
                 hasA && this._abShowingA ? copy.abCompare.viewingA : copy.abCompare.compare;
+        }
+    }
+
+    _setupLessonReset() {
+        const { signal } = this._abortController;
+        document.getElementById('btn-reset-lesson')?.addEventListener(
+            'click',
+            () => {
+                this.resetLessonLights();
+            },
+            { signal }
+        );
+        this._onResetLessonLights = () => {
+            this.resetLessonLights();
+        };
+        appEvents.on('resetLessonLights', this._onResetLessonLights);
+    }
+
+    _setupShortcutsModal() {
+        const { signal } = this._abortController;
+        const dialog = document.getElementById('shortcuts-modal');
+        const closeBtn = document.getElementById('shortcuts-modal-close');
+        const doneBtn = document.getElementById('btn-shortcuts-done');
+        const footerBtn = document.getElementById('btn-shortcuts-footer');
+        const onboardingBtn = document.getElementById('btn-onboarding-shortcuts');
+
+        const restoreShortcutsFocus = () => {
+            const opener = this._shortcutsOpener;
+            this._shortcutsOpener = null;
+            const onboardingEl = document.getElementById('onboarding');
+            const isInsideHiddenOnboarding =
+                opener &&
+                onboardingEl?.contains(opener) &&
+                onboardingEl.classList.contains('hidden');
+            const target =
+                opener && opener.isConnected && !isInsideHiddenOnboarding
+                    ? opener
+                    : document.getElementById('btn-help') || footerBtn;
+            target?.focus?.();
+        };
+
+        this._restoreShortcutsFocus = restoreShortcutsFocus;
+
+        dialog?.addEventListener('close', restoreShortcutsFocus, { signal });
+        closeBtn?.addEventListener('click', () => this.closeShortcutsModal(), { signal });
+        doneBtn?.addEventListener('click', () => this.closeShortcutsModal(), { signal });
+
+        footerBtn?.addEventListener(
+            'click',
+            () => {
+                this.openShortcutsModal(footerBtn);
+            },
+            { signal }
+        );
+
+        onboardingBtn?.addEventListener(
+            'click',
+            () => {
+                const fallbackOpener = document.getElementById('btn-help') || footerBtn;
+                if (this._onboarding?.close) {
+                    this._onboarding.close();
+                } else {
+                    document.getElementById('onboarding')?.classList.add('hidden');
+                }
+                this.openShortcutsModal(fallbackOpener);
+            },
+            { signal }
+        );
+
+        if (dialog) {
+            this._detachShortcutsLightDismiss = attachDialogLightDismiss(dialog, () => {
+                this.closeShortcutsModal();
+            });
+        }
+    }
+
+    openShortcutsModal(opener = null) {
+        const dialog = document.getElementById('shortcuts-modal');
+        if (!dialog) return;
+
+        if (isOnboardingOpen()) {
+            if (this._onboarding?.close) {
+                this._onboarding.close();
+            } else {
+                document.getElementById('onboarding')?.classList.add('hidden');
+            }
+        }
+
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        this._shortcutsOpener =
+            opener && opener.isConnected
+                ? opener
+                : activeEl && activeEl !== document.body
+                  ? activeEl
+                  : document.getElementById('btn-shortcuts-footer') ||
+                    document.getElementById('btn-help');
+
+        if (typeof dialog.showModal === 'function') {
+            if (!dialog.hasAttribute('open')) {
+                dialog.showModal();
+            }
+        } else {
+            dialog.setAttribute('open', '');
+        }
+        document.getElementById('shortcuts-modal-close')?.focus?.();
+    }
+
+    closeShortcutsModal() {
+        const dialog = document.getElementById('shortcuts-modal');
+        if (!dialog) return;
+        if (typeof dialog.close === 'function') {
+            dialog.close();
+        } else {
+            dialog.removeAttribute('open');
+            this._restoreShortcutsFocus?.();
+        }
+    }
+
+    _setupStudioShortcuts() {
+        const { signal } = this._abortController;
+        document.addEventListener(
+            'keydown',
+            (e) => {
+                if (isOnboardingOpen() || isEditableOrDialogTarget(e.target)) return;
+                if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+
+                if (e.key === '?') {
+                    e.preventDefault();
+                    this.openShortcutsModal();
+                    return;
+                }
+
+                if (e.shiftKey) return;
+
+                switch (e.key) {
+                    case 'm':
+                    case 'M':
+                        e.preventDefault();
+                        this.toggleMonoMode();
+                        break;
+                    case 'a':
+                    case 'A':
+                        e.preventDefault();
+                        this.saveAbSnapshot();
+                        break;
+                    case 'b':
+                    case 'B':
+                        e.preventDefault();
+                        this.toggleAbSnapshot();
+                        break;
+                }
+            },
+            { signal }
+        );
+    }
+
+    _setupRecommendedModelPill() {
+        const { signal } = this._abortController;
+        document.getElementById('btn-recommended-model')?.addEventListener(
+            'click',
+            () => {
+                const targetId = this.currentPreset?.recommendedModel;
+                if (targetId) {
+                    this._selectModel(targetId);
+                }
+            },
+            { signal }
+        );
+    }
+
+    _updateRecommendedModelPill() {
+        const btn = document.getElementById('btn-recommended-model');
+        if (!btn) return;
+        const recommendedId = this.currentPreset?.recommendedModel;
+        const shouldShow = Boolean(recommendedId && recommendedId !== this.activeModelId);
+        btn.classList.toggle('hidden', !shouldShow);
+        if (!shouldShow) return;
+
+        const models = getModelRegistry(this.lang);
+        const match = models.find((m) => m.id === recommendedId);
+        const modelName = match?.name || recommendedId;
+        const copy = getAppCopy(this.lang);
+        const text = copy.recommendedModel.cta.replace('{model}', modelName);
+        const labelEl = document.getElementById('recommended-model-label');
+        if (labelEl) {
+            labelEl.textContent = text;
+        } else {
+            btn.textContent = text;
+        }
+    }
+
+    _selectModel(modelId) {
+        const models = getModelRegistry(this.lang);
+        const model = models.find((m) => m.id === modelId);
+        this._previousModelId = this.activeModelId;
+        this.activeModelId = modelId;
+        switchModel(modelId);
+        const container = document.getElementById('model-selector');
+        if (container) {
+            container.querySelectorAll('.model-card').forEach((card) => {
+                const active = card.dataset.modelId === modelId;
+                card.classList.toggle('active', active);
+                card.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        }
+        this._updateRecommendedModelPill();
+        const copy = getAppCopy(this.lang);
+        this.announce(`${copy.sections.model}: ${model?.name || modelId}`);
+    }
+
+    _updateRigTelemetry() {
+        const strip = document.getElementById('rig-telemetry-strip');
+        if (!strip) return;
+
+        const lightsSource = this.currentPreset?.lights?.length
+            ? this.currentPreset.lights
+            : this.lightingSystem?.getLights?.() || [];
+        const metrics = computeRigTelemetry(lightsSource, this.activeBackgroundColor);
+        const copy = getAppCopy(this.lang);
+
+        const ratioEl = document.getElementById('telemetry-ratio');
+        const angleEl = document.getElementById('telemetry-angle');
+        const tempEl = document.getElementById('telemetry-temp');
+
+        if (ratioEl) {
+            const hasRatio = metrics.keyToFillRatio !== null;
+            ratioEl.textContent = hasRatio ? `${metrics.keyToFillRatio.toFixed(1)}:1` : '—';
+            ratioEl.classList.toggle('has-ratio', hasRatio);
+        }
+        if (angleEl) {
+            angleEl.textContent =
+                metrics.keyFillAngleSep !== null ? `${metrics.keyFillAngleSep}°` : '—';
+        }
+        if (tempEl) {
+            const parts = [
+                `${metrics.warmCount}${copy.telemetry.warmShort}`,
+                `${metrics.coolCount}${copy.telemetry.coolShort}`
+            ];
+            if (metrics.neutralCount > 0) {
+                parts.push(`${metrics.neutralCount}${copy.telemetry.neutralShort}`);
+            }
+            tempEl.textContent = parts.join(' ');
+            tempEl.title = `${copy.telemetry.warmFull}: ${metrics.warmCount} · ${copy.telemetry.coolFull}: ${metrics.coolCount} · ${copy.telemetry.neutralFull}: ${metrics.neutralCount}`;
         }
     }
 
@@ -623,6 +959,7 @@ export class UI {
         this._syncDiagramToolbar();
         this._updateDiagram();
         this._updateLightsOverview();
+        this._updateRigTelemetry();
 
         const localizedPreset = this._getLocalizedCurrentPreset();
         if (localizedPreset) {
@@ -637,6 +974,10 @@ export class UI {
                 if (activeLight) {
                     const colorInput = document.getElementById('ctrl-color');
                     if (colorInput) colorInput.value = activeLight.color;
+                    const colorVal = document.getElementById('val-color');
+                    if (colorVal && activeLight.color) {
+                        colorVal.textContent = String(activeLight.color).toUpperCase();
+                    }
                 }
             }
         }
@@ -677,21 +1018,25 @@ export class UI {
                 lightness:
                     this.harmonyControls.colorSpace === 'oklch'
                         ? this.harmonyControls.oklchLightness
-                        : this.harmonyControls.lightness
+                        : this.harmonyControls.lightness,
+                selectedLightId: this.selectedLightId
             });
         } else {
             renderDiagram(this._getLocalizedCurrentPreset(), svg, this.lang, {
                 colorSpace: this.harmonyControls.colorSpace,
-                locked: this.harmonyControls.angleLocked
+                locked: this.harmonyControls.angleLocked,
+                selectedLightId: this.selectedLightId
             });
         }
+        this._updateRigTelemetry();
     }
 
     _updateLightsOverview() {
         if (!this.currentPreset) return;
         this.sandboxManager.renderLightsOverview(
             (light) => this.lightControls.selectLight(light, { openMobileDrawer: true }),
-            this.currentPreset?.isSandbox
+            this.currentPreset?.isSandbox,
+            this.selectedLightId
         );
     }
 
@@ -700,6 +1045,7 @@ export class UI {
 
         this._updateLightsOverview();
         this._updateDiagram();
+        this._updateRigTelemetry();
 
         const localizedPreset = this._getLocalizedCurrentPreset();
         const selectedId = newConfig?.id || this.lightControls.selectedLightId;
@@ -873,37 +1219,22 @@ export class UI {
             if (teachOpen && teachPanel) teachPanel.inert = false;
             if (controlsOpen && controlsPanel) controlsPanel.inert = false;
 
-            // Move focus cleanly out of any drawer that is about to become inert
             const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
-            if (!teachOpen && wasTeachOpen && activeEl && teachPanel?.contains(activeEl)) {
-                if (controlsOpen) {
-                    const nextFocus =
-                        controlsPanel?.querySelector(
-                            '#controls-content button:not([disabled]), #controls-content input:not([disabled])'
-                        ) || mobileControlsBtn;
-                    nextFocus?.focus?.();
-                } else {
-                    mobileTeachBtn?.focus?.();
+            const findTeachFocusTarget = () => {
+                const candidate = teachPanel?.querySelector(
+                    '#teach-panel-scroll button:not([disabled]):not(.hidden), #teach-panel-scroll summary, #teach-panel-scroll a[href], #teach-panel-scroll input:not([disabled]), .lesson-nav button:not([disabled])'
+                );
+                if (candidate) return candidate;
+                const heading = teachPanel?.querySelector('.lesson-title');
+                if (heading && !heading.hasAttribute('tabindex')) {
+                    heading.setAttribute('tabindex', '-1');
                 }
-            } else if (
-                !controlsOpen &&
-                wasControlsOpen &&
-                activeEl &&
-                controlsPanel?.contains(activeEl)
-            ) {
-                if (teachOpen) {
-                    const nextFocus =
-                        teachPanel?.querySelector(
-                            'button:not([disabled]), summary, a[href], input:not([disabled])'
-                        ) || mobileTeachBtn;
-                    nextFocus?.focus?.();
-                } else {
-                    mobileControlsBtn?.focus?.();
-                }
-            } else if (restoreTriggerFocus && !teachOpen && !controlsOpen) {
-                if (wasTeachOpen) mobileTeachBtn?.focus?.();
-                else if (wasControlsOpen) mobileControlsBtn?.focus?.();
-            }
+                return heading || mobileTeachBtn;
+            };
+            const findControlsFocusTarget = () =>
+                controlsPanel?.querySelector(
+                    '#controls-content button:not([disabled]):not(.hidden), #controls-content input:not([disabled]), #controls-content select:not([disabled])'
+                ) || mobileControlsBtn;
 
             teachPanel?.classList.toggle('mobile-open', teachOpen);
             controlsPanel?.classList.toggle('mobile-open', controlsOpen);
@@ -912,11 +1243,37 @@ export class UI {
             mobileTeachBtn?.setAttribute('aria-expanded', teachOpen ? 'true' : 'false');
             mobileControlsBtn?.classList.toggle('active', controlsOpen);
             mobileControlsBtn?.setAttribute('aria-expanded', controlsOpen ? 'true' : 'false');
+
+            if (teachOpen) {
+                findTeachFocusTarget()?.focus?.();
+            } else if (controlsOpen) {
+                findControlsFocusTarget()?.focus?.();
+            } else if (
+                restoreTriggerFocus ||
+                (wasTeachOpen &&
+                    activeEl &&
+                    (teachPanel?.contains(activeEl) || activeEl === mobileTeachBtn)) ||
+                (wasControlsOpen &&
+                    activeEl &&
+                    (controlsPanel?.contains(activeEl) || activeEl === mobileControlsBtn))
+            ) {
+                if (wasTeachOpen) mobileTeachBtn?.focus?.();
+                else if (wasControlsOpen) mobileControlsBtn?.focus?.();
+            }
+
             this._syncMobileDrawerInert();
         };
 
-        mobileTeachBtn?.addEventListener('click', () => setMobileDrawer('teach'), { signal });
-        mobileControlsBtn?.addEventListener('click', () => setMobileDrawer('controls'), { signal });
+        mobileTeachBtn?.addEventListener(
+            'click',
+            () => setMobileDrawer('teach', { restoreTriggerFocus: true }),
+            { signal }
+        );
+        mobileControlsBtn?.addEventListener(
+            'click',
+            () => setMobileDrawer('controls', { restoreTriggerFocus: true }),
+            { signal }
+        );
 
         this._syncMobileDrawerInert();
         if (typeof window !== 'undefined') {
@@ -925,6 +1282,13 @@ export class UI {
                 'keydown',
                 (e) => {
                     if (e.key !== 'Escape' || !this._isMobileViewport()) return;
+                    if (
+                        e.defaultPrevented ||
+                        isOnboardingOpen() ||
+                        document.querySelector('dialog[open]')
+                    ) {
+                        return;
+                    }
                     if (
                         teachPanel?.classList.contains('mobile-open') ||
                         controlsPanel?.classList.contains('mobile-open')
@@ -1234,6 +1598,7 @@ export class UI {
                     card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
                 });
             }
+            this._updateRecommendedModelPill();
 
             const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
             const copy = getAppCopy(this.lang);
@@ -1316,6 +1681,7 @@ export class UI {
                 if (customInput) customInput.value = preset.color;
                 this._updateBgCustomHex(preset.color);
                 this._syncBgSwatchActiveState(preset.color);
+                this._updateRigTelemetry();
                 const copy = getAppCopy(this.lang);
                 this.announce(`${copy.sections.background}: ${preset.name}`);
             });
@@ -1335,6 +1701,7 @@ export class UI {
                 setBackdropColor(this.scene, this.environment, e.target.value);
                 this._updateBgCustomHex(e.target.value);
                 this._syncBgSwatchActiveState(e.target.value);
+                this._updateRigTelemetry();
             };
             customInput.addEventListener('input', this._bgCustomColorHandler, {
                 signal: this._abortController.signal
@@ -1383,16 +1750,7 @@ export class UI {
             btn.appendChild(nameEl);
 
             btn.addEventListener('click', () => {
-                this._previousModelId = this.activeModelId;
-                this.activeModelId = model.id;
-                switchModel(model.id);
-                container.querySelectorAll('.model-card').forEach((c) => {
-                    const active = c === btn;
-                    c.classList.toggle('active', active);
-                    c.setAttribute('aria-pressed', active ? 'true' : 'false');
-                });
-                const copy = getAppCopy(this.lang);
-                this.announce(`${copy.sections.model}: ${model.name}`);
+                this._selectModel(model.id);
             });
             container.appendChild(btn);
         });
@@ -1406,8 +1764,14 @@ export class UI {
             appEvents.off('modelLoadError', this._onModelLoadError);
             this._onModelLoadError = null;
         }
+        if (this._onResetLessonLights) {
+            appEvents.off('resetLessonLights', this._onResetLessonLights);
+            this._onResetLessonLights = null;
+        }
         this._detachExportLightDismiss?.();
         this._detachExportLightDismiss = null;
+        this._detachShortcutsLightDismiss?.();
+        this._detachShortcutsLightDismiss = null;
         if (this._bgCustomColorInput && this._bgCustomColorHandler) {
             this._bgCustomColorInput.removeEventListener('input', this._bgCustomColorHandler);
             this._bgCustomColorInput = null;

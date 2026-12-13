@@ -68,20 +68,6 @@
       </defs>
     </svg>
 
-    <main
-      id="studio-main"
-      class="studio-main"
-      tabindex="-1"
-      data-i18n-aria="a11y.mainLandmark"
-      aria-label="Espacio de trabajo 3D"
-    >
-      <canvas
-        id="scene-canvas"
-        role="img"
-        aria-label="Escena 3D interactiva de teoría del color e iluminación"
-      ></canvas>
-    </main>
-
     <div id="app">
       <div
         id="studio-sr-announcer"
@@ -299,7 +285,7 @@
           id="progress-bar"
           role="progressbar"
           aria-valuemin="1"
-          aria-valuemax="8"
+          aria-valuemax="9"
           aria-valuenow="1"
           data-i18n-aria="a11y.progressLabel"
           aria-label="Progreso de lecciones"
@@ -307,6 +293,20 @@
           <div class="progress-fill" id="progress-fill"></div>
         </div>
       </header>
+
+      <main
+        id="studio-main"
+        class="studio-main"
+        tabindex="-1"
+        data-i18n-aria="a11y.mainLandmark"
+        aria-label="Espacio de trabajo 3D"
+      >
+        <canvas
+          id="scene-canvas"
+          role="img"
+          aria-label="Escena 3D interactiva de teoría del color e iluminación"
+        ></canvas>
+      </main>
 
       <!-- Teaching Panel -->
       <aside
@@ -374,6 +374,24 @@
               <span class="label-text" data-i18n="sections.goal">Tu Objetivo</span>
             </h3>
             <p id="goal-text">Aprende teoría del color de forma interactiva.</p>
+            <button type="button" class="recommended-model-pill hidden" id="btn-recommended-model">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+                <path d="m2 17 10 5 10-5" />
+                <path d="m2 12 10 5 10-5" />
+              </svg>
+              <span id="recommended-model-label"></span>
+            </button>
           </div>
 
           <div class="observe-section">
@@ -613,6 +631,28 @@
               <span class="label-text" data-i18n="sections.lights">Luces en Escena</span>
               <span class="light-drag-hint" data-i18n="sandbox.dragHint">Arrastra en 3D</span>
             </h3>
+            <div
+              class="rig-telemetry-strip"
+              id="rig-telemetry-strip"
+              role="group"
+              data-i18n-aria="telemetry.groupLabel"
+              aria-label="Telemetría del rig de iluminación"
+            >
+              <span class="telemetry-item">
+                <span class="telemetry-label" data-i18n="telemetry.ratio">P/R</span>
+                <span class="telemetry-value telemetry-ratio" id="telemetry-ratio">—</span>
+              </span>
+              <span class="telemetry-sep" aria-hidden="true">·</span>
+              <span class="telemetry-item">
+                <span class="telemetry-label" data-i18n="telemetry.angle">Áng</span>
+                <span class="telemetry-value" id="telemetry-angle">—</span>
+              </span>
+              <span class="telemetry-sep" aria-hidden="true">·</span>
+              <span class="telemetry-item">
+                <span class="telemetry-label" data-i18n="telemetry.temp">Temp</span>
+                <span class="telemetry-value" id="telemetry-temp">—</span>
+              </span>
+            </div>
             <div class="lights-list" id="lights-overview-list"></div>
             <div class="sandbox-toolbar hidden" id="sandbox-toolbar">
               <h4 class="section-label small">
@@ -877,7 +917,15 @@
                 </svg>
                 <span id="btn-ab-save-label" data-i18n="abCompare.save">Guardar A</span>
               </button>
-              <button type="button" class="ab-btn" id="btn-ab-toggle" aria-pressed="false" disabled>
+              <button
+                type="button"
+                class="ab-btn"
+                id="btn-ab-toggle"
+                data-i18n-aria="abCompare.compare"
+                aria-label="Comparar A↔B"
+                aria-pressed="false"
+                disabled
+              >
                 <svg
                   width="16"
                   height="16"
@@ -897,6 +945,30 @@
                 <span id="btn-ab-toggle-label" data-i18n="abCompare.compare">Comparar A↔B</span>
               </button>
             </div>
+            <button
+              type="button"
+              class="reset-lesson-btn"
+              id="btn-reset-lesson"
+              data-i18n-title="lessonReset.title"
+              title="Restablecer luces, armonía, fondo y exposición de esta lección (Shift+R)"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span data-i18n="lessonReset.button">Restablecer luces</span>
+              <kbd class="kbd-hint" aria-hidden="true">Shift+R</kbd>
+            </button>
           </div>
 
           <div class="control-section" id="harmony-controls-section">
@@ -1143,8 +1215,137 @@
       <!-- Universal Footer -->
       <footer class="copyright-footer">
         <span data-i18n="footer.by">Desarrollado por</span> <strong>Néstor De León</strong> ·
-        <span data-i18n="footer.for">Laboratorio abierto bajo licencia MIT</span>
+        <span data-i18n="footer.for">Laboratorio abierto bajo licencia MIT</span> ·
+        <button
+          type="button"
+          class="footer-shortcuts-btn"
+          id="btn-shortcuts-footer"
+          data-i18n-title="shortcutsModal.title"
+          data-i18n-aria="shortcutsModal.openAria"
+          title="Atajos de Teclado"
+          aria-label="Abrir atajos de teclado"
+        >
+          <kbd>?</kbd>
+        </button>
       </footer>
+
+      <!-- Keyboard Shortcuts Dialog -->
+      <dialog
+        id="shortcuts-modal"
+        class="modal shortcuts-modal"
+        closedby="any"
+        aria-labelledby="shortcuts-modal-title"
+      >
+        <div class="modal-header">
+          <h2 id="shortcuts-modal-title" data-i18n="shortcutsModal.title">Atajos de Teclado</h2>
+          <button
+            type="button"
+            class="modal-close"
+            id="shortcuts-modal-close"
+            data-i18n-aria="shortcutsModal.closeAria"
+            aria-label="Cerrar atajos de teclado"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body shortcuts-body">
+          <section class="shortcuts-group">
+            <h3 class="section-label small" data-i18n="shortcutsModal.studioHeading">Estudio</h3>
+            <dl class="shortcuts-list">
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.prevNext">Izq / Der</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.prevNext">Cambiar de lección</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.lessons">1–9</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.lessons">Ir directamente a una lección</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.resetCamera">R</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.resetCamera">Restablecer órbita de cámara</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.resetLesson">Shift + R</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.resetLesson">Restablecer luces de la lección</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.mono">M</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.mono">Alternar modo Mono (escala de grises)</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.saveA">A</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.saveA">Guardar instantánea A</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.compareAb">B</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.compareAb">Comparar instantánea A↔B</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.openShortcuts">?</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.openShortcuts">Mostrar atajos de teclado</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.escape">Esc</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.escape">Cerrar diálogo o panel móvil</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="shortcuts-group">
+            <h3 class="section-label small" data-i18n="shortcutsModal.wheelHeading">
+              Rueda Cromática y Rig
+            </h3>
+            <dl class="shortcuts-list">
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.wheelNudge">Flechas</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.wheelNudge">Ajustar matiz o ángulo paso fino</dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.wheelCoarse">Shift + Flechas</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.wheelCoarse">
+                  Ajustar matiz o ángulo paso amplio
+                </dd>
+              </div>
+              <div class="shortcut-row">
+                <dt><kbd data-i18n="shortcutsModal.keys.wheelHomeEnd">Home / End</kbd></dt>
+                <dd data-i18n="shortcutsModal.desc.wheelHomeEnd">
+                  Ir al inicio o final (0° / 359°)
+                </dd>
+              </div>
+              <div class="shortcut-row">
+                <dt>
+                  <kbd data-i18n="shortcutsModal.keys.rigRadius">Alt + Arr/Abj · PgUp/PgDn</kbd>
+                </dt>
+                <dd data-i18n="shortcutsModal.desc.rigRadius">Acercar o alejar luz en el rig</dd>
+              </div>
+            </dl>
+          </section>
+
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-ghost"
+              id="btn-shortcuts-done"
+              data-i18n="shortcutsModal.close"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       <!-- Practice Export Dialog -->
       <dialog
@@ -1449,7 +1650,7 @@
                   <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
                 </svg>
               </span>
-              <span data-i18n="features.0.label">8 Lecciones</span>
+              <span data-i18n="features.0.label">9 Lecciones</span>
             </div>
             <div class="feature">
               <span class="feature-icon" aria-hidden="true">
@@ -1515,6 +1716,15 @@
                 <path d="m12 5 7 7-7 7" />
               </svg>
             </span>
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs onboarding-shortcuts-btn"
+            id="btn-onboarding-shortcuts"
+          >
+            <kbd>?</kbd>
+            <span data-i18n="shortcutsModal.trigger">Atajos de teclado</span>
           </button>
 
           <p class="onboarding-hint" data-i18n="onboarding.hint">

@@ -9,6 +9,8 @@ import { LessonNavigator } from '../src/ui/LessonNavigator.js';
 import { LightControls } from '../src/ui/LightControls.js';
 import { SandboxManager } from '../src/ui/SandboxManager.js';
 import { getAppCopy } from '../src/localization.js';
+import { getPresetNames } from '../src/presets.js';
+import { computeRigTelemetry } from '../src/utils/rig-metrics.js';
 import { appEvents } from '../src/utils/events.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -1170,27 +1172,28 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
         appEvents.off('requestRender', onRender);
     });
 
-    it('LessonNavigator handles 1-8, R reset, modifier/editable/dialog blocking, Arrow bounds, nav buttons, progress ARIA, and destroy() on dots/buttons/keydown', () => {
+    it('LessonNavigator handles 1-9, R camera reset vs Shift+R lesson reset, modifier/editable/dialog blocking, Arrow bounds, nav buttons, progress ARIA, and destroy() on dots/buttons/keydown', () => {
         document.getElementById('onboarding').classList.add('hidden');
         let lang = 'es';
         const onLessonLoad = vi.fn();
         const resetSpy = vi.fn();
+        const resetLessonSpy = vi.fn();
         appEvents.on('resetControls', resetSpy);
+        appEvents.on('resetLessonLights', resetLessonSpy);
 
-        const names = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8'];
+        const names = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'];
         const nav = new LessonNavigator(names, onLessonLoad, () => lang);
 
         try {
-            // Number shortcuts 1-8
+            // Number shortcuts 1-9
             document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: '8', bubbles: true }));
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: '9', bubbles: true }));
             expect(onLessonLoad).toHaveBeenNthCalledWith(1, 0);
-            expect(onLessonLoad).toHaveBeenNthCalledWith(2, 7);
+            expect(onLessonLoad).toHaveBeenNthCalledWith(2, 8);
 
             // Out-of-range & modified keys ignored
             onLessonLoad.mockClear();
             document.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }));
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: '9', bubbles: true }));
             document.dispatchEvent(
                 new KeyboardEvent('keydown', { key: '2', ctrlKey: true, bubbles: true })
             );
@@ -1202,22 +1205,41 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
             );
             expect(onLessonLoad).not.toHaveBeenCalled();
             expect(resetSpy).not.toHaveBeenCalled();
+            expect(resetLessonSpy).not.toHaveBeenCalled();
 
-            // R / r emits resetControls unless in editable or open dialog
+            // R / r without shiftKey emits resetControls ONLY; Shift+R / Shift+r emits resetLessonLights ONLY
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'R', bubbles: true }));
+            expect(resetSpy).toHaveBeenCalledTimes(2);
+            expect(resetLessonSpy).not.toHaveBeenCalled();
+
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'R', shiftKey: true, bubbles: true })
+            );
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'r', shiftKey: true, bubbles: true })
+            );
+            expect(resetLessonSpy).toHaveBeenCalledTimes(2);
             expect(resetSpy).toHaveBeenCalledTimes(2);
 
             const inputEl = document.createElement('input');
             document.body.appendChild(inputEl);
             inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+            inputEl.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'R', shiftKey: true, bubbles: true })
+            );
             expect(resetSpy).toHaveBeenCalledTimes(2);
+            expect(resetLessonSpy).toHaveBeenCalledTimes(2);
             inputEl.remove();
 
             const dialog = document.getElementById('export-modal');
             dialog.setAttribute('open', '');
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'R', shiftKey: true, bubbles: true })
+            );
             expect(resetSpy).toHaveBeenCalledTimes(2);
+            expect(resetLessonSpy).toHaveBeenCalledTimes(2);
             dialog.removeAttribute('open');
 
             // Arrow bounds
@@ -1227,7 +1249,7 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
             );
             expect(onLessonLoad).not.toHaveBeenCalled();
 
-            nav.index = 7;
+            nav.index = 8;
             document.dispatchEvent(
                 new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
             );
@@ -1235,7 +1257,7 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
             document.dispatchEvent(
                 new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })
             );
-            expect(onLessonLoad).toHaveBeenCalledWith(6);
+            expect(onLessonLoad).toHaveBeenCalledWith(7);
 
             // updateNavigation disabled states, aria-current, and prev/next/dot clicks
             nav.updateNavigation(0);
@@ -1245,10 +1267,10 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
             expect(dots[0].getAttribute('aria-current')).toBe('step');
             expect(dots[1].getAttribute('aria-current')).toBe('false');
 
-            nav.updateNavigation(7);
+            nav.updateNavigation(8);
             expect(document.getElementById('btn-prev').disabled).toBe(false);
             expect(document.getElementById('btn-next').disabled).toBe(true);
-            expect(dots[7].getAttribute('aria-current')).toBe('step');
+            expect(dots[8].getAttribute('aria-current')).toBe('step');
 
             onLessonLoad.mockClear();
             nav.index = 3;
@@ -1262,29 +1284,39 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
 
             // updateProgress ES & EN
             nav.updateProgress(2);
-            expect(document.getElementById('progress-fill').style.width).toBe('37.5%');
+            expect(parseFloat(document.getElementById('progress-fill').style.width)).toBeCloseTo(
+                33.33,
+                1
+            );
             const bar = document.getElementById('progress-bar');
             expect(bar.getAttribute('aria-valuenow')).toBe('3');
-            expect(bar.getAttribute('aria-valuetext')).toBe('Lección 3 de 8');
+            expect(bar.getAttribute('aria-valuemax')).toBe('9');
+            expect(bar.getAttribute('aria-valuetext')).toBe('Lección 3 de 9');
 
             lang = 'en';
             nav.updateProgress(2);
-            expect(bar.getAttribute('aria-valuetext')).toBe('Lesson 3 of 8');
+            expect(bar.getAttribute('aria-valuetext')).toBe('Lesson 3 of 9');
 
             // destroy() detaches keydown, prev/next, AND lesson-dot click listeners
             onLessonLoad.mockClear();
             resetSpy.mockClear();
+            resetLessonSpy.mockClear();
             nav.destroy();
             document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true }));
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'R', shiftKey: true, bubbles: true })
+            );
             document.getElementById('btn-prev').click();
             document.getElementById('btn-next').click();
             dots[0].click();
             expect(onLessonLoad).not.toHaveBeenCalled();
             expect(resetSpy).not.toHaveBeenCalled();
+            expect(resetLessonSpy).not.toHaveBeenCalled();
         } finally {
             nav.destroy();
             appEvents.off('resetControls', resetSpy);
+            appEvents.off('resetLessonLights', resetLessonSpy);
         }
     });
 
@@ -1341,7 +1373,7 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
         // 2) Full UI sandbox flow: add, duplicate, delete unselected (keeps selection), delete selected (clears UI)
         const { ui, lightingSystem: uiLs } = createStudioUi({ embed: true, language: 'es' });
         try {
-            await ui.loadLesson(7); // sandbox lesson
+            await ui.loadLesson(getPresetNames().indexOf('sandbox')); // sandbox lesson
             expect(ui.currentPreset.isSandbox).toBe(true);
 
             // Add light via sandbox button -> auto-selected
@@ -1713,5 +1745,424 @@ describe('Wave 3 Deep Studio Coverage — LightControls, LessonNavigator, Sandbo
             ui.destroy();
             errConsole.mockRestore();
         }
+    });
+});
+
+describe('Wave 4 Studio UX & A11y — rig-metrics, shortcuts modal, Shift+R, M/A/B, telemetry, recommended model & mobile focus', () => {
+    let replaceStateSpy;
+    const createdUis = [];
+
+    beforeEach(() => {
+        localStorage.clear();
+        mountStudioDom();
+        window.matchMedia = createMockMatchMedia({});
+        replaceStateSpy = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        while (createdUis.length) createdUis.pop().destroy();
+        replaceStateSpy.mockRestore();
+        vi.restoreAllMocks();
+    });
+
+    function createStudioUi(options = {}) {
+        const lightingSystem = createMockLightingSystem();
+        const scene = { background: null, fog: null };
+        const renderer = { toneMappingExposure: 1.5 };
+        const environment = {
+            ground: { material: { color: { set: vi.fn() } } },
+            backdrop: { material: { color: { set: vi.fn() } } },
+            ambientLight: { color: { set: vi.fn() } }
+        };
+        const ui = new UI(lightingSystem, scene, renderer, environment, options);
+        createdUis.push(ui);
+        return { ui, lightingSystem, renderer };
+    }
+
+    it('computeRigTelemetry is pure (zero Three.js or AiTutor imports) and computes weighted illuminance, ratio, angle separation, and temperature counts', () => {
+        const rigMetricsSource = readFileSync(resolve(ROOT, 'src/utils/rig-metrics.js'), 'utf8');
+        expect(rigMetricsSource).not.toMatch(/from\s+['"]three['"]/);
+        expect(rigMetricsSource).not.toMatch(/AiTutor/);
+
+        const single = computeRigTelemetry([
+            {
+                id: 'solo',
+                type: 'key',
+                color: '#ffffff',
+                intensity: 2.0,
+                position: { x: 0, y: 1.6, z: 2.0 }
+            }
+        ]);
+        expect(single.keyToFillRatio).toBeNull();
+        expect(single.keyFillAngleSep).toBeNull();
+        expect(single.neutralCount).toBe(1);
+        expect(single.warmCount).toBe(0);
+        expect(single.coolCount).toBe(0);
+        expect(single.lights[0].effectiveIlluminance).toBeGreaterThan(0);
+
+        const dual = computeRigTelemetry(
+            [
+                {
+                    id: 'k',
+                    type: 'key',
+                    color: '#ff9944',
+                    intensity: 3.0,
+                    position: { x: 2, y: 2.6, z: 2 }
+                },
+                {
+                    id: 'f',
+                    type: 'fill',
+                    color: '#4499ff',
+                    intensity: 1.0,
+                    position: { x: -2, y: 1.6, z: 2 }
+                },
+                {
+                    id: 'off',
+                    type: 'rim',
+                    color: '#ff0000',
+                    intensity: 5.0,
+                    enabled: false,
+                    position: { x: 0, y: 2, z: -2 }
+                }
+            ],
+            '#080810'
+        );
+        expect(dual.enabledCount).toBe(2);
+        expect(dual.keyToFillRatio).toBeGreaterThan(1);
+        expect(dual.keyFillAngleSep).toBe(90);
+        expect(dual.warmCount).toBe(1);
+        expect(dual.coolCount).toBe(1);
+        expect(dual.neutralCount).toBe(0);
+
+        // Directional light ignores distance attenuation (decay = 0)
+        const dirNear = computeRigTelemetry([
+            {
+                id: 'd1',
+                type: 'directional',
+                color: '#ffffff',
+                intensity: 1,
+                position: { x: 0, y: 2.6, z: 1 }
+            }
+        ]);
+        const dirFar = computeRigTelemetry([
+            {
+                id: 'd2',
+                type: 'directional',
+                color: '#ffffff',
+                intensity: 1,
+                position: { x: 0, y: 10, z: 10 }
+            }
+        ]);
+        expect(dirNear.lights[0].effectiveIlluminance).toBeCloseTo(
+            dirFar.lights[0].effectiveIlluminance,
+            4
+        );
+    });
+
+    it('updates index.html for 9 lessons, zero header clutter, skip-link DOM order, shortcuts modal, telemetry strip, recommended model pill, and CSS a11y fixes', () => {
+        const parsedDoc = new DOMParser().parseFromString(indexHtml, 'text/html');
+
+        // 9 lessons metadata
+        expect(parsedDoc.getElementById('progress-bar')?.getAttribute('aria-valuemax')).toBe('9');
+        expect(indexHtml).toContain('9 Lecciones');
+        expect(getAppCopy('es').features[0].label).toBe('9 Lecciones');
+        expect(getAppCopy('en').features[0].label).toBe('9 Lessons');
+
+        // Zero header clutter: .header-right still has exactly 5 direct children (language-switch + 4 icon-buttons)
+        const headerRight = parsedDoc.querySelector('.header-right');
+        expect(headerRight?.children.length).toBe(5);
+        expect(headerRight?.querySelectorAll('.icon-button').length).toBe(4);
+
+        // Skip-link DOM order: <header> appears before <main id="studio-main"> so Tab->Enter skips header controls
+        const headerEl = parsedDoc.querySelector('header.app-header');
+        const mainEl = parsedDoc.querySelector('main#studio-main');
+        expect(
+            Boolean(headerEl.compareDocumentPosition(mainEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ).toBe(true);
+        expect(styleCss).toMatch(
+            /\.studio-main:focus-visible\s*\{[\s\S]*?outline:\s*2px solid var\(--accent-brass\)/
+        );
+
+        // Shortcuts dialog & triggers
+        const shortcutsModal = parsedDoc.getElementById('shortcuts-modal');
+        expect(shortcutsModal?.tagName).toBe('DIALOG');
+        expect(shortcutsModal?.getAttribute('closedby')).toBe('any');
+        expect(shortcutsModal?.getAttribute('aria-labelledby')).toBe('shortcuts-modal-title');
+        expect(parsedDoc.getElementById('shortcuts-modal-title')?.tagName).toBe('H2');
+        expect(parsedDoc.querySelector('#onboarding #btn-onboarding-shortcuts')).not.toBeNull();
+        expect(parsedDoc.querySelector('.copyright-footer #btn-shortcuts-footer')).not.toBeNull();
+
+        // Lesson reset button, telemetry strip, recommended model pill
+        expect(parsedDoc.querySelector('#ab-compare-section #btn-reset-lesson')).not.toBeNull();
+        const telemetryStrip = parsedDoc.querySelector('.lights-overview #rig-telemetry-strip');
+        const lightsList = parsedDoc.querySelector('.lights-overview #lights-overview-list');
+        expect(telemetryStrip).not.toBeNull();
+        expect(
+            Boolean(
+                telemetryStrip.compareDocumentPosition(lightsList) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+            )
+        ).toBe(true);
+        expect(parsedDoc.querySelector('#teach-panel #btn-recommended-model')).not.toBeNull();
+
+        // CSS A11y & 390px fixes
+        expect(styleCss).toMatch(/\.ab-btn\s+svg\s*\{[\s\S]*?flex-shrink:\s*0/);
+        expect(styleCss).toMatch(
+            /\.ab-btn\s*>\s*span\s*\{[\s\S]*?min-width:\s*0[\s\S]*?overflow:\s*hidden[\s\S]*?text-overflow:\s*ellipsis/
+        );
+        expect(styleCss).toMatch(/\.harmony-swatch-chip\s*\{[\s\S]*?flex:\s*1\s+1\s+108px/);
+        expect(styleCss).toMatch(
+            /\.swatch-gamut-badge\s*\{[\s\S]*?max-width:\s*100%[\s\S]*?overflow:\s*hidden[\s\S]*?text-overflow:\s*ellipsis/
+        );
+        expect(styleCss).toMatch(/\.rig-telemetry-strip\s*\{[\s\S]*?font-size:\s*11px/);
+        expect(styleCss).toMatch(/\.rig-telemetry-strip\s*\{[\s\S]*?tabular-nums/);
+    });
+
+    it('opens #shortcuts-modal via ?, footer button, and onboarding trigger (closing onboarding first) with focus restore and input/dialog guards', () => {
+        const { ui } = createStudioUi({ embed: true, language: 'es' });
+        const dialog = document.getElementById('shortcuts-modal');
+        const showModalSpy = vi.fn(function () {
+            this.setAttribute('open', '');
+        });
+        const closeSpy = vi.fn(function () {
+            this.removeAttribute('open');
+            this.dispatchEvent(new Event('close'));
+        });
+        dialog.showModal = showModalSpy;
+        dialog.close = closeSpy;
+
+        // 1) Pressing ? opens modal and restores focus on close
+        const helpBtn = document.getElementById('btn-help');
+        helpBtn.focus();
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', {
+                key: '?',
+                shiftKey: true,
+                bubbles: true,
+                cancelable: true
+            })
+        );
+        expect(showModalSpy).toHaveBeenCalledTimes(1);
+        expect(dialog.hasAttribute('open')).toBe(true);
+        expect(document.activeElement).toBe(document.getElementById('shortcuts-modal-close'));
+
+        document.getElementById('shortcuts-modal-close').click();
+        expect(closeSpy).toHaveBeenCalledTimes(1);
+        expect(dialog.hasAttribute('open')).toBe(false);
+        expect(document.activeElement).toBe(helpBtn);
+
+        // 2) Guarded inside input, open dialog, onboarding, or with ctrl/meta/alt
+        showModalSpy.mockClear();
+        const input = document.createElement('input');
+        document.body.appendChild(input);
+        input.dispatchEvent(
+            new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true })
+        );
+        input.remove();
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { key: '?', ctrlKey: true, bubbles: true })
+        );
+        document.getElementById('onboarding').classList.remove('hidden');
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true })
+        );
+        expect(showModalSpy).not.toHaveBeenCalled();
+
+        // 3) Trigger inside #onboarding closes onboarding before showModal() and restores focus to #btn-help
+        document.getElementById('btn-onboarding-shortcuts').click();
+        expect(isOnboardingOpen()).toBe(false);
+        expect(dialog.hasAttribute('open')).toBe(true);
+        document.getElementById('shortcuts-modal-close').click();
+        expect(document.activeElement).toBe(helpBtn);
+
+        // 4) Footer button trigger opens modal and restores focus to footer button
+        const footerBtn = document.getElementById('btn-shortcuts-footer');
+        footerBtn.focus();
+        footerBtn.click();
+        expect(dialog.hasAttribute('open')).toBe(true);
+        document.getElementById('shortcuts-modal-close').click();
+        expect(document.activeElement).toBe(footerBtn);
+
+        expect(ui._detachShortcutsLightDismiss).toEqual(expect.any(Function));
+    });
+
+    it('resetLessonLights() restores canonical lesson lights, harmony, exposure, and backdrop via Shift+R or #btn-reset-lesson without emitting resetControls', async () => {
+        const { ui, lightingSystem, renderer } = createStudioUi({ embed: true, language: 'es' });
+        const resetControlsSpy = vi.fn();
+        appEvents.on('resetControls', resetControlsSpy);
+
+        try {
+            await ui.loadLesson(0);
+            const originalKeyColor = ui.currentPreset.lights[0].color;
+
+            // Mutate lights, harmony, exposure, and backdrop
+            ui.currentPreset.lights[0].color = '#010203';
+            ui.harmonyControls.angleLocked = false;
+            ui.harmonyControls.syncBackdrop = true;
+            ui.harmonyControls.customHues = [10, 20, 30];
+            ui.activeBackgroundColor = '#332211';
+            renderer.toneMappingExposure = 0.8;
+            document.getElementById('exposure').value = '0.8';
+
+            lightingSystem.transitionToPreset.mockClear();
+
+            // Shift+R triggers lesson reset, NOT camera resetControls
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'R',
+                    shiftKey: true,
+                    bubbles: true,
+                    cancelable: true
+                })
+            );
+            expect(resetControlsSpy).not.toHaveBeenCalled();
+            expect(ui.currentPreset.lights[0].color).toBe(originalKeyColor);
+            expect(ui.harmonyControls.angleLocked).toBe(true);
+            expect(ui.harmonyControls.syncBackdrop).toBe(false);
+            expect(ui.harmonyControls.customHues).toBeNull();
+            expect(ui.activeBackgroundColor).toBe('#080810');
+            expect(renderer.toneMappingExposure).toBe(1.5);
+            expect(document.getElementById('exposure').value).toBe('1.5');
+            expect(document.getElementById('exposure-val').textContent).toBe('1.50');
+            expect(
+                document.getElementById('studio-sr-announcer').textContent.length
+            ).toBeGreaterThan(0);
+
+            // Button click also resets
+            ui.currentPreset.lights[0].color = '#ff00ff';
+            document.getElementById('btn-reset-lesson').click();
+            expect(ui.currentPreset.lights[0].color).toBe(originalKeyColor);
+        } finally {
+            appEvents.off('resetControls', resetControlsSpy);
+        }
+    });
+
+    it('supports M mono toggle restoring prior CVD mode and Studio A/B shortcuts with stable toggle aria-label', async () => {
+        const { ui } = createStudioUi({ embed: true, language: 'en' });
+        await ui.loadLesson(0);
+
+        // Protanopia -> M -> Mono -> M -> Protanopia
+        ui.setCvdMode('protanopia');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+        expect(ui.activeCvdMode).toBe('monochrome');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'M', bubbles: true }));
+        expect(ui.activeCvdMode).toBe('protanopia');
+
+        // Modifiers / editable targets ignore M/A/B
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'm', shiftKey: true, bubbles: true })
+        );
+        expect(ui.activeCvdMode).toBe('protanopia');
+
+        // A saves snapshot A, B toggles A/B, and toggle button aria-label stays stable
+        const toggleBtn = document.getElementById('btn-ab-toggle');
+        const stableAriaLabel = toggleBtn.getAttribute('aria-label');
+        expect(stableAriaLabel).toBeTruthy();
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        expect(ui._snapshotA).not.toBeNull();
+        expect(toggleBtn.disabled).toBe(false);
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
+        expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+        expect(toggleBtn.getAttribute('aria-label')).toBe(stableAriaLabel);
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', bubbles: true }));
+        expect(toggleBtn.getAttribute('aria-pressed')).toBe('false');
+        expect(toggleBtn.getAttribute('aria-label')).toBe(stableAriaLabel);
+    });
+
+    it('updates #rig-telemetry-strip live, renders #btn-recommended-model without auto-fetching, and passes selectedLightId to diagram & overview', async () => {
+        const { ui } = createStudioUi({ embed: true, language: 'es' });
+        await ui.loadLesson(0);
+
+        // Multi-light lesson displays ratio, angle, and temp counts
+        expect(document.getElementById('telemetry-ratio').textContent).toMatch(/^\d+\.\d:1$/);
+        expect(document.getElementById('telemetry-angle').textContent).toMatch(/^\d+°$/);
+        expect(document.getElementById('telemetry-temp').textContent.length).toBeGreaterThan(0);
+
+        // Single-light sandbox shows em-dash for ratio & angle
+        await ui.loadLesson(getPresetNames().indexOf('sandbox'));
+        expect(document.getElementById('telemetry-ratio').textContent).toBe('—');
+        expect(document.getElementById('telemetry-angle').textContent).toBe('—');
+
+        // Recommended model pill shows when preset.recommendedModel !== activeModelId and hides after click
+        const recBtn = document.getElementById('btn-recommended-model');
+        expect(recBtn.classList.contains('hidden')).toBe(true);
+        ui.currentPreset.recommendedModel = 'oklch_solid';
+        ui._updateRecommendedModelPill();
+        expect(recBtn.classList.contains('hidden')).toBe(false);
+        expect(recBtn.textContent).toContain('OKLCH');
+        expect(ui.activeModelId).not.toBe('oklch_solid');
+
+        recBtn.click();
+        expect(ui.activeModelId).toBe('oklch_solid');
+        expect(recBtn.classList.contains('hidden')).toBe(true);
+        expect(
+            document
+                .querySelector('#model-selector .model-card[data-model-id="oklch_solid"]')
+                ?.getAttribute('aria-pressed')
+        ).toBe('true');
+
+        // Passes selectedLightId to colorWheel.setState and sandboxManager.renderLightsOverview
+        const setStateSpy = vi.spyOn(ui.colorWheel, 'setState');
+        const overviewSpy = vi.spyOn(ui.sandboxManager, 'renderLightsOverview');
+        ui.lightControls.selectedLightId = ui.currentPreset.lights[0].id;
+        ui._updateDiagram();
+        ui._updateLightsOverview();
+        expect(setStateSpy).toHaveBeenCalledWith(
+            expect.objectContaining({ selectedLightId: ui.currentPreset.lights[0].id })
+        );
+        expect(overviewSpy).toHaveBeenCalledWith(
+            expect.any(Function),
+            ui.currentPreset.isSandbox,
+            ui.currentPreset.lights[0].id
+        );
+    });
+
+    it('moves focus into mobile drawers from #mobile-panel-bar and keeps background mobile drawer open when Escape dismisses a modal or onboarding', () => {
+        window.matchMedia = createMockMatchMedia({ '(max-width: 960px)': true });
+        createStudioUi({ embed: true });
+
+        const teachPanel = document.getElementById('teach-panel');
+        const controlsPanel = document.getElementById('controls-panel');
+        const mobileTeachBtn = document.getElementById('mobile-btn-teach');
+        const mobileControlsBtn = document.getElementById('mobile-btn-controls');
+
+        // Opening teach drawer from #mobile-panel-bar moves focus inside #teach-panel
+        mobileTeachBtn.focus();
+        mobileTeachBtn.click();
+        expect(teachPanel.classList.contains('mobile-open')).toBe(true);
+        expect(teachPanel.contains(document.activeElement)).toBe(true);
+
+        // Switching to controls drawer moves focus inside #controls-panel
+        mobileControlsBtn.click();
+        expect(controlsPanel.classList.contains('mobile-open')).toBe(true);
+        expect(controlsPanel.contains(document.activeElement)).toBe(true);
+
+        // Toggling controls drawer closed returns focus to #mobile-btn-controls
+        mobileControlsBtn.click();
+        expect(controlsPanel.classList.contains('mobile-open')).toBe(false);
+        expect(document.activeElement).toBe(mobileControlsBtn);
+
+        // Open teach drawer, then open a dialog -> Escape must NOT close the background drawer
+        mobileTeachBtn.click();
+        expect(teachPanel.classList.contains('mobile-open')).toBe(true);
+        const exportModal = document.getElementById('export-modal');
+        exportModal.setAttribute('open', '');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(teachPanel.classList.contains('mobile-open')).toBe(true);
+        exportModal.removeAttribute('open');
+
+        // Same while #onboarding is open
+        document.getElementById('onboarding').classList.remove('hidden');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(teachPanel.classList.contains('mobile-open')).toBe(true);
+        document.getElementById('onboarding').classList.add('hidden');
+
+        // Second Escape with no modal/onboarding closes drawer and returns focus to #mobile-btn-teach
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(teachPanel.classList.contains('mobile-open')).toBe(false);
+        expect(document.activeElement).toBe(mobileTeachBtn);
     });
 });

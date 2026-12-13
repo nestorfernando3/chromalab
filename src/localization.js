@@ -63,10 +63,30 @@ const COPY = {
             save: 'Guardar A',
             saved: 'A guardado',
             compare: 'Comparar A↔B',
-            viewingA: 'Viendo A (volver a B)',
+            viewingA: 'Viendo A',
             announceSaved: 'Estado A guardado',
             announceViewingA: 'Comparación A/B: mostrando estado A',
             announceViewingB: 'Comparación A/B: mostrando estado B'
+        },
+        lessonReset: {
+            button: 'Restablecer luces',
+            title: 'Restablecer luces, armonía, fondo y exposición de esta lección (Shift+R)',
+            announce: 'Luces y parámetros de la lección restablecidos'
+        },
+        telemetry: {
+            groupLabel: 'Telemetría del rig de iluminación',
+            ratio: 'P/R',
+            angle: 'Áng',
+            temp: 'Temp',
+            warmShort: 'C',
+            coolShort: 'F',
+            neutralShort: 'N',
+            warmFull: 'Cálidas',
+            coolFull: 'Frías',
+            neutralFull: 'Neutras'
+        },
+        recommendedModel: {
+            cta: 'Probar modelo: {model}'
         },
         diagram: {
             lockTitle: 'Bloquear ángulos de armonía',
@@ -123,7 +143,7 @@ const COPY = {
             intro: 'Aprende teoría del color observando antes de nombrar: mira en 3D cómo la armonía, la temperatura y la dirección de la luz transforman lo que ves, y ponlo a prueba en el Apartamento 4A.',
             hint: 'Usa las flechas izquierda y derecha del teclado para cambiar de lección'
         },
-        features: [{ label: '8 Lecciones' }, { label: 'HSL y OKLCH' }, { label: 'Acceso Abierto' }],
+        features: [{ label: '9 Lecciones' }, { label: 'HSL y OKLCH' }, { label: 'Acceso Abierto' }],
         loader: 'Preparando el laboratorio...',
         sandbox: {
             addSpot: 'Spot',
@@ -181,6 +201,45 @@ const COPY = {
             clearKey: 'Borrar clave',
             offlineBtn: 'Actualizar autocrítica local',
             askBtn: 'Consultar Tutor Gemini'
+        },
+        shortcutsModal: {
+            title: 'Atajos de Teclado',
+            closeAria: 'Cerrar atajos de teclado',
+            close: 'Cerrar',
+            openAria: 'Abrir atajos de teclado',
+            trigger: 'Atajos de teclado',
+            studioHeading: 'Estudio',
+            wheelHeading: 'Rueda Cromática y Rig',
+            keys: {
+                prevNext: 'Izq / Der',
+                lessons: '1–9',
+                resetCamera: 'R',
+                resetLesson: 'Shift + R',
+                mono: 'M',
+                saveA: 'A',
+                compareAb: 'B',
+                openShortcuts: '?',
+                escape: 'Esc',
+                wheelNudge: 'Flechas',
+                wheelCoarse: 'Shift + Flechas',
+                wheelHomeEnd: 'Home / End',
+                rigRadius: 'Alt + Arr/Abj · PgUp/PgDn'
+            },
+            desc: {
+                prevNext: 'Cambiar de lección',
+                lessons: 'Ir directamente a una lección',
+                resetCamera: 'Restablecer órbita de cámara',
+                resetLesson: 'Restablecer luces de la lección',
+                mono: 'Alternar modo Mono (escala de grises)',
+                saveA: 'Guardar instantánea A',
+                compareAb: 'Comparar instantánea A↔B',
+                openShortcuts: 'Mostrar atajos de teclado',
+                escape: 'Cerrar diálogo o panel móvil',
+                wheelNudge: 'Ajustar matiz o ángulo paso fino',
+                wheelCoarse: 'Ajustar matiz o ángulo paso amplio',
+                wheelHomeEnd: 'Ir al inicio o final (0° / 359°)',
+                rigRadius: 'Acercar o alejar luz en el rig'
+            }
         },
         practiceSheet: {
             title: 'ChromaLab — Ficha de Práctica',
@@ -273,10 +332,30 @@ const COPY = {
             save: 'Save A',
             saved: 'A saved',
             compare: 'Compare A↔B',
-            viewingA: 'Viewing A (back to B)',
+            viewingA: 'Viewing A',
             announceSaved: 'State A saved',
             announceViewingA: 'A/B compare: showing state A',
             announceViewingB: 'A/B compare: showing state B'
+        },
+        lessonReset: {
+            button: 'Reset lesson lights',
+            title: 'Reset lights, harmony, backdrop, and exposure for this lesson (Shift+R)',
+            announce: 'Lesson lights and parameters reset'
+        },
+        telemetry: {
+            groupLabel: 'Lighting rig telemetry',
+            ratio: 'K/F',
+            angle: 'Ang',
+            temp: 'Temp',
+            warmShort: 'W',
+            coolShort: 'C',
+            neutralShort: 'N',
+            warmFull: 'Warm',
+            coolFull: 'Cool',
+            neutralFull: 'Neutral'
+        },
+        recommendedModel: {
+            cta: 'Try model: {model}'
         },
         diagram: {
             lockTitle: 'Lock harmony angles',
@@ -333,7 +412,7 @@ const COPY = {
             intro: 'Learn color theory by observing before naming: see in 3D how harmony, color temperature, and light direction reshape what you see, then test it in Apartment 4A.',
             hint: 'Use the left and right arrow keys to switch lessons'
         },
-        features: [{ label: '8 Lessons' }, { label: 'HSL & OKLCH' }, { label: 'Open Access' }],
+        features: [{ label: '9 Lessons' }, { label: 'HSL & OKLCH' }, { label: 'Open Access' }],
         loader: 'Preparing the lab...',
         sandbox: {
             addSpot: 'Spot',
@@ -391,6 +470,45 @@ const COPY = {
             clearKey: 'Clear key',
             offlineBtn: 'Refresh local self-critique',
             askBtn: 'Ask Gemini Tutor'
+        },
+        shortcutsModal: {
+            title: 'Keyboard Shortcuts',
+            closeAria: 'Close keyboard shortcuts',
+            close: 'Close',
+            openAria: 'Open keyboard shortcuts',
+            trigger: 'Keyboard shortcuts',
+            studioHeading: 'Studio',
+            wheelHeading: 'Color Wheel & Rig',
+            keys: {
+                prevNext: 'Left / Right',
+                lessons: '1–9',
+                resetCamera: 'R',
+                resetLesson: 'Shift + R',
+                mono: 'M',
+                saveA: 'A',
+                compareAb: 'B',
+                openShortcuts: '?',
+                escape: 'Esc',
+                wheelNudge: 'Arrows',
+                wheelCoarse: 'Shift + Arrows',
+                wheelHomeEnd: 'Home / End',
+                rigRadius: 'Alt + Up/Down · PgUp/PgDn'
+            },
+            desc: {
+                prevNext: 'Switch lessons',
+                lessons: 'Jump directly to a lesson',
+                resetCamera: 'Reset camera orbit',
+                resetLesson: 'Reset lesson lights',
+                mono: 'Toggle Mono (grayscale) mode',
+                saveA: 'Save snapshot A',
+                compareAb: 'Compare snapshot A↔B',
+                openShortcuts: 'Show keyboard shortcuts',
+                escape: 'Close dialog or mobile drawer',
+                wheelNudge: 'Nudge hue or light fine step',
+                wheelCoarse: 'Move hue or light coarse step',
+                wheelHomeEnd: 'Jump to start or end (0° / 359°)',
+                rigRadius: 'Move rig light inward or outward'
+            }
         },
         practiceSheet: {
             title: 'ChromaLab — Practice Sheet',
