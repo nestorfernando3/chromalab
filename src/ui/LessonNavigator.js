@@ -2,21 +2,19 @@
  * LessonNavigator — handles lesson progression, dots, progress bar,
  * header updates, goal/observe sections and keyboard shortcuts.
  */
-import { clearChildren, setText } from '../utils/dom.js';
+import { clearChildren, isEditableOrDialogTarget, setText } from '../utils/dom.js';
 import { appEvents } from '../utils/events.js';
 import { getPreset, localizePreset } from '../presets.js';
+import { getAppCopy } from '../localization.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
 import { isOnboardingOpen } from '../onboarding.js';
 
 function isTypingOrModalTarget(target) {
-    if (isOnboardingOpen()) return true;
-    if (!target) return false;
-    const tag = target.tagName ? target.tagName.toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-    if (target.isContentEditable) return true;
-    if (typeof target.closest === 'function' && target.closest('dialog[open]')) return true;
-    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return true;
-    return false;
+    return isOnboardingOpen() || isEditableOrDialogTarget(target);
+}
+
+function isSliderRoleTarget(target) {
+    return typeof target?.closest === 'function' && Boolean(target.closest('[role="slider"]'));
 }
 
 export class LessonNavigator {
@@ -42,9 +40,22 @@ export class LessonNavigator {
     }
 
     updateProgress(index) {
+        const total = Math.max(1, this.presetNames.length);
+        const step = Math.min(total, Math.max(1, index + 1));
         const fill = document.getElementById('progress-fill');
         if (fill) {
-            fill.style.width = `${((index + 1) / this.presetNames.length) * 100}%`;
+            fill.style.width = `${(step / total) * 100}%`;
+        }
+        const bar = document.getElementById('progress-bar');
+        if (bar) {
+            const isEn = normalizeLanguage(this.getLanguage()) === 'en';
+            bar.setAttribute('aria-valuemin', '1');
+            bar.setAttribute('aria-valuemax', String(total));
+            bar.setAttribute('aria-valuenow', String(step));
+            bar.setAttribute(
+                'aria-valuetext',
+                isEn ? `Lesson ${step} of ${total}` : `Lección ${step} de ${total}`
+            );
         }
     }
 
@@ -55,9 +66,15 @@ export class LessonNavigator {
 
         const difficultyEl = document.getElementById('difficulty-badge');
         if (difficultyEl) {
+            const level = Number(preset.difficulty) || 1;
             difficultyEl.querySelectorAll('.dot').forEach((dot, i) => {
-                dot.classList.toggle('active', i < preset.difficulty);
+                dot.classList.toggle('active', i < level);
             });
+            const copy = getAppCopy(this.getLanguage());
+            difficultyEl.setAttribute(
+                'aria-label',
+                copy.a11y.difficultyLabel.replace('{level}', String(level))
+            );
         }
     }
 
@@ -168,10 +185,12 @@ export class LessonNavigator {
 
                 switch (e.key) {
                     case 'ArrowLeft':
+                        if (isSliderRoleTarget(e.target)) return;
                         e.preventDefault();
                         if (this.currentIndex > 0) this.onLessonLoad(this.currentIndex - 1);
                         break;
                     case 'ArrowRight':
+                        if (isSliderRoleTarget(e.target)) return;
                         e.preventDefault();
                         if (this.currentIndex < this.presetNames.length - 1) {
                             this.onLessonLoad(this.currentIndex + 1);

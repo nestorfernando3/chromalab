@@ -4,6 +4,7 @@
  */
 import { createElement, clearChildren } from '../utils/dom.js';
 import { getAppCopy } from '../localization.js';
+import { normalizeLanguage } from '../runtime.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -35,8 +36,9 @@ function createTrashIcon() {
 }
 
 function localizeValue(value, lang) {
+    const normalized = normalizeLanguage(lang);
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value[lang] || value.es || value.en || '';
+        return value[normalized] || value.es || value.en || '';
     }
     return value || '';
 }
@@ -133,13 +135,16 @@ export class SandboxManager {
             const children = [selectBtn];
 
             if (isSandbox) {
+                const deleteLabel = name
+                    ? `${copy.sandbox.removeVerb} ${name}`
+                    : copy.sandbox.removeAria;
                 const deleteBtn = createElement(
                     'button',
                     {
                         type: 'button',
                         className: 'light-delete-btn',
-                        title: copy.sandbox.removeTitle,
-                        'aria-label': copy.sandbox.removeAria
+                        title: deleteLabel,
+                        'aria-label': deleteLabel
                     },
                     [createTrashIcon()]
                 );

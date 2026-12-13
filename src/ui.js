@@ -12,19 +12,36 @@ import {
 } from './model.js';
 import { setupOnboarding } from './onboarding.js';
 import { ColorWheelInstrument, renderDiagram } from './diagram.js';
-import { clearChildren } from './utils/dom.js';
+import { attachDialogLightDismiss, clearChildren } from './utils/dom.js';
 import { LessonNavigator } from './ui/LessonNavigator.js';
 import { LightControls } from './ui/LightControls.js';
 import { HarmonyControls } from './ui/HarmonyControls.js';
-import { PracticeExporter } from './ui/PracticeExporter.js';
-import { AiTutor } from './ui/AiTutor.js';
 import { appEvents } from './utils/events.js';
 import { SandboxManager } from './ui/SandboxManager.js';
 import { applyStaticTranslations, getAppCopy } from './localization.js';
-import { DEFAULT_LANGUAGE, normalizeLanguage, storeLanguage } from './runtime.js';
+import {
+    DEFAULT_LANGUAGE,
+    normalizeLanguage,
+    storeLanguage,
+    syncLanguageUrl,
+    buildLocalizedPageHref
+} from './runtime.js';
 import { CVD_MODES, getCvdFilterValues } from './utils/cvd.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function resolveBaseHref(relativePath, baseUrl) {
+    const cleanPath = String(relativePath || '').replace(/^(?:\.\/|\/)+/, '');
+    const rawBase = typeof baseUrl === 'string' && baseUrl.trim() ? baseUrl.trim() : './';
+    const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    return `${normalizedBase}${cleanPath}`;
+}
+
+function formatExposureValueText(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return '';
+    return `${num.toFixed(2)} (${Math.round(num * 100)}%)`;
+}
 
 function createModelFallbackSvg() {
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -60,6 +77,7 @@ export class UI {
         this.environment = environment;
         this.embedMode = Boolean(options.embed ?? options.embedMode);
         this.initialLessonId = options.lessonId || null;
+        this._baseUrl = options.baseUrl ?? import.meta.env?.BASE_URL ?? './';
         this.lang = normalizeLanguage(options.language || DEFAULT_LANGUAGE);
         this.currentPreset = null;
         this.currentPresetIndex = 0;
@@ -72,6 +90,11 @@ export class UI {
         this._bgCustomColorInput = null;
         this._bgCustomColorHandler = null;
         this._toastTimer = null;
+        this._exportOpener = null;
+        this._tutorOpener = null;
+        this._snapshotA = null;
+        this._snapshotB = null;
+        this._abShowingA = false;
 
         const presetNames = getPresetNames();
 
@@ -108,16 +131,11 @@ export class UI {
             (newConfig) => this._onSandboxChange(newConfig)
         );
 
-        this.practiceExporter = new PracticeExporter();
+        this.practiceExporter = null;
+        this._practiceExporterPromise = null;
 
-        this.aiTutor = new AiTutor({
-            getPreset: () => this.currentPreset,
-            getLights: () => this.lightingSystem.getLights(),
-            getLang: () => this.lang,
-            getCvdMode: () => this.activeCvdMode,
-            getBackdropColor: () => this.activeBackgroundColor,
-            embedMode: this.embedMode
-        });
+        this.aiTutor = null;
+        this._aiTutorPromise = null;
 
         const diagramSvg =
             typeof document !== 'undefined' ? document.getElementById('lighting-diagram') : null;
@@ -143,11 +161,12 @@ export class UI {
         this._syncLanguageUrlAndLinks({ updateHistory: false });
         this._syncCvdSvgMatrices();
         this._setupGeneralControls();
+        this._setupAbCompare();
         this._setupDiagramToolbar();
         this._setupVisionSimulator();
         this._setupExportModal();
         this._setupModelErrorListener();
-        this.aiTutor.mount();
+        this._setupTutorLauncher();
         this._setupLanguageSwitch();
         this._renderBackgroundControls();
         this._renderModelSelector();
@@ -207,6 +226,14 @@ export class UI {
         this._syncDiagramToolbar();
         this._renderCurrentLesson({ preserveSelection: false });
         appEvents.emit('presetLoaded', this.currentPreset);
+
+        const localized = this._getLocalizedCurrentPreset();
+        const total = presetNames.length;
+        const lessonLabel =
+            this.lang === 'en'
+                ? `Lesson ${index + 1} of ${total}: ${localized?.name || presetName}`
+                : `Lección ${index + 1} de ${total}: ${localized?.name || presetName}`;
+        this.announce(lessonLabel);
     }
 
     refreshCurrentLesson({ preserveSelection = true } = {}) {
@@ -227,6 +254,7 @@ export class UI {
         this._syncLanguageUrlAndLinks({ updateHistory: true });
         this._updateLanguageSwitch();
         this.navigator.updateDotLabels?.(this.lang);
+        this._syncAbCompareUi();
         this._renderBackgroundControls();
         this._renderModelSelector();
         this.aiTutor?.setLanguage?.(this.lang);
@@ -249,6 +277,76 @@ export class UI {
             btn.classList.toggle('active', isActive);
             btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
         });
+
+        const copy = getAppCopy(this.lang);
+        const modeLabel = copy.vision?.[next] || next;
+        this.announce(`${copy.vision.label}: ${modeLabel}`);
+    }
+
+    announce(message) {
+        if (typeof document === 'undefined' || !message) return;
+        const el = document.getElementById('studio-sr-announcer');
+        if (!el) return;
+        const text = String(message).trim();
+        if (!text) return;
+        el.textContent = el.textContent === text ? `${text}\u200B` : text;
+    }
+
+    captureSnapshot() {
+        const lightsSource = this.currentPreset?.lights?.length
+            ? this.currentPreset.lights
+            : this.lightingSystem.getLights?.() || [];
+        return {
+            lights: JSON.parse(JSON.stringify(lightsSource)),
+            backgroundColor: this.activeBackgroundColor,
+            colorSpace: this.harmonyControls.colorSpace,
+            harmonyState: {
+                harmonyType: this.harmonyControls.harmonyType,
+                baseHue: this.harmonyControls.baseHue,
+                saturation: this.harmonyControls.saturation,
+                chroma: this.harmonyControls.chroma,
+                lightness: this.harmonyControls.lightness,
+                oklchLightness: this.harmonyControls.oklchLightness,
+                angleLocked: this.harmonyControls.angleLocked,
+                syncBackdrop: this.harmonyControls.syncBackdrop,
+                customHues: Array.isArray(this.harmonyControls.customHues)
+                    ? [...this.harmonyControls.customHues]
+                    : null
+            }
+        };
+    }
+
+    saveAbSnapshot() {
+        this._snapshotA = this.captureSnapshot();
+        this._snapshotB = null;
+        this._abShowingA = false;
+        this._syncAbCompareUi();
+        const copy = getAppCopy(this.lang);
+        this.announce(copy.abCompare.announceSaved);
+        return this._snapshotA;
+    }
+
+    toggleAbSnapshot() {
+        if (!this._snapshotA) {
+            this.saveAbSnapshot();
+            return false;
+        }
+        const copy = getAppCopy(this.lang);
+        if (!this._abShowingA) {
+            this._snapshotB = this.captureSnapshot();
+            this._applySnapshot(this._snapshotA);
+            this._abShowingA = true;
+            this._syncAbCompareUi();
+            this.announce(copy.abCompare.announceViewingA);
+        } else {
+            if (this._snapshotB) {
+                this._applySnapshot(this._snapshotB);
+            }
+            this._abShowingA = false;
+            this._syncAbCompareUi();
+            this.announce(copy.abCompare.announceViewingB);
+        }
+        return this._abShowingA;
     }
 
     onLightDragged(lightId, position) {
@@ -289,7 +387,7 @@ export class UI {
 
         const diagram = document.getElementById('lighting-diagram');
         if (diagram) {
-            diagram.setAttribute('role', 'img');
+            diagram.setAttribute('role', 'group');
             diagram.setAttribute(
                 'aria-label',
                 isEn
@@ -308,21 +406,22 @@ export class UI {
         if (typeof document !== 'undefined') {
             const aptLink = document.getElementById('btn-apartment');
             if (aptLink) {
-                aptLink.setAttribute(
-                    'href',
-                    `apartment.html?lang=${encodeURIComponent(this.lang)}`
-                );
+                let targetHref = resolveBaseHref('apartment.html', this._baseUrl);
+                let embedParam = null;
+                if (typeof window !== 'undefined' && window.location?.search) {
+                    embedParam = new URLSearchParams(window.location.search).get('embed');
+                }
+                if (embedParam !== null) {
+                    targetHref = `${targetHref}?embed=${encodeURIComponent(embedParam)}`;
+                } else if (this.embedMode) {
+                    targetHref = `${targetHref}?embed=1`;
+                }
+                aptLink.setAttribute('href', buildLocalizedPageHref(targetHref, this.lang));
             }
         }
 
-        if (updateHistory && typeof window !== 'undefined' && window.history?.replaceState) {
-            try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('lang', this.lang);
-                window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-            } catch {
-                // Ignore restricted history origins
-            }
+        if (updateHistory && typeof window !== 'undefined') {
+            syncLanguageUrl(this.lang, window);
         }
     }
 
@@ -383,6 +482,122 @@ export class UI {
         }
     }
 
+    _syncBgSwatchActiveState(color) {
+        const normalized = String(color || '').toLowerCase();
+        document.querySelectorAll('#bg-swatches .bg-swatch').forEach((swatch) => {
+            const swatchColor = swatch.dataset.color?.toLowerCase();
+            const isActive = Boolean(swatchColor && swatchColor === normalized);
+            swatch.classList.toggle('active', isActive);
+            swatch.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+    }
+
+    _applySnapshot(snapshot) {
+        if (!snapshot) return;
+        const clonedLights = JSON.parse(JSON.stringify(snapshot.lights || []));
+        if (this.currentPreset) {
+            this.currentPreset.lights = clonedLights;
+        }
+        const presetToApply = this.currentPreset
+            ? { ...this.currentPreset, lights: clonedLights }
+            : { id: 'snapshot', lights: clonedLights };
+
+        if (typeof this.lightingSystem.transitionToPreset === 'function') {
+            this.lightingSystem.transitionToPreset(presetToApply, 0);
+        } else if (typeof this.lightingSystem.loadPreset === 'function') {
+            this.lightingSystem.loadPreset(presetToApply);
+        }
+
+        if (snapshot.backgroundColor) {
+            this.activeBackgroundColor = snapshot.backgroundColor;
+            setBackdropColor(this.scene, this.environment, snapshot.backgroundColor);
+            const customInput = document.getElementById('bg-custom-color');
+            if (customInput) customInput.value = snapshot.backgroundColor;
+            this._updateBgCustomHex(snapshot.backgroundColor);
+            this._syncBgSwatchActiveState(snapshot.backgroundColor);
+        }
+
+        const hs = snapshot.harmonyState || {};
+        this.harmonyControls.colorSpace = snapshot.colorSpace === 'oklch' ? 'oklch' : 'hsl';
+        if (hs.harmonyType) this.harmonyControls.harmonyType = hs.harmonyType;
+        if (typeof hs.baseHue === 'number') this.harmonyControls.baseHue = hs.baseHue;
+        if (typeof hs.saturation === 'number') this.harmonyControls.saturation = hs.saturation;
+        if (typeof hs.chroma === 'number') this.harmonyControls.chroma = hs.chroma;
+        if (typeof hs.lightness === 'number') this.harmonyControls.lightness = hs.lightness;
+        if (typeof hs.oklchLightness === 'number') {
+            this.harmonyControls.oklchLightness = hs.oklchLightness;
+        }
+        if (typeof hs.angleLocked === 'boolean') this.harmonyControls.angleLocked = hs.angleLocked;
+        if (typeof hs.syncBackdrop === 'boolean') {
+            this.harmonyControls.syncBackdrop = hs.syncBackdrop;
+        }
+        this.harmonyControls.customHues = Array.isArray(hs.customHues) ? [...hs.customHues] : null;
+
+        if (this.currentPreset) {
+            this.currentPreset.harmonyType = this.harmonyControls.harmonyType;
+            this.currentPreset.baseHue = this.harmonyControls.baseHue;
+            this.currentPreset.saturation = this.harmonyControls.saturation;
+            this.currentPreset.lightness = this.harmonyControls.lightness;
+        }
+
+        this.harmonyControls.render();
+        this._syncDiagramToolbar();
+        this._updateDiagram();
+        this._updateLightsOverview();
+
+        const localizedPreset = this._getLocalizedCurrentPreset();
+        if (localizedPreset) {
+            this.lightControls.renderLightSelector(
+                localizedPreset,
+                this.lightControls.selectedLightId
+            );
+            if (this.lightControls.selectedLightId) {
+                const activeLight = localizedPreset.lights.find(
+                    (l) => l.id === this.lightControls.selectedLightId
+                );
+                if (activeLight) {
+                    this.lightControls.renderLightControls(activeLight);
+                }
+            }
+        }
+        appEvents.emit('requestRender');
+    }
+
+    _setupAbCompare() {
+        document.getElementById('btn-ab-save')?.addEventListener('click', () => {
+            this.saveAbSnapshot();
+        });
+        document.getElementById('btn-ab-toggle')?.addEventListener('click', () => {
+            this.toggleAbSnapshot();
+        });
+        this._syncAbCompareUi();
+    }
+
+    _syncAbCompareUi() {
+        const copy = getAppCopy(this.lang);
+        const saveBtn = document.getElementById('btn-ab-save');
+        const saveLabel = document.getElementById('btn-ab-save-label');
+        const toggleBtn = document.getElementById('btn-ab-toggle');
+        const toggleLabel = document.getElementById('btn-ab-toggle-label');
+        const hasA = Boolean(this._snapshotA);
+
+        if (saveBtn) {
+            saveBtn.classList.toggle('has-snapshot', hasA);
+        }
+        if (saveLabel) {
+            saveLabel.textContent = hasA ? copy.abCompare.saved : copy.abCompare.save;
+        }
+        if (toggleBtn) {
+            toggleBtn.disabled = !hasA;
+            toggleBtn.classList.toggle('active', hasA && this._abShowingA);
+            toggleBtn.setAttribute('aria-pressed', hasA && this._abShowingA ? 'true' : 'false');
+        }
+        if (toggleLabel) {
+            toggleLabel.textContent =
+                hasA && this._abShowingA ? copy.abCompare.viewingA : copy.abCompare.compare;
+        }
+    }
+
     _onHarmonyApplied(harmonyState = {}) {
         const syncBackdrop =
             harmonyState?.syncBackdrop ?? this.harmonyControls?.syncBackdrop ?? false;
@@ -396,14 +611,7 @@ export class UI {
                 const customInput = document.getElementById('bg-custom-color');
                 if (customInput) customInput.value = normalized;
                 this._updateBgCustomHex(normalized);
-
-                document.querySelectorAll('#bg-swatches .bg-swatch').forEach((swatch) => {
-                    const swatchColor = swatch.dataset.color?.toLowerCase();
-                    swatch.classList.toggle(
-                        'active',
-                        Boolean(swatchColor && swatchColor === normalized)
-                    );
-                });
+                this._syncBgSwatchActiveState(normalized);
             }
         }
 
@@ -623,10 +831,47 @@ export class UI {
             }
         });
 
-        const setMobileDrawer = (target) => {
-            const teachOpen = target === 'teach' && !teachPanel?.classList.contains('mobile-open');
-            const controlsOpen =
-                target === 'controls' && !controlsPanel?.classList.contains('mobile-open');
+        const setMobileDrawer = (target, { restoreTriggerFocus = false } = {}) => {
+            const wasTeachOpen = Boolean(teachPanel?.classList.contains('mobile-open'));
+            const wasControlsOpen = Boolean(controlsPanel?.classList.contains('mobile-open'));
+            const teachOpen = target === 'teach' && !wasTeachOpen;
+            const controlsOpen = target === 'controls' && !wasControlsOpen;
+
+            // Clear inert on the opening drawer BEFORE moving focus into it
+            if (teachOpen && teachPanel) teachPanel.inert = false;
+            if (controlsOpen && controlsPanel) controlsPanel.inert = false;
+
+            // Move focus cleanly out of any drawer that is about to become inert
+            const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+            if (!teachOpen && wasTeachOpen && activeEl && teachPanel?.contains(activeEl)) {
+                if (controlsOpen) {
+                    const nextFocus =
+                        controlsPanel?.querySelector(
+                            '#controls-content button:not([disabled]), #controls-content input:not([disabled])'
+                        ) || mobileControlsBtn;
+                    nextFocus?.focus?.();
+                } else {
+                    mobileTeachBtn?.focus?.();
+                }
+            } else if (
+                !controlsOpen &&
+                wasControlsOpen &&
+                activeEl &&
+                controlsPanel?.contains(activeEl)
+            ) {
+                if (teachOpen) {
+                    const nextFocus =
+                        teachPanel?.querySelector(
+                            'button:not([disabled]), summary, a[href], input:not([disabled])'
+                        ) || mobileTeachBtn;
+                    nextFocus?.focus?.();
+                } else {
+                    mobileControlsBtn?.focus?.();
+                }
+            } else if (restoreTriggerFocus && !teachOpen && !controlsOpen) {
+                if (wasTeachOpen) mobileTeachBtn?.focus?.();
+                else if (wasControlsOpen) mobileControlsBtn?.focus?.();
+            }
 
             teachPanel?.classList.toggle('mobile-open', teachOpen);
             controlsPanel?.classList.toggle('mobile-open', controlsOpen);
@@ -650,20 +895,29 @@ export class UI {
                     teachPanel?.classList.contains('mobile-open') ||
                     controlsPanel?.classList.contains('mobile-open')
                 ) {
-                    setMobileDrawer(null);
+                    setMobileDrawer(null, { restoreTriggerFocus: true });
                 }
             });
         }
 
         const exposureInput = document.getElementById('exposure');
         const exposureVal = document.getElementById('exposure-val');
-        if (exposureInput && exposureVal) {
-            exposureVal.textContent = Number(exposureInput.value).toFixed(2);
+        if (exposureInput) {
+            const initVal = parseFloat(exposureInput.value);
+            if (exposureVal && Number.isFinite(initVal)) {
+                exposureVal.textContent = initVal.toFixed(2);
+            }
+            if (Number.isFinite(initVal)) {
+                exposureInput.setAttribute('aria-valuetext', formatExposureValueText(initVal));
+            }
         }
         exposureInput?.addEventListener('input', (e) => {
             const val = parseFloat(e.target.value);
             if (exposureVal && Number.isFinite(val)) {
                 exposureVal.textContent = val.toFixed(2);
+            }
+            if (Number.isFinite(val)) {
+                exposureInput.setAttribute('aria-valuetext', formatExposureValueText(val));
             }
             if (this.renderer && Number.isFinite(val)) {
                 this.renderer.toneMappingExposure = val;
@@ -681,6 +935,100 @@ export class UI {
         });
     }
 
+    async _ensurePracticeExporter() {
+        if (this.practiceExporter) return this.practiceExporter;
+        if (!this._practiceExporterPromise) {
+            this._practiceExporterPromise = import('./ui/PracticeExporter.js')
+                .then(({ PracticeExporter }) => {
+                    this.practiceExporter = new PracticeExporter();
+                    return this.practiceExporter;
+                })
+                .catch((err) => {
+                    this._practiceExporterPromise = null;
+                    throw err;
+                });
+        }
+        return this._practiceExporterPromise;
+    }
+
+    async _ensureAiTutor() {
+        if (this.aiTutor) return this.aiTutor;
+        if (!this._aiTutorPromise) {
+            this._aiTutorPromise = import('./ui/AiTutor.js')
+                .then(({ AiTutor }) => {
+                    const tutor = new AiTutor({
+                        getPreset: () => this.currentPreset,
+                        getLights: () => this.lightingSystem.getLights(),
+                        getLang: () => this.lang,
+                        getCvdMode: () => this.activeCvdMode,
+                        getBackdropColor: () => this.activeBackgroundColor,
+                        embedMode: this.embedMode
+                    });
+                    const origClose = tutor.close.bind(tutor);
+                    tutor.close = () => {
+                        origClose();
+                        this._restoreTutorFocus();
+                    };
+                    tutor.mount();
+                    tutor.setLanguage?.(this.lang);
+                    this.aiTutor = tutor;
+                    return tutor;
+                })
+                .catch((err) => {
+                    this._aiTutorPromise = null;
+                    throw err;
+                });
+        }
+        return this._aiTutorPromise;
+    }
+
+    _restoreTutorFocus() {
+        const target =
+            this._tutorOpener && this._tutorOpener.isConnected
+                ? this._tutorOpener
+                : document.getElementById('btn-tutor');
+        this._tutorOpener = null;
+        target?.focus?.();
+    }
+
+    _setupTutorLauncher() {
+        const openBtn = document.getElementById('btn-tutor');
+        const dialog = document.getElementById('tutor-modal');
+
+        dialog?.addEventListener('close', () => {
+            this._restoreTutorFocus();
+        });
+
+        openBtn?.addEventListener('click', async () => {
+            this._tutorOpener =
+                document.activeElement && document.activeElement !== document.body
+                    ? document.activeElement
+                    : openBtn;
+
+            if (!this.aiTutor) {
+                try {
+                    const tutor = await this._ensureAiTutor();
+                    tutor.open();
+                    document.getElementById('tutor-hypothesis')?.focus?.();
+                } catch (err) {
+                    console.error('Failed to load AI Tutor:', err);
+                    this._showToast(
+                        this.lang === 'en'
+                            ? 'Could not load the formative tutor.'
+                            : 'No se pudo cargar el tutor formativo.'
+                    );
+                }
+            } else {
+                if (!this.aiTutor._bound) {
+                    this.aiTutor.open?.();
+                }
+                queueMicrotask(() => {
+                    document.getElementById('tutor-hypothesis')?.focus?.();
+                });
+            }
+        });
+    }
+
     _setupExportModal() {
         const dialog = document.getElementById('export-modal');
         const openBtn = document.getElementById('btn-screenshot');
@@ -688,7 +1036,19 @@ export class UI {
         const cancelBtn = document.getElementById('btn-export-cancel');
         const form = document.getElementById('export-form');
 
+        const restoreExportFocus = () => {
+            const target =
+                this._exportOpener && this._exportOpener.isConnected ? this._exportOpener : openBtn;
+            this._exportOpener = null;
+            target?.focus?.();
+        };
+
         const openDialog = async () => {
+            this._exportOpener =
+                document.activeElement && document.activeElement !== document.body
+                    ? document.activeElement
+                    : openBtn;
+
             if (!dialog) {
                 try {
                     await this.takeScreenshot();
@@ -711,6 +1071,7 @@ export class UI {
             } else {
                 dialog.setAttribute('open', '');
             }
+            document.getElementById('export-author')?.focus?.();
         };
 
         const closeDialog = () => {
@@ -719,35 +1080,19 @@ export class UI {
                 dialog.close();
             } else {
                 dialog.removeAttribute('open');
+                restoreExportFocus();
             }
         };
+
+        dialog?.addEventListener('close', restoreExportFocus);
 
         openBtn?.addEventListener('click', openDialog);
         closeBtn?.addEventListener('click', closeDialog);
         cancelBtn?.addEventListener('click', closeDialog);
 
         // Fallback light-dismiss for browsers without <dialog closedby="any">
-        if (
-            dialog &&
-            typeof HTMLDialogElement !== 'undefined' &&
-            !('closedBy' in HTMLDialogElement.prototype)
-        ) {
-            let pressedOutside = false;
-            const isOutside = (e) => {
-                const r = dialog.getBoundingClientRect();
-                return (
-                    e.clientX < r.left ||
-                    e.clientX > r.right ||
-                    e.clientY < r.top ||
-                    e.clientY > r.bottom
-                );
-            };
-            dialog.addEventListener('pointerdown', (e) => {
-                pressedOutside = isOutside(e);
-            });
-            dialog.addEventListener('pointerup', (e) => {
-                if (pressedOutside && isOutside(e)) closeDialog();
-            });
+        if (dialog) {
+            attachDialogLightDismiss(dialog, closeDialog);
         }
 
         form?.addEventListener('submit', async (e) => {
@@ -781,8 +1126,9 @@ export class UI {
         const canvas = document.getElementById('scene-canvas');
         if (!canvas) return null;
 
+        const exporter = await this._ensurePracticeExporter();
         const diagramSvg = document.getElementById('lighting-diagram');
-        return this.practiceExporter.generateSheet({
+        return exporter.generateSheet({
             canvas,
             diagramSvg,
             preset: this.currentPreset || {},
@@ -790,6 +1136,7 @@ export class UI {
             lang: this.lang,
             authorName,
             justification,
+            backdropColor: this.activeBackgroundColor,
             cvdMode: this.activeCvdMode,
             applyCvdOnExport
         });
@@ -809,7 +1156,9 @@ export class UI {
             const container = document.getElementById('model-selector');
             if (container) {
                 container.querySelectorAll('.model-card').forEach((card) => {
-                    card.classList.toggle('active', card.dataset.modelId === fallbackId);
+                    const isActive = card.dataset.modelId === fallbackId;
+                    card.classList.toggle('active', isActive);
+                    card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
                 });
             }
 
@@ -868,26 +1217,25 @@ export class UI {
         const presets = getBackgroundPresets(this.lang);
 
         presets.forEach((preset) => {
+            const isActive =
+                preset.color.toLowerCase() === this.activeBackgroundColor?.toLowerCase();
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'bg-swatch';
+            btn.className = 'bg-swatch' + (isActive ? ' active' : '');
             btn.dataset.color = preset.color;
             btn.style.backgroundColor = preset.color;
             btn.title = preset.name;
             btn.setAttribute('aria-label', `${preset.name}`);
-            if (preset.color.toLowerCase() === this.activeBackgroundColor?.toLowerCase()) {
-                btn.classList.add('active');
-            }
+            btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
             btn.addEventListener('click', () => {
                 this.activeBackgroundColor = preset.color;
                 setBackdropColor(this.scene, this.environment, preset.color);
                 const customInput = document.getElementById('bg-custom-color');
                 if (customInput) customInput.value = preset.color;
                 this._updateBgCustomHex(preset.color);
-                container
-                    .querySelectorAll('.bg-swatch')
-                    .forEach((s) => s.classList.remove('active'));
-                btn.classList.add('active');
+                this._syncBgSwatchActiveState(preset.color);
+                const copy = getAppCopy(this.lang);
+                this.announce(`${copy.sections.background}: ${preset.name}`);
             });
             container.appendChild(btn);
         });
@@ -904,9 +1252,7 @@ export class UI {
                 this.activeBackgroundColor = e.target.value;
                 setBackdropColor(this.scene, this.environment, e.target.value);
                 this._updateBgCustomHex(e.target.value);
-                container
-                    .querySelectorAll('.bg-swatch')
-                    .forEach((s) => s.classList.remove('active'));
+                this._syncBgSwatchActiveState(e.target.value);
             };
             customInput.addEventListener('input', this._bgCustomColorHandler);
             this._bgCustomColorInput = customInput;
@@ -921,12 +1267,14 @@ export class UI {
         const models = getModelRegistry(this.lang);
 
         models.forEach((model) => {
+            const isActive = model.id === this.activeModelId;
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'model-card' + (model.id === this.activeModelId ? ' active' : '');
+            btn.className = 'model-card' + (isActive ? ' active' : '');
             btn.dataset.modelId = model.id;
             btn.title = model.description;
             btn.setAttribute('aria-label', model.name);
+            btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
 
             if (model.thumbnail) {
                 const thumbEl = document.createElement('img');
@@ -936,6 +1284,7 @@ export class UI {
                 thumbEl.width = 34;
                 thumbEl.height = 34;
                 thumbEl.loading = 'lazy';
+                thumbEl.decoding = 'async';
                 thumbEl.addEventListener('error', () => {
                     thumbEl.replaceWith(createModelFallbackSvg());
                 });
@@ -953,10 +1302,13 @@ export class UI {
                 this._previousModelId = this.activeModelId;
                 this.activeModelId = model.id;
                 switchModel(model.id);
-                container
-                    .querySelectorAll('.model-card')
-                    .forEach((c) => c.classList.remove('active'));
-                btn.classList.add('active');
+                container.querySelectorAll('.model-card').forEach((c) => {
+                    const active = c === btn;
+                    c.classList.toggle('active', active);
+                    c.setAttribute('aria-pressed', active ? 'true' : 'false');
+                });
+                const copy = getAppCopy(this.lang);
+                this.announce(`${copy.sections.model}: ${model.name}`);
             });
             container.appendChild(btn);
         });

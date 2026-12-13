@@ -8,6 +8,29 @@ import { getAppCopy, getLightTypeLabel } from '../localization.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+function formatSliderValueText(prop, value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '';
+    switch (prop) {
+        case 'intensity':
+            return `${Math.round(num * 100)}%`;
+        case 'x':
+        case 'z': {
+            const rounded = Math.abs(num) < 0.05 ? 0 : num;
+            const sign = rounded > 0 ? '+' : '';
+            return `${sign}${rounded.toFixed(1)} m`;
+        }
+        case 'y':
+        case 'width':
+        case 'height':
+            return `${num.toFixed(1)} m`;
+        case 'cone':
+            return `${Math.round(num)}°`;
+        default:
+            return num.toFixed(1);
+    }
+}
+
 function createInlineSvg(elements, size = 16) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('width', String(size));
@@ -95,15 +118,29 @@ export class LightControls {
             openMobileDrawer === true ||
             (openMobileDrawer !== false && Boolean(teachPanel?.classList.contains('mobile-open')));
 
-        if (
+        const shouldSwitchToMobileControls =
             shouldOpenMobileDrawer &&
-            (isMobileViewport || teachPanel?.classList.contains('mobile-open'))
-        ) {
-            teachPanel?.classList.remove('mobile-open');
-            if (teachPanel) teachPanel.inert = true;
+            (isMobileViewport || teachPanel?.classList.contains('mobile-open'));
 
+        if (shouldSwitchToMobileControls) {
             controlsPanel?.classList.add('mobile-open');
             if (controlsPanel) controlsPanel.inert = false;
+        }
+
+        this.renderLightControls(light);
+        this.renderLightSelector(preset, light.id);
+
+        if (shouldSwitchToMobileControls) {
+            if (teachPanel?.contains(document.activeElement)) {
+                const nextFocus =
+                    controlsPanel?.querySelector(
+                        '#ctrl-intensity, #controls-content button:not([disabled]), #controls-content input:not([disabled])'
+                    ) || document.getElementById('mobile-btn-controls');
+                nextFocus?.focus?.();
+            }
+
+            teachPanel?.classList.remove('mobile-open');
+            if (teachPanel) teachPanel.inert = true;
 
             const mobileTeachBtn = document.getElementById('mobile-btn-teach');
             const mobileControlsBtn = document.getElementById('mobile-btn-controls');
@@ -112,24 +149,24 @@ export class LightControls {
             mobileControlsBtn?.classList.add('active');
             mobileControlsBtn?.setAttribute('aria-expanded', 'true');
         }
-
-        this.renderLightControls(light);
-        this.renderLightSelector(preset, light.id);
     }
 
     /** Sync slider values when the light is dragged in 3D or reset */
     onLightDragged(lightId, position) {
         if (this.selectedLightId === lightId) {
-            const setVal = (id, val) => {
+            const setVal = (id, prop, val) => {
                 const el = document.getElementById(id);
                 const valEl = document.getElementById(id.replace('ctrl', 'val'));
-                if (el) el.value = val;
+                if (el) {
+                    el.value = val;
+                    el.setAttribute('aria-valuetext', formatSliderValueText(prop, val));
+                }
                 if (valEl) valEl.textContent = Number(val).toFixed(1);
             };
-            setVal('ctrl-x', position.x);
+            setVal('ctrl-x', 'x', position.x);
             // Also update Y when called from resetLightPosition
-            if (position.y != null) setVal('ctrl-y', position.y);
-            setVal('ctrl-z', position.z);
+            if (position.y != null) setVal('ctrl-y', 'y', position.y);
+            setVal('ctrl-z', 'z', position.z);
         }
 
         // Keep preset data in sync for diagram updates
@@ -263,7 +300,8 @@ export class LightControls {
             min: String(min),
             max: String(max),
             step: String(step),
-            value: String(value)
+            value: String(value),
+            'aria-valuetext': formatSliderValueText(prop, value)
         });
         const valueSpan = createElement('span', { className: 'control-value', id: valId }, [
             Number(value).toFixed(decimals)
@@ -289,6 +327,18 @@ export class LightControls {
     _bindControlEvents(lightId) {
         const preset = this.getCurrentPreset();
 
+        const bindWithValueText = (id, prop, callback, decimals = 1) => {
+            const slider = bindSlider(
+                id,
+                (val) => {
+                    slider?.setAttribute('aria-valuetext', formatSliderValueText(prop, val));
+                    callback(val);
+                },
+                decimals
+            );
+            return slider;
+        };
+
         const updatePos = (axis) => (val) => {
             this.lightingSystem.updateLightPosition(lightId, axis, val);
             const cfg = preset.lights.find((l) => l.id === lightId);
@@ -296,12 +346,12 @@ export class LightControls {
             this.onDiagramUpdate();
         };
 
-        bindSlider('ctrl-intensity', (val) =>
+        bindWithValueText('ctrl-intensity', 'intensity', (val) =>
             this.lightingSystem.updateLightIntensity(lightId, val)
         );
-        bindSlider('ctrl-x', updatePos('x'));
-        bindSlider('ctrl-y', updatePos('y'));
-        bindSlider('ctrl-z', updatePos('z'));
+        bindWithValueText('ctrl-x', 'x', updatePos('x'));
+        bindWithValueText('ctrl-y', 'y', updatePos('y'));
+        bindWithValueText('ctrl-z', 'z', updatePos('z'));
 
         // Color picker
         document.getElementById('ctrl-color')?.addEventListener('input', (e) => {
@@ -312,8 +362,9 @@ export class LightControls {
         });
 
         // Spot cone angle
-        bindSlider(
+        bindWithValueText(
             'ctrl-cone',
+            'cone',
             (angleDeg) => {
                 const light = this.lightingSystem.lightObjects.get(lightId);
                 if (light?.isSpotLight) {
@@ -326,7 +377,7 @@ export class LightControls {
         );
 
         // RectAreaLight dimensions
-        bindSlider('ctrl-width', (v) => {
+        bindWithValueText('ctrl-width', 'width', (v) => {
             const light = this.lightingSystem.lightObjects.get(lightId);
             if (light?.isRectAreaLight) {
                 light.width = v;
@@ -334,7 +385,7 @@ export class LightControls {
             }
             appEvents.emit('requestRender');
         });
-        bindSlider('ctrl-height', (v) => {
+        bindWithValueText('ctrl-height', 'height', (v) => {
             const light = this.lightingSystem.lightObjects.get(lightId);
             if (light?.isRectAreaLight) {
                 light.height = v;

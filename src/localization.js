@@ -37,6 +37,7 @@ const COPY = {
             capsule: 'Referentes y Cápsula',
             diagram: 'Rueda Cromática y Rig',
             lights: 'Luces en Escena',
+            abCompare: 'Comparación A/B',
             harmony: 'Armonía Cromática',
             selectedLight: 'Luz Seleccionada',
             ambient: 'Ambiente',
@@ -47,6 +48,25 @@ const COPY = {
             addLight: 'Agregar Luz',
             lessonTab: 'Lección',
             controlsTab: 'Controles'
+        },
+        a11y: {
+            skipToMain: 'Saltar al espacio de trabajo',
+            mainLandmark: 'Espacio de trabajo 3D',
+            teachPanelLandmark: 'Panel de lección',
+            controlsPanelLandmark: 'Panel de controles',
+            lessonNavLandmark: 'Navegación de lecciones',
+            progressLabel: 'Progreso de lecciones',
+            difficultyLabel: 'Dificultad: {level} de 3'
+        },
+        abCompare: {
+            groupLabel: 'Comparación instantánea A/B',
+            save: 'Guardar A',
+            saved: 'A guardado',
+            compare: 'Comparar A↔B',
+            viewingA: 'Viendo A (volver a B)',
+            announceSaved: 'Estado A guardado',
+            announceViewingA: 'Comparación A/B: mostrando estado A',
+            announceViewingB: 'Comparación A/B: mostrando estado B'
         },
         diagram: {
             lockTitle: 'Bloquear ángulos de armonía',
@@ -119,6 +139,7 @@ const COPY = {
             addRectTitle: 'Agregar un panel softbox',
             removeTitle: 'Eliminar luz',
             removeAria: 'Eliminar luz',
+            removeVerb: 'Eliminar',
             dragHint: 'Arrastra en 3D'
         },
         controls: {
@@ -226,6 +247,7 @@ const COPY = {
             capsule: 'References & Capsule',
             diagram: 'Color Wheel & Rig',
             lights: 'Lights in Scene',
+            abCompare: 'A/B Compare',
             harmony: 'Color Harmony',
             selectedLight: 'Selected Light',
             ambient: 'Ambient',
@@ -236,6 +258,25 @@ const COPY = {
             addLight: 'Add Light',
             lessonTab: 'Lesson',
             controlsTab: 'Controls'
+        },
+        a11y: {
+            skipToMain: 'Skip to 3D workspace',
+            mainLandmark: '3D workspace',
+            teachPanelLandmark: 'Lesson panel',
+            controlsPanelLandmark: 'Controls panel',
+            lessonNavLandmark: 'Lesson navigation',
+            progressLabel: 'Lesson progress',
+            difficultyLabel: 'Difficulty: {level} of 3'
+        },
+        abCompare: {
+            groupLabel: 'Instant A/B comparison',
+            save: 'Save A',
+            saved: 'A saved',
+            compare: 'Compare A↔B',
+            viewingA: 'Viewing A (back to B)',
+            announceSaved: 'State A saved',
+            announceViewingA: 'A/B compare: showing state A',
+            announceViewingB: 'A/B compare: showing state B'
         },
         diagram: {
             lockTitle: 'Lock harmony angles',
@@ -308,6 +349,7 @@ const COPY = {
             addRectTitle: 'Add a softbox panel',
             removeTitle: 'Remove light',
             removeAria: 'Remove light',
+            removeVerb: 'Delete',
             dragHint: 'Drag in 3D'
         },
         controls: {
