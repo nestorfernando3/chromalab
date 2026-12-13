@@ -1,9 +1,49 @@
 import { clearChildren } from '../utils/dom.js';
-import { hslToHex, oklchToHex, getHarmonyHues, hueName } from '../utils/color.js';
+import {
+    hslToHex,
+    oklchToHex,
+    oklchToHexWithGamut,
+    getHarmonyHues,
+    hueName
+} from '../utils/color.js';
 import { setBackdropColor } from '../model.js';
 import { getAppCopy } from '../localization.js';
 
 const HARMONY_IDS = ['complementary', 'analogous', 'triadic', 'split', 'tetradic', 'monochromatic'];
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function normalizeHue(h) {
+    if (!Number.isFinite(h)) return 0;
+    return ((h % 360) + 360) % 360;
+}
+
+function createLockIcon(locked) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('lock-toggle-icon', locked ? 'icon-locked' : 'icon-unlocked');
+
+    const body = document.createElementNS(SVG_NS, 'rect');
+    body.setAttribute('x', '5');
+    body.setAttribute('y', '11');
+    body.setAttribute('width', '14');
+    body.setAttribute('height', '10');
+    body.setAttribute('rx', '2');
+    svg.appendChild(body);
+
+    const shackle = document.createElementNS(SVG_NS, 'path');
+    shackle.setAttribute('d', locked ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.6-1.7');
+    svg.appendChild(shackle);
+
+    return svg;
+}
 
 export class HarmonyControls {
     constructor(lightingSystem, scene, environment, getCurrentPreset, getLang, onHarmonyApplied) {
@@ -37,11 +77,10 @@ export class HarmonyControls {
     }
 
     getHues() {
-        return getHarmonyHues(
-            this.baseHue,
-            this.harmonyType,
-            this.angleLocked ? null : this.customHues
-        );
+        if (!this.angleLocked && Array.isArray(this.customHues) && this.customHues.length > 0) {
+            return this.customHues.map(normalizeHue);
+        }
+        return getHarmonyHues(this.baseHue, this.harmonyType);
     }
 
     getColors() {
@@ -68,10 +107,17 @@ export class HarmonyControls {
     }
 
     setBaseHue(hue, { apply = false } = {}) {
-        this.baseHue = ((Math.round(hue) % 360) + 360) % 360;
+        const prevBase = this.baseHue;
+        const nextBase = normalizeHue(Math.round(hue));
+        const delta = nextBase - prevBase;
+        this.baseHue = nextBase;
         const preset = this.getCurrentPreset?.();
         if (preset) preset.baseHue = this.baseHue;
-        if (this.angleLocked) this.customHues = null;
+        if (this.angleLocked) {
+            this.customHues = null;
+        } else if (Array.isArray(this.customHues) && this.customHues.length > 0 && delta !== 0) {
+            this.customHues = this.customHues.map((h) => normalizeHue(h + delta));
+        }
         if (apply) {
             this.applyHarmonyToScene({ rebuildControls: false });
             this._syncSliderDomValues();
@@ -82,7 +128,8 @@ export class HarmonyControls {
     }
 
     setCustomHues(hues, { apply = false } = {}) {
-        this.customHues = Array.isArray(hues) ? [...hues] : null;
+        this.customHues =
+            Array.isArray(hues) && hues.length > 0 ? hues.map((h) => normalizeHue(h)) : null;
         if (this.customHues && this.customHues.length > 0) {
             this.baseHue = this.customHues[0];
             const preset = this.getCurrentPreset?.();
@@ -176,12 +223,28 @@ export class HarmonyControls {
         clearChildren(preview);
 
         const lang = this.getLang?.() || 'es';
-        const colors = this.getColors();
+        const isEn = String(lang).toLowerCase().startsWith('en');
         const hues = this.getHues();
+        const swatchData = hues.map((h) => {
+            if (this.colorSpace === 'oklch') {
+                return oklchToHexWithGamut(this.oklchLightness, this.chroma, h);
+            }
+            return {
+                hex: hslToHex(h, this.saturation, this.lightness),
+                clipped: false,
+                achievedC: null
+            };
+        });
 
-        colors.forEach((hex, idx) => {
+        swatchData.forEach(({ hex, clipped, achievedC }, idx) => {
             const chip = document.createElement('div');
-            chip.className = 'harmony-swatch-chip';
+            chip.className = 'harmony-swatch-chip' + (clipped ? ' is-gamut-clipped' : '');
+            if (clipped && achievedC !== null) {
+                chip.dataset.gamutClipped = 'true';
+                chip.title = isEn
+                    ? `sRGB gamut clipped (achieved C=${achievedC.toFixed(2)})`
+                    : `Recortado a gamut sRGB (C real=${achievedC.toFixed(2)})`;
+            }
 
             const box = document.createElement('span');
             box.className = 'harmony-swatch-dot';
@@ -189,7 +252,7 @@ export class HarmonyControls {
 
             const name = document.createElement('span');
             name.className = 'harmony-swatch-name';
-            name.textContent = hueName(hues[idx] ?? this.baseHue, lang);
+            name.textContent = hueName(hues[idx] ?? this.baseHue, lang, this.colorSpace);
 
             const code = document.createElement('span');
             code.className = 'harmony-swatch-hex';
@@ -220,6 +283,10 @@ export class HarmonyControls {
         const spaceToggle = document.createElement('div');
         spaceToggle.className = 'segmented-pill';
         spaceToggle.setAttribute('role', 'group');
+        spaceToggle.setAttribute(
+            'aria-label',
+            String(lang).toLowerCase().startsWith('en') ? 'Color space' : 'Espacio de color'
+        );
 
         ['hsl', 'oklch'].forEach((space) => {
             const btn = document.createElement('button');
@@ -236,12 +303,18 @@ export class HarmonyControls {
 
         const lockBtn = document.createElement('button');
         lockBtn.type = 'button';
-        lockBtn.className = 'lock-toggle-btn' + (this.angleLocked ? ' active' : '');
+        lockBtn.className =
+            'lock-toggle-btn' + (this.angleLocked ? ' active is-locked' : ' is-unlocked');
+        lockBtn.dataset.locked = this.angleLocked ? 'true' : 'false';
         lockBtn.setAttribute('aria-pressed', this.angleLocked ? 'true' : 'false');
-        lockBtn.title = this.angleLocked ? copy.diagram.lockTitle : copy.diagram.unlockTitle;
-        lockBtn.textContent = this.angleLocked
-            ? `🔒 ${copy.diagram.locked}`
-            : `🔓 ${copy.diagram.unlocked}`;
+        const lockLabelText = this.angleLocked ? copy.diagram.lockTitle : copy.diagram.unlockTitle;
+        lockBtn.setAttribute('aria-label', lockLabelText);
+        lockBtn.title = lockLabelText;
+        lockBtn.appendChild(createLockIcon(this.angleLocked));
+        const lockTextSpan = document.createElement('span');
+        lockTextSpan.className = 'lock-toggle-label';
+        lockTextSpan.textContent = this.angleLocked ? copy.diagram.locked : copy.diagram.unlocked;
+        lockBtn.appendChild(lockTextSpan);
         lockBtn.addEventListener('click', () => {
             this.setAngleLocked(!this.angleLocked);
             this.onHarmonyApplied?.({
@@ -289,9 +362,7 @@ export class HarmonyControls {
                 format: (v) => `${Math.round(v)}°`,
                 extraClass: 'hue-slider',
                 onInput: (v) => {
-                    this.baseHue = v;
-                    if (this.angleLocked) this.customHues = null;
-                    this.applyHarmonyToScene({ rebuildControls: false });
+                    this.setBaseHue(v, { apply: true });
                 }
             })
         );

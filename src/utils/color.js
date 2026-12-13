@@ -238,23 +238,24 @@ export function rgbToOklab(r, g, b) {
     };
 }
 
-/**
- * Convert OKLab to sRGB (0..255), bisecting chroma onto the sRGB gamut boundary if out of gamut
- * so perceptual lightness (L) and hue remain accurate.
- * @param {number} L 0..1
- * @param {number} a
- * @param {number} b
- * @returns {{r:number,g:number,b:number}}
- */
-export function oklabToRgb(L, a, b) {
+function oklabToRgbWithScale(L, a, b) {
     const lVal = finiteOrZero(L);
     const aVal = finiteOrZero(a);
     const bVal = finiteOrZero(b);
-    if (lVal <= 0) return { r: 0, g: 0, b: 0 };
-    if (lVal >= 1) return { r: 255, g: 255, b: 255 };
+    if (lVal <= 0) {
+        const hasChroma = Math.hypot(aVal, bVal) > 1e-6;
+        return { rgb: { r: 0, g: 0, b: 0 }, clipped: hasChroma, scale: 0 };
+    }
+    if (lVal >= 1) {
+        const hasChroma = Math.hypot(aVal, bVal) > 1e-6;
+        return { rgb: { r: 255, g: 255, b: 255 }, clipped: hasChroma, scale: 0 };
+    }
 
     let linear = oklabToLinearSrgbRaw(lVal, aVal, bVal);
+    let clipped = false;
+    let scale = 1;
     if (!isLinearSrgbInGamut(linear, 0)) {
+        clipped = true;
         let low = 0;
         let high = 1;
         for (let i = 0; i < 20; i++) {
@@ -267,16 +268,33 @@ export function oklabToRgb(L, a, b) {
                 high = mid;
             }
         }
+        scale = low;
         if (!isLinearSrgbInGamut(linear, 0)) {
             linear = oklabToLinearSrgbRaw(lVal, aVal * low, bVal * low);
         }
     }
 
     return {
-        r: clamp255(clamp01(linearToSrgb(clamp01(linear.r))) * 255),
-        g: clamp255(clamp01(linearToSrgb(clamp01(linear.g))) * 255),
-        b: clamp255(clamp01(linearToSrgb(clamp01(linear.b))) * 255)
+        rgb: {
+            r: clamp255(clamp01(linearToSrgb(clamp01(linear.r))) * 255),
+            g: clamp255(clamp01(linearToSrgb(clamp01(linear.g))) * 255),
+            b: clamp255(clamp01(linearToSrgb(clamp01(linear.b))) * 255)
+        },
+        clipped,
+        scale
     };
+}
+
+/**
+ * Convert OKLab to sRGB (0..255), bisecting chroma onto the sRGB gamut boundary if out of gamut
+ * so perceptual lightness (L) and hue remain accurate.
+ * @param {number} L 0..1
+ * @param {number} a
+ * @param {number} b
+ * @returns {{r:number,g:number,b:number}}
+ */
+export function oklabToRgb(L, a, b) {
+    return oklabToRgbWithScale(L, a, b).rgb;
 }
 
 /**
@@ -349,6 +367,24 @@ export function hexToOklch(hex) {
 }
 
 /**
+ * Convert OKLCH to gamut-safe hex string along with sRGB gamut clipping info
+ * @param {number} L 0..1
+ * @param {number} C >= 0
+ * @param {number} h degrees 0..360
+ * @returns {{hex:string,clipped:boolean,achievedC:number}}
+ */
+export function oklchToHexWithGamut(L, C, h) {
+    const cVal = Math.max(0, finiteOrZero(C));
+    const lab = oklchToOklab(L, cVal, h);
+    const { rgb, clipped, scale } = oklabToRgbWithScale(lab.L, lab.a, lab.b);
+    return {
+        hex: rgbToHex(rgb.r, rgb.g, rgb.b),
+        clipped,
+        achievedC: cVal * scale
+    };
+}
+
+/**
  * Convert OKLCH to gamut-safe hex string
  * @param {number} L 0..1
  * @param {number} C >= 0
@@ -361,7 +397,7 @@ export function oklchToHex(L, C, h) {
 }
 
 /**
- * Format a hex color as a CSS Color 4 OKLCH string, e.g. "oklch(62.8% 0.258 29.2°)"
+ * Format a hex color as a CSS Color 4 OKLCH string, e.g. "oklch(62.8% 0.258 29.2deg)"
  * @param {string} hex
  * @returns {string}
  */
@@ -370,7 +406,7 @@ export function hexToCssOklch(hex) {
     const lPct = (clamp01(L) * 100).toFixed(1);
     const cVal = Math.max(0, finiteOrZero(C)).toFixed(3);
     const hDeg = normalizeHue(h).toFixed(1);
-    return `oklch(${lPct}% ${cVal} ${hDeg}°)`;
+    return `oklch(${lPct}% ${cVal} ${hDeg}deg)`;
 }
 
 /**
@@ -584,48 +620,113 @@ export function hueTemperature(hue) {
     return 'neutral';
 }
 
+function normalizeHueLang(lang) {
+    return String(lang || 'es')
+        .trim()
+        .toLowerCase()
+        .startsWith('en')
+        ? 'en'
+        : 'es';
+}
+
+function closestCircularHueName(hue, list) {
+    const h = normalizeHue(hue);
+    let best = list[0];
+    let bestDist = Infinity;
+    for (const item of list) {
+        const dist = Math.abs(((h - item[0] + 540) % 360) - 180);
+        if (dist < bestDist) {
+            bestDist = dist;
+            best = item;
+        }
+    }
+    return best[1];
+}
+
+const HSL_HUE_NAMES = {
+    es: [
+        [0, 'Rojo'],
+        [30, 'Naranja'],
+        [60, 'Amarillo'],
+        [90, 'Verde lima'],
+        [120, 'Verde'],
+        [150, 'Verde mar'],
+        [180, 'Cian'],
+        [210, 'Azul cielo'],
+        [240, 'Azul'],
+        [270, 'Violeta'],
+        [300, 'Magenta'],
+        [330, 'Rosa']
+    ],
+    en: [
+        [0, 'Red'],
+        [30, 'Orange'],
+        [60, 'Yellow'],
+        [90, 'Lime'],
+        [120, 'Green'],
+        [150, 'Sea Green'],
+        [180, 'Cyan'],
+        [210, 'Sky Blue'],
+        [240, 'Blue'],
+        [270, 'Violet'],
+        [300, 'Magenta'],
+        [330, 'Pink']
+    ]
+};
+
+const OKLCH_HUE_NAMES = {
+    es: [
+        [27, 'Rojo'],
+        [60, 'Naranja'],
+        [105, 'Amarillo'],
+        [130, 'Verde lima'],
+        [145, 'Verde'],
+        [170, 'Verde mar'],
+        [195, 'Cian'],
+        [230, 'Azul cielo'],
+        [264, 'Azul'],
+        [295, 'Violeta'],
+        [328, 'Magenta'],
+        [358, 'Rosa']
+    ],
+    en: [
+        [27, 'Red'],
+        [60, 'Orange'],
+        [105, 'Yellow'],
+        [130, 'Lime'],
+        [145, 'Green'],
+        [170, 'Sea Green'],
+        [195, 'Cyan'],
+        [230, 'Sky Blue'],
+        [264, 'Blue'],
+        [295, 'Violet'],
+        [328, 'Magenta'],
+        [358, 'Pink']
+    ]
+};
+
 /**
- * Get a nice named color from hue (for labels)
+ * Get a perceptual named color from an OKLCH hue angle (0-360)
  * @param {number} hue 0-360
- * @param {string} lang 'es' | 'en'
+ * @param {string} lang 'es' | 'en' (or BCP-47 tags like 'en-US')
  * @returns {string}
  */
-export function hueName(hue, lang = 'es') {
-    const h = normalizeHue(hue);
-    const names = {
-        es: [
-            [0, 'Rojo'],
-            [30, 'Naranja'],
-            [60, 'Amarillo'],
-            [90, 'Verde lima'],
-            [120, 'Verde'],
-            [150, 'Verde mar'],
-            [180, 'Cian'],
-            [210, 'Azul cielo'],
-            [240, 'Azul'],
-            [270, 'Violeta'],
-            [300, 'Magenta'],
-            [330, 'Rosa']
-        ],
-        en: [
-            [0, 'Red'],
-            [30, 'Orange'],
-            [60, 'Yellow'],
-            [90, 'Lime'],
-            [120, 'Green'],
-            [150, 'Sea Green'],
-            [180, 'Cyan'],
-            [210, 'Sky Blue'],
-            [240, 'Blue'],
-            [270, 'Violet'],
-            [300, 'Magenta'],
-            [330, 'Pink']
-        ]
-    };
-    const list = names[lang] || names.es;
-    let closest = list[0];
-    for (const item of list) {
-        if (h >= item[0]) closest = item;
+export function oklchHueName(hue, lang = 'es') {
+    const normalized = normalizeHueLang(lang);
+    return closestCircularHueName(hue, OKLCH_HUE_NAMES[normalized] || OKLCH_HUE_NAMES.es);
+}
+
+/**
+ * Get a nice named color from hue (for labels), supporting HSL and OKLCH spaces
+ * @param {number} hue 0-360
+ * @param {string} lang 'es' | 'en' (or BCP-47 tags like 'en-US')
+ * @param {string} space 'hsl' | 'oklch'
+ * @returns {string}
+ */
+export function hueName(hue, lang = 'es', space = 'hsl') {
+    const normalized = normalizeHueLang(lang);
+    if (String(space).toLowerCase() === 'oklch') {
+        return oklchHueName(hue, normalized);
     }
-    return closest[1];
+    return closestCircularHueName(hue, HSL_HUE_NAMES[normalized] || HSL_HUE_NAMES.es);
 }

@@ -12,7 +12,8 @@ import {
     getHarmonyColors,
     contrastRatio,
     hueTemperature,
-    hueName
+    hueName,
+    oklchHueName
 } from '../src/utils/color.js';
 
 describe('color utilities', () => {
@@ -174,6 +175,30 @@ describe('color utilities', () => {
 
         it('falls back to Spanish for unknown languages', () => {
             expect(hueName(0, 'fr')).toBe('Rojo');
+        });
+
+        it('normalizes language tags like en-US and EN', () => {
+            expect(hueName(0, 'en-US')).toBe('Red');
+            expect(hueName(60, 'EN')).toBe('Yellow');
+            expect(hueName(240, 'es-CO')).toBe('Azul');
+        });
+
+        it('wraps 359° to Red instead of Pink', () => {
+            expect(hueName(359, 'en')).toBe('Red');
+            expect(hueName(359, 'es')).toBe('Rojo');
+            expect(hueName(330, 'en')).toBe('Pink');
+        });
+
+        it('supports perceptual OKLCH hue naming via oklchHueName and space parameter', () => {
+            expect(oklchHueName(29, 'en')).toBe('Red');
+            expect(oklchHueName(60, 'en')).toBe('Orange');
+            expect(oklchHueName(109, 'en')).toBe('Yellow');
+            expect(oklchHueName(109, 'es')).toBe('Amarillo');
+            expect(oklchHueName(195, 'en')).toBe('Cyan');
+            expect(oklchHueName(264, 'en')).toBe('Blue');
+            expect(oklchHueName(0, 'en')).toBe('Pink');
+            expect(hueName(109, 'en', 'oklch')).toBe('Yellow');
+            expect(hueName(60, 'es', 'oklch')).toBe('Naranja');
         });
     });
 });

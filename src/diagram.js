@@ -2,19 +2,24 @@ import {
     hslToHex,
     oklchToHex,
     hueName,
+    contrastRatio,
     getHarmonyHues,
     computeLightRigAngles
 } from './utils/color.js';
-import { getAppCopy } from './localization.js';
+import { getAppCopy, getLightTypeLabel } from './localization.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CX = 100;
 const CY = 100;
 const WHEEL_R = 72;
 const WHEEL_INNER_R = 54;
-const RIG_MAX_R = 38;
+const RIG_MAX_R = 36;
 const RIG_WORLD_RADIUS = 4;
 const DEG = Math.PI / 180;
+const DARK_TAG_INK = '#0f0f12';
+const LIGHT_TAG_INK = '#ffffff';
+
+const diagramCache = new WeakMap();
 
 function el(tag, attrs = {}, text = null) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -31,6 +36,31 @@ function el(tag, attrs = {}, text = null) {
 
 function normalizeHue(h) {
     return ((h % 360) + 360) % 360;
+}
+
+function normalizeLangKey(lang) {
+    return String(lang || 'es')
+        .trim()
+        .toLowerCase()
+        .startsWith('en')
+        ? 'en'
+        : 'es';
+}
+
+function resolveLocalizedLabel(label, lang) {
+    if (!label) return '';
+    if (typeof label === 'string') return label;
+    if (typeof label === 'object') {
+        const key = normalizeLangKey(lang);
+        return label[key] || label.es || label.en || '';
+    }
+    return String(label);
+}
+
+function pickContrastingInk(bgHex) {
+    const darkContrast = contrastRatio(bgHex, DARK_TAG_INK);
+    const lightContrast = contrastRatio(bgHex, LIGHT_TAG_INK);
+    return darkContrast >= lightContrast ? DARK_TAG_INK : LIGHT_TAG_INK;
 }
 
 function point(angleDeg, r) {
@@ -83,37 +113,14 @@ function coordsToAngleDeg(x, y) {
     return normalizeHue((rad * 180) / Math.PI + 90);
 }
 
-/**
- * Pure/backward-compatible diagram renderer.
- * Draws the HSL or OKLCH color wheel ring, harmony polygon/handles,
- * and the top-down key/fill/rim lighting rig overlay.
- */
-export function renderDiagram(preset, svg, lang = 'es', options = {}) {
-    if (!svg || !preset) return;
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
+function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+}
 
-    const colorSpace = options.colorSpace === 'oklch' ? 'oklch' : 'hsl';
-    const locked = options.locked !== false;
-    const copy = getAppCopy(lang);
-    const hasHue = typeof preset.baseHue === 'number';
-    const lights = Array.isArray(options.lights) ? options.lights : preset.lights || [];
-
-    // Subtle background dial plate
-    svg.appendChild(
-        el('circle', {
-            cx: CX,
-            cy: CY,
-            r: WHEEL_R + 4,
-            fill: 'rgba(255, 255, 255, 0.02)',
-            stroke: 'rgba(255, 255, 255, 0.08)',
-            'stroke-width': '1'
-        })
-    );
-
-    // 36-segment HSL or perceptual OKLCH hue ring
+function populateWheelRing(wheelGroup, colorSpace, hasHue) {
+    clearNode(wheelGroup);
     const segments = 36;
     const step = 360 / segments;
-    const wheelGroup = el('g', { class: 'diagram-wheel-ring' });
     for (let i = 0; i < segments; i++) {
         const startDeg = i * step - step * 0.5;
         const endDeg = startDeg + step + 0.35; // slight overlap avoids hairline seams
@@ -127,10 +134,45 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             })
         );
     }
+    wheelGroup.setAttribute('data-color-space', colorSpace);
+    wheelGroup.setAttribute('data-has-hue', hasHue ? '1' : '0');
+}
+
+function ensureDiagramLayers(svg, copy) {
+    const existing = diagramCache.get(svg);
+    if (
+        existing &&
+        existing.titleEl.parentNode === svg &&
+        existing.wheelGroup.parentNode === svg &&
+        existing.rigBackdropGroup.parentNode === svg &&
+        existing.dynamicGroup.parentNode === svg
+    ) {
+        return existing;
+    }
+
+    clearNode(svg);
+
+    const titleEl = el('title', { class: 'diagram-title' }, '');
+    svg.appendChild(titleEl);
+
+    // Subtle outer dial plate
+    const dialPlate = el('circle', {
+        cx: CX,
+        cy: CY,
+        r: WHEEL_R + 4,
+        fill: 'rgba(255, 255, 255, 0.02)',
+        stroke: 'rgba(255, 255, 255, 0.08)',
+        'stroke-width': '1'
+    });
+    svg.appendChild(dialPlate);
+
+    // Cached 36-segment static hue ring layer
+    const wheelGroup = el('g', { class: 'diagram-wheel-ring' });
     svg.appendChild(wheelGroup);
 
-    // Inner studio rig zone background
-    svg.appendChild(
+    // Static inner studio rig backdrop & camera marker
+    const rigBackdropGroup = el('g', { class: 'diagram-rig-backdrop' });
+    rigBackdropGroup.appendChild(
         el('circle', {
             cx: CX,
             cy: CY,
@@ -140,20 +182,18 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             'stroke-width': '1'
         })
     );
-
-    // Rig concentric guide & crosshairs
-    svg.appendChild(
+    rigBackdropGroup.appendChild(
         el('circle', {
             cx: CX,
             cy: CY,
-            r: RIG_MAX_R * 0.55,
+            r: (RIG_MAX_R * 0.55).toFixed(2),
             fill: 'none',
             stroke: 'rgba(255, 255, 255, 0.08)',
             'stroke-dasharray': '2 3',
             'stroke-width': '1'
         })
     );
-    svg.appendChild(
+    rigBackdropGroup.appendChild(
         el('line', {
             x1: CX - RIG_MAX_R,
             y1: CY,
@@ -163,7 +203,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             'stroke-width': '1'
         })
     );
-    svg.appendChild(
+    rigBackdropGroup.appendChild(
         el('line', {
             x1: CX,
             y1: CY - RIG_MAX_R,
@@ -173,9 +213,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             'stroke-width': '1'
         })
     );
-
-    // Subject silhouette at center & camera marker at +Z (bottom)
-    svg.appendChild(
+    rigBackdropGroup.appendChild(
         el('circle', {
             cx: CX,
             cy: CY,
@@ -185,33 +223,86 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             'stroke-width': '1.2'
         })
     );
-    svg.appendChild(
+    rigBackdropGroup.appendChild(
         el('polygon', {
             points: `${CX - 4},${CY + RIG_MAX_R + 2} ${CX + 4},${CY + RIG_MAX_R + 2} ${CX},${CY + RIG_MAX_R - 4}`,
             fill: 'rgba(255,255,255,0.5)'
         })
     );
-    svg.appendChild(
-        el(
-            'text',
-            {
-                x: CX,
-                y: CY + RIG_MAX_R + 11,
-                'text-anchor': 'middle',
-                fill: 'rgba(255,255,255,0.45)',
-                'font-size': '6.5',
-                'font-weight': '600',
-                'letter-spacing': '0.06em'
-            },
-            copy.diagram?.cameraLabel || 'CAM'
-        )
+    const cameraLabelEl = el(
+        'text',
+        {
+            x: CX,
+            y: CY + RIG_MAX_R + 12,
+            'text-anchor': 'middle',
+            fill: 'rgba(255,255,255,0.6)',
+            'font-size': '8.5',
+            'font-weight': '600',
+            'letter-spacing': '0.05em'
+        },
+        copy.diagram?.cameraLabel || 'CAM'
     );
+    rigBackdropGroup.appendChild(cameraLabelEl);
+    svg.appendChild(rigBackdropGroup);
+
+    // Dynamic overlay layer (rig markers + harmony polygon, handles, hue names)
+    const dynamicGroup = el('g', { class: 'diagram-dynamic-layer' });
+    svg.appendChild(dynamicGroup);
+
+    const entry = {
+        titleEl,
+        wheelGroup,
+        rigBackdropGroup,
+        cameraLabelEl,
+        dynamicGroup,
+        colorSpace: null,
+        hasHue: null
+    };
+    diagramCache.set(svg, entry);
+    return entry;
+}
+
+/**
+ * Pure/backward-compatible diagram renderer.
+ * Draws the cached HSL or OKLCH color wheel ring, harmony polygon/handles,
+ * and the top-down key/fill/rim lighting rig overlay.
+ */
+export function renderDiagram(preset, svg, lang = 'es', options = {}) {
+    if (!svg || !preset) return;
+
+    const colorSpace = options.colorSpace === 'oklch' ? 'oklch' : 'hsl';
+    const locked = options.locked !== false;
+    const copy = getAppCopy(lang);
+    const hasHue = typeof preset.baseHue === 'number';
+    const lights = Array.isArray(options.lights) ? options.lights : preset.lights || [];
+
+    const layers = ensureDiagramLayers(svg, copy);
+
+    // Accessible diagram semantics
+    const sectionLabel = copy.sections?.diagram || 'Color Wheel & Rig';
+    const rigLabel = copy.diagram?.rigTitle || '';
+    const diagramLabel = rigLabel ? `${sectionLabel} — ${rigLabel}` : sectionLabel;
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', diagramLabel);
+    layers.titleEl.textContent = diagramLabel;
+    layers.cameraLabelEl.textContent = copy.diagram?.cameraLabel || 'CAM';
+
+    // Rebuild 36-segment wheel ring ONLY when colorSpace or hasHue changes
+    if (layers.colorSpace !== colorSpace || layers.hasHue !== hasHue) {
+        populateWheelRing(layers.wheelGroup, colorSpace, hasHue);
+        layers.colorSpace = colorSpace;
+        layers.hasHue = hasHue;
+    }
+
+    const dynamicGroup = layers.dynamicGroup;
+    clearNode(dynamicGroup);
 
     // Top-down key / fill / rim rig markers
     const rigNodes = computeLightRigAngles(lights);
     const rigGroup = el('g', { class: 'diagram-rig-layer' });
+    const isEn = normalizeLangKey(lang) === 'en';
     rigNodes.forEach((node) => {
-        const distR = Math.max(10, node.radiusNorm * RIG_MAX_R);
+        const distR = Math.max(11, node.radiusNorm * RIG_MAX_R);
         const p = point(node.angleDeg, distR);
         const shortTag =
             node.type === 'key'
@@ -221,6 +312,11 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                   : node.type === 'rim' || node.type === 'back'
                     ? 'R'
                     : 'L';
+        const tagFill = pickContrastingInk(node.color);
+        const displayName = resolveLocalizedLabel(node.label, lang) || node.id;
+        const typeLabel = getLightTypeLabel(lang, node.type);
+        const statusSuffix = node.enabled ? '' : isEn ? ' (Off)' : ' (Apagada)';
+        const rigTitleText = `${displayName} (${typeLabel}) · ${Math.round(node.angleDeg)}°${statusSuffix}`;
 
         rigGroup.appendChild(
             el('line', {
@@ -240,11 +336,12 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             'data-rig-light-id': node.id,
             style: 'cursor: grab;'
         });
+        handle.appendChild(el('title', {}, rigTitleText));
         handle.appendChild(
             el('circle', {
                 cx: p.x.toFixed(2),
                 cy: p.y.toFixed(2),
-                r: '8.5',
+                r: '10',
                 fill: 'transparent'
             })
         );
@@ -252,7 +349,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
             el('circle', {
                 cx: p.x.toFixed(2),
                 cy: p.y.toFixed(2),
-                r: '5.5',
+                r: '7',
                 fill: node.color,
                 stroke: '#ffffff',
                 'stroke-width': node.enabled ? '1.3' : '0.7',
@@ -264,10 +361,10 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                 'text',
                 {
                     x: p.x.toFixed(2),
-                    y: (p.y + 2.2).toFixed(2),
+                    y: (p.y + 3.0).toFixed(2),
                     'text-anchor': 'middle',
-                    fill: '#0f0f12',
-                    'font-size': '6',
+                    fill: tagFill,
+                    'font-size': '8.5',
                     'font-weight': '800',
                     'pointer-events': 'none'
                 },
@@ -276,7 +373,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
         );
         rigGroup.appendChild(handle);
     });
-    svg.appendChild(rigGroup);
+    dynamicGroup.appendChild(rigGroup);
 
     if (!hasHue) return;
 
@@ -296,7 +393,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                 return `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
             })
             .join(' ');
-        svg.appendChild(
+        dynamicGroup.appendChild(
             el('polygon', {
                 points: polyPoints,
                 fill: 'rgba(255,255,255,0.04)',
@@ -318,7 +415,7 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
         const p = point(h, handleRadius);
         const lp = point(h, WHEEL_R + 14);
 
-        svg.appendChild(
+        dynamicGroup.appendChild(
             el('line', {
                 x1: CX,
                 y1: CY,
@@ -364,21 +461,21 @@ export function renderDiagram(preset, svg, lang = 'es', options = {}) {
                 })
             );
         }
-        svg.appendChild(hueHandle);
+        dynamicGroup.appendChild(hueHandle);
 
-        svg.appendChild(
+        dynamicGroup.appendChild(
             el(
                 'text',
                 {
                     x: lp.x.toFixed(2),
                     y: (lp.y + 3).toFixed(2),
                     'text-anchor': 'middle',
-                    fill: 'rgba(255,255,255,0.78)',
-                    'font-size': '8.2',
+                    fill: 'rgba(255,255,255,0.82)',
+                    'font-size': '9',
                     'font-weight': '600',
                     'pointer-events': 'none'
                 },
-                hueName(h, lang)
+                hueName(h, lang, colorSpace)
             )
         );
     });
@@ -404,6 +501,7 @@ export class ColorWheelInstrument {
         this._dragTarget = null;
         this._lastAngle = 0;
         this._dragBaseHue = null;
+        this._inDragCallback = false;
 
         this._bindPointerEvents();
     }
@@ -417,6 +515,10 @@ export class ColorWheelInstrument {
         if (saturation !== undefined) this.saturation = saturation;
         if (chroma !== undefined) this.chroma = chroma;
         if (lightness !== undefined) this.lightness = lightness;
+
+        if (this._inDragCallback) {
+            return;
+        }
         this.render();
     }
 
@@ -431,6 +533,15 @@ export class ColorWheelInstrument {
             lightness: this.lightness,
             lights: this.preset.lights
         });
+    }
+
+    _invokeDragCallback(fn) {
+        this._inDragCallback = true;
+        try {
+            fn();
+        } finally {
+            this._inDragCallback = false;
+        }
     }
 
     _bindPointerEvents() {
@@ -502,26 +613,25 @@ export class ColorWheelInstrument {
         this.svg.addEventListener('pointercancel', onPointerEnd);
     }
 
-    _applyHueDrag(svgX, svgY, isDirectWheelClick) {
+    _applyHueDrag(svgX, svgY) {
         const rawAngle = coordsToAngleDeg(svgX, svgY);
         const angle = normalizeHue(Math.round(rawAngle));
         const idx = this._dragTarget?.index ?? 0;
         const harmonyType = this.preset.harmonyType || 'complementary';
 
         if (this.locked) {
-            let nextBaseHue = angle;
-            if (!isDirectWheelClick && idx > 0) {
-                const delta = rawAngle - this._lastAngle;
-                const currentBase = this._dragBaseHue ?? (this.preset.baseHue || 0);
-                nextBaseHue = normalizeHue(currentBase + delta);
-            }
+            const offsets = getHarmonyHues(0, harmonyType);
+            const handleOffset = offsets[idx] ?? 0;
+            const nextBaseHue = normalizeHue(rawAngle - handleOffset);
             this._lastAngle = rawAngle;
             this._dragBaseHue = nextBaseHue;
             this.preset.baseHue = normalizeHue(Math.round(nextBaseHue));
             this.customHues = null;
             const hues = getHarmonyHues(this.preset.baseHue, harmonyType);
+            this._invokeDragCallback(() => {
+                this.callbacks.onHueChange?.(this.preset.baseHue, hues);
+            });
             this.render();
-            this.callbacks.onHueChange?.(this.preset.baseHue, hues);
         } else {
             const currentHues =
                 Array.isArray(this.customHues) && this.customHues.length > 0
@@ -532,8 +642,10 @@ export class ColorWheelInstrument {
                 this.preset.baseHue = angle;
             }
             this.customHues = currentHues;
+            this._invokeDragCallback(() => {
+                this.callbacks.onIndividualHueChange?.(idx, angle, currentHues);
+            });
             this.render();
-            this.callbacks.onIndividualHueChange?.(idx, angle, currentHues);
         }
     }
 
@@ -555,7 +667,9 @@ export class ColorWheelInstrument {
             cfg.position.x = worldX;
             cfg.position.z = worldZ;
         }
+        this._invokeDragCallback(() => {
+            this.callbacks.onRigPositionChange?.(lightId, { x: worldX, z: worldZ });
+        });
         this.render();
-        this.callbacks.onRigPositionChange?.(lightId, { x: worldX, z: worldZ });
     }
 }

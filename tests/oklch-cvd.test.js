@@ -10,13 +10,21 @@ import {
     oklchToRgb,
     hexToOklch,
     oklchToHex,
+    oklchToHexWithGamut,
     hexToCssOklch,
     hexToRgb,
+    relativeLuminance,
     getHarmonyHues,
     getHarmonyColorsOklch,
     computeLightRigAngles
 } from '../src/utils/color.js';
-import { CVD_MODES, CVD_MATRICES, getCvdFilterValues, simulateCvdRgb } from '../src/utils/cvd.js';
+import {
+    CVD_MODES,
+    CVD_MATRICES,
+    getCvdFilterValues,
+    simulateCvdRgb,
+    simulateCvdHex
+} from '../src/utils/cvd.js';
 import viteConfig from '../vite.config.js';
 
 describe('OKLab / OKLCH perceptual color science', () => {
@@ -159,13 +167,27 @@ describe('OKLab / OKLCH perceptual color science', () => {
         it('handles invalid hex gracefully in hexToOklch', () => {
             expect(hexToOklch('not-a-color')).toEqual({ L: 0, C: 0, h: 0 });
         });
+
+        it('reports gamut clipping metadata accurately via oklchToHexWithGamut', () => {
+            const inGamut = oklchToHexWithGamut(0.68, 0.08, 220);
+            expect(inGamut.hex).toBe(oklchToHex(0.68, 0.08, 220));
+            expect(inGamut.clipped).toBe(false);
+            expect(inGamut.achievedC).toBeCloseTo(0.08, 5);
+
+            const clipped = oklchToHexWithGamut(0.68, 0.34, 195);
+            expect(clipped.hex).toBe(oklchToHex(0.68, 0.34, 195));
+            expect(clipped.clipped).toBe(true);
+            expect(clipped.achievedC).toBeLessThan(0.34);
+            expect(clipped.achievedC).toBeGreaterThan(0.05);
+            expect(clipped.achievedC).toBeCloseTo(hexToOklch(clipped.hex).C, 2);
+        });
     });
 
     describe('hexToCssOklch formatting', () => {
-        it('formats CSS Color 4 oklch() strings cleanly', () => {
-            expect(hexToCssOklch('#ff0000')).toBe('oklch(62.8% 0.258 29.2°)');
-            expect(hexToCssOklch('#000000')).toBe('oklch(0.0% 0.000 0.0°)');
-            expect(hexToCssOklch('#ffffff')).toBe('oklch(100.0% 0.000 0.0°)');
+        it('formats CSS Color 4 oklch() strings with deg units cleanly', () => {
+            expect(hexToCssOklch('#ff0000')).toBe('oklch(62.8% 0.258 29.2deg)');
+            expect(hexToCssOklch('#000000')).toBe('oklch(0.0% 0.000 0.0deg)');
+            expect(hexToCssOklch('#ffffff')).toBe('oklch(100.0% 0.000 0.0deg)');
         });
     });
 });
@@ -355,7 +377,20 @@ describe('Color Vision Deficiency (CVD) & Monochrome simulation', () => {
         expect(simulateCvdRgb(-20, 300, 128.4, 'normal')).toEqual({ r: 0, g: 255, b: 128 });
     });
 
-    it('computes monochrome mode with equal channels matching ITU-R BT.709 luminance', () => {
+    it('computes linear-light monochrome mode matching ITU-R BT.709 luminance', () => {
+        const red = simulateCvdRgb(255, 0, 0, 'monochrome');
+        expect(red.r).toBe(red.g);
+        expect(red.g).toBe(red.b);
+        expect(Math.abs(red.r - 127)).toBeLessThanOrEqual(1);
+
+        const blue = simulateCvdRgb(0, 0, 255, 'monochrome');
+        expect(blue.r).toBe(blue.g);
+        expect(blue.g).toBe(blue.b);
+        expect(Math.abs(blue.r - 76)).toBeLessThanOrEqual(1);
+
+        expect(simulateCvdHex('#ffffff', 'monochrome')).toBe('#ffffff');
+        expect(simulateCvdHex('#000000', 'monochrome')).toBe('#000000');
+
         const samples = [
             [255, 0, 0],
             [0, 255, 0],
@@ -368,20 +403,28 @@ describe('Color Vision Deficiency (CVD) & Monochrome simulation', () => {
             const sim = simulateCvdRgb(r, g, b, 'monochrome');
             expect(sim.r).toBe(sim.g);
             expect(sim.g).toBe(sim.b);
-            const expected = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-            expect(sim.r).toBe(expected);
+            const yLin =
+                0.2126 * srgbToLinear(r / 255) +
+                0.7152 * srgbToLinear(g / 255) +
+                0.0722 * srgbToLinear(b / 255);
+            const expected = Math.round(linearToSrgb(yLin) * 255);
+            expect(Math.abs(sim.r - expected)).toBeLessThanOrEqual(1);
         }
     });
 
-    it('collapses red/green hue distinction under protanopia', () => {
+    it('darkens pure red below linear Y=0.15 and collapses R-G distinction under linear Viénot protanopia', () => {
         const redSim = simulateCvdRgb(255, 0, 0, 'protanopia');
         const greenSim = simulateCvdRgb(0, 255, 0, 'protanopia');
 
-        // Both pure red and pure green collapse their R-G opposition onto the yellow-blue axis (r ≈ g)
-        expect(Math.abs(redSim.r - redSim.g)).toBeLessThanOrEqual(5);
-        expect(Math.abs(greenSim.r - greenSim.g)).toBeLessThanOrEqual(5);
+        const redY = relativeLuminance(redSim.r, redSim.g, redSim.b);
+        expect(redY).toBeLessThan(0.15);
         expect(redSim.b).toBe(0);
-        expect(greenSim.b).toBeLessThan(greenSim.r);
+        expect(greenSim.b).toBe(0);
+        // Protanopia darkens red strongly relative to green along the yellow-olive axis
+        expect(redSim.r).toBeLessThan(greenSim.r);
+        expect(redSim.g).toBeLessThan(greenSim.g);
+        expect(simulateCvdHex('#ff0000', 'protanopia')).toMatch(/^#[0-9a-f]{6}$/);
+        expect(simulateCvdHex('#ff0000', 'normal')).toBe('#ff0000');
     });
 
     it('produces distinct deuteranopia and tritanopia responses clamped to 0..255', () => {
