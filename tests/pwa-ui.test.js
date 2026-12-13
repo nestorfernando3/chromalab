@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveAppUrl, buildLocalizedPageHref } from '../src/runtime.js';
 import { initPwa, PWA_COPY } from '../src/pwa.js';
@@ -237,5 +237,150 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         const mainSource = readFileSync(resolve(process.cwd(), 'main.js'), 'utf8');
         expect(mainSource).toContain("from './src/pwa.js'");
         expect(mainSource).toContain('initPwa(');
+    });
+
+    it('re-enables Update button with zero unhandled rejections when updateSW(true) rejects', async () => {
+        vi.useRealTimers();
+        const unhandledRejections = [];
+        const onUnhandledRejection = (reason) => {
+            unhandledRejections.push(reason);
+        };
+        process.on('unhandledRejection', onUnhandledRejection);
+
+        try {
+            const updateSW = vi.fn(() => Promise.reject(new Error('SW update failed')));
+            let capturedCallbacks = null;
+            activePwa = initPwa({
+                lang: 'en',
+                embed: false,
+                registerFn: (cbs) => {
+                    capturedCallbacks = cbs;
+                    return updateSW;
+                }
+            });
+
+            capturedCallbacks.onNeedRefresh();
+            const updateBtn = document.querySelector('[data-pwa-action="update"]');
+            expect(updateBtn).not.toBeNull();
+            expect(updateBtn.disabled).toBe(false);
+
+            updateBtn.click();
+            expect(updateSW).toHaveBeenCalledTimes(1);
+            expect(updateSW).toHaveBeenCalledWith(true);
+            expect(updateBtn.disabled).toBe(true);
+
+            // Allow rejection microtasks and unhandledRejection check to settle
+            await new Promise((r) => setTimeout(r, 15));
+
+            expect(updateBtn.disabled).toBe(false);
+            expect(unhandledRejections).toHaveLength(0);
+        } finally {
+            process.off('unhandledRejection', onUnhandledRejection);
+        }
+    });
+
+    it('aligns injected PWA styles with DESIGN.md colors and radii', () => {
+        let capturedCallbacks = null;
+        activePwa = initPwa({
+            lang: 'en',
+            embed: false,
+            registerFn: (cbs) => {
+                capturedCallbacks = cbs;
+                return vi.fn();
+            }
+        });
+
+        capturedCallbacks.onNeedRefresh();
+
+        const styleEl = document.getElementById('chromalab-pwa-styles');
+        expect(styleEl).not.toBeNull();
+        expect(styleEl.textContent).toContain('#eef0f6');
+        expect(styleEl.textContent).toContain('#b8bfd1');
+        expect(styleEl.textContent).not.toContain('#f2f2f5');
+        expect(styleEl.textContent).not.toContain('#b2b2c2');
+        expect(styleEl.textContent).toContain('border-radius: 16px');
+        expect(styleEl.textContent).toContain('border-radius: 12px');
+        expect(styleEl.textContent).not.toContain('border-radius: 14px');
+    });
+});
+
+describe('Public PNG icons & OG image integrity and size budget', () => {
+    const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    function inspectPng(relPath) {
+        const fullPath = resolve(process.cwd(), relPath);
+        expect(existsSync(fullPath), `${relPath} must exist`).toBe(true);
+        const buf = readFileSync(fullPath);
+
+        expect(buf.length).toBeGreaterThan(33);
+        expect(buf.subarray(0, 8).equals(PNG_SIGNATURE), `${relPath} PNG magic bytes`).toBe(true);
+
+        const ihdrLen = buf.readUInt32BE(8);
+        const ihdrType = buf.subarray(12, 16).toString('ascii');
+        expect(ihdrLen).toBe(13);
+        expect(ihdrType).toBe('IHDR');
+
+        const width = buf.readUInt32BE(16);
+        const height = buf.readUInt32BE(20);
+        const colorType = buf[25];
+
+        const chunks = [];
+        let offset = 8;
+        while (offset + 12 <= buf.length) {
+            const len = buf.readUInt32BE(offset);
+            const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
+            chunks.push(type);
+            offset += 12 + len;
+            if (type === 'IEND') break;
+        }
+
+        const hasAlpha = colorType === 4 || colorType === 6 || chunks.includes('tRNS');
+        return {
+            bytes: buf.length,
+            width,
+            height,
+            colorType,
+            hasAlpha,
+            hasIend: chunks.includes('IEND')
+        };
+    }
+
+    it('preserves valid PNG signatures, exact IHDR dimensions, and transparency on alpha icons', () => {
+        const expected = [
+            { path: 'public/icons/apple-touch-icon.png', width: 180, height: 180, alpha: false },
+            { path: 'public/icons/icon-192.png', width: 192, height: 192, alpha: true },
+            { path: 'public/icons/icon-512.png', width: 512, height: 512, alpha: true },
+            { path: 'public/icons/icon-maskable-512.png', width: 512, height: 512, alpha: true },
+            { path: 'public/og-image.png', width: 1200, height: 630, alpha: false }
+        ];
+
+        for (const spec of expected) {
+            const info = inspectPng(spec.path);
+            expect(info.hasIend, `${spec.path} should terminate with IEND`).toBe(true);
+            expect(info.width, `${spec.path} width`).toBe(spec.width);
+            expect(info.height, `${spec.path} height`).toBe(spec.height);
+            if (spec.alpha) {
+                expect(info.hasAlpha, `${spec.path} must preserve alpha/tRNS transparency`).toBe(
+                    true
+                );
+            }
+        }
+    });
+
+    it('keeps public/icons/*.png total under 85 kB and public/og-image.png under 75 kB', () => {
+        const iconPaths = [
+            'public/icons/apple-touch-icon.png',
+            'public/icons/icon-192.png',
+            'public/icons/icon-512.png',
+            'public/icons/icon-maskable-512.png'
+        ];
+        const iconsTotalBytes = iconPaths.reduce(
+            (sum, relPath) => sum + readFileSync(resolve(process.cwd(), relPath)).length,
+            0
+        );
+        const ogBytes = readFileSync(resolve(process.cwd(), 'public/og-image.png')).length;
+
+        expect(iconsTotalBytes).toBeLessThan(85_000);
+        expect(ogBytes).toBeLessThan(75_000);
     });
 });

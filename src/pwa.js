@@ -46,14 +46,14 @@ const PWA_STYLES = `
 .chromalab-pwa-toast {
   pointer-events: auto;
   width: 100%;
-  background: rgba(15, 15, 18, 0.94);
-  color: #f2f2f5;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
+  background: var(--bg-panel, rgba(14, 17, 27, 0.94));
+  color: var(--text, #eef0f6);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
 }
 
 .chromalab-pwa-banner {
+  border-radius: 16px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -70,13 +70,13 @@ const PWA_STYLES = `
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
-  color: #f2f2f5;
+  color: var(--text, #eef0f6);
 }
 
 .chromalab-pwa-body {
   font-size: 13px;
   line-height: 1.4;
-  color: #b2b2c2;
+  color: var(--text-secondary, #b8bfd1);
   margin: 0;
 }
 
@@ -112,7 +112,7 @@ const PWA_STYLES = `
 
 .chromalab-pwa-btn-secondary {
   background: rgba(255, 255, 255, 0.08);
-  color: #f2f2f5;
+  color: var(--text, #eef0f6);
   border-color: rgba(255, 255, 255, 0.16);
 }
 
@@ -121,6 +121,7 @@ const PWA_STYLES = `
 }
 
 .chromalab-pwa-toast {
+  border-radius: 12px;
   padding: 6px 8px 6px 14px;
   display: flex;
   align-items: center;
@@ -157,7 +158,7 @@ const PWA_STYLES = `
   border: none;
   border-radius: 10px;
   background: transparent;
-  color: #b2b2c2;
+  color: var(--text-secondary, #b8bfd1);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -167,7 +168,7 @@ const PWA_STYLES = `
 
 .chromalab-pwa-close:hover {
   background: rgba(255, 255, 255, 0.08);
-  color: #f2f2f5;
+  color: var(--text, #eef0f6);
 }
 
 .chromalab-pwa-btn:focus-visible,
@@ -379,7 +380,13 @@ export function initPwa({
         updateBtn.addEventListener('click', () => {
             updateBtn.disabled = true;
             if (typeof updateSW === 'function') {
-                updateSW(true);
+                try {
+                    Promise.resolve(updateSW(true)).catch(() => {
+                        updateBtn.disabled = false;
+                    });
+                } catch {
+                    updateBtn.disabled = false;
+                }
             }
         });
 
