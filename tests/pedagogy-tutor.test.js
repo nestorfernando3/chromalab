@@ -17,6 +17,7 @@ import {
     buildTutorContext,
     buildOfflineSelfCritique,
     buildGeminiPromptPayload,
+    extractInteractionText,
     sanitizeTutorError,
     requestGeminiTutorFeedback
 } from '../src/ui/AiTutor.js';
@@ -501,16 +502,27 @@ function createFakeElement(tagName, ownerDoc) {
         remove() {
             if (el.parentNode) el.parentNode.removeChild(el);
         },
-        addEventListener(type, fn) {
+        addEventListener(type, fn, options) {
+            const signal = options && typeof options === 'object' ? options.signal : null;
+            if (signal?.aborted) return;
             if (!listeners.has(type)) listeners.set(type, new Set());
             listeners.get(type).add(fn);
+            if (signal) {
+                signal.addEventListener(
+                    'abort',
+                    () => {
+                        listeners.get(type)?.delete(fn);
+                    },
+                    { once: true }
+                );
+            }
         },
         removeEventListener(type, fn) {
             listeners.get(type)?.delete(fn);
         },
         dispatchEvent(evt) {
             const event = evt || { type: '' };
-            for (const fn of listeners.get(event.type) || []) {
+            for (const fn of [...(listeners.get(event.type) || [])]) {
                 fn(event);
             }
             return true;
@@ -627,6 +639,14 @@ function mountTutorDom({ inIframe = false } = {}) {
         dialog.removeAttribute('open');
         dialog.dispatchEvent({ type: 'close' });
     });
+    dialog.getBoundingClientRect = vi.fn(() => ({
+        left: 100,
+        right: 500,
+        top: 100,
+        bottom: 400,
+        width: 400,
+        height: 300
+    }));
 
     const sessionStorage = createMemoryStorage();
     const localStorage = createMemoryStorage();
@@ -1119,6 +1139,521 @@ describe('Hardened BYOK AI Tutor, Lighting Math & ES/EN Parity (W1-04)', () => {
         expect(
             document.getElementById('tutor-shared-device-warning').textContent.toLowerCase()
         ).toMatch(/shared|classroom/);
+    });
+});
+
+describe('Wave 3 Consolidation — AiTutor Offline, Storage, Embed, Branch & Lifecycle Hardening (W3-03)', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        vi.doUnmock('@google/genai');
+    });
+
+    it('survives throwing sessionStorage and localStorage getters independently (opaque-origin SecurityError)', () => {
+        const { window: fakeWin, document } = mountTutorDom();
+        const securityErr = () => new DOMException('Access denied', 'SecurityError');
+
+        Object.defineProperty(fakeWin, 'sessionStorage', {
+            configurable: true,
+            get() {
+                throw securityErr();
+            }
+        });
+        Object.defineProperty(fakeWin, 'localStorage', {
+            configurable: true,
+            get() {
+                throw securityErr();
+            }
+        });
+
+        expect(() => getStoredTutorKey()).not.toThrow();
+        expect(getStoredTutorKey()).toBe('');
+        expect(() => hasTutorKey()).not.toThrow();
+        expect(hasTutorKey()).toBe(false);
+        expect(() => isTutorKeyRemembered()).not.toThrow();
+        expect(isTutorKeyRemembered()).toBe(false);
+        expect(() =>
+            saveTutorKey('AIzaSyThrowingGetterKey123456', { remember: true })
+        ).not.toThrow();
+        expect(() => clearTutorKey()).not.toThrow();
+
+        const tutor = new AiTutor({
+            getPreset: () => getPreset('hsv'),
+            getLights: () => getPreset('hsv').lights,
+            getLang: () => 'en'
+        });
+        expect(() => tutor.open()).not.toThrow();
+        expect(() => tutor._syncKeyUi()).not.toThrow();
+        expect(document.getElementById('tutor-api-key').disabled).toBe(false);
+
+        // Independent isolation: throwing sessionStorage getter must not block readable localStorage
+        const workingLocal = createMemoryStorage();
+        workingLocal.setItem(DEVICE_KEY_STORAGE, 'AIzaSyLocalStillWorks123456789');
+        Object.defineProperty(fakeWin, 'localStorage', {
+            configurable: true,
+            value: workingLocal
+        });
+        expect(getStoredTutorKey()).toBe('AIzaSyLocalStillWorks123456789');
+        expect(isTutorKeyRemembered()).toBe(true);
+    });
+
+    it('disables BYOK via query param for ?embed=1, ?embed=TRUE, ?embed=yes, and ?embed=on', async () => {
+        for (const search of ['?embed=1', '?embed=TRUE', '?embed=yes', '?embed=on']) {
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+            const { window: fakeWin, document } = mountTutorDom();
+            fakeWin.location.search = search;
+
+            const clientFactory = vi.fn();
+            const tutor = new AiTutor({
+                getPreset: () => getPreset('complementary'),
+                getLights: () => getPreset('complementary').lights,
+                getLang: () => 'en',
+                clientFactory
+            });
+
+            expect(tutor.embedMode, `Expected embedMode=true for ${search}`).toBe(true);
+            expect(tutor.isByokDisabled(), `Expected BYOK disabled for ${search}`).toBe(true);
+
+            tutor.open();
+            expect(document.getElementById('tutor-api-key').disabled).toBe(true);
+            expect(document.getElementById('btn-tutor-ask').disabled).toBe(true);
+
+            await tutor.submitLiveCritique();
+            expect(clientFactory).not.toHaveBeenCalled();
+            expect(tutor.lastError.toLowerCase()).toMatch(/embedded|top-level/);
+        }
+
+        // Control: ?embed=false stays enabled
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        const { window: fakeWin } = mountTutorDom();
+        fakeWin.location.search = '?embed=false';
+        const normalTutor = new AiTutor({
+            getPreset: () => getPreset('complementary'),
+            getLights: () => getPreset('complementary').lights,
+            getLang: () => 'en'
+        });
+        expect(normalTutor.embedMode).toBe(false);
+        expect(normalTutor.isByokDisabled()).toBe(false);
+    });
+
+    it('sanitizes code=OFFLINE and WebKit/Firefox/Vite dynamic-import chunk errors in ES and EN without leaking chunk URLs', () => {
+        vi.stubGlobal('navigator', { onLine: true });
+
+        const chunkErrors = [
+            { code: 'OFFLINE', message: 'Offline' },
+            new TypeError('Importing a module script failed.'),
+            new TypeError(
+                'error loading dynamically imported module: https://chromalab.example/assets/vendor-genai-403-a1b2c3.js'
+            ),
+            new TypeError(
+                'Failed to fetch dynamically imported module: https://chromalab.example/assets/vendor-genai-500-deadbeef.js'
+            ),
+            new Error('Loading chunk 7 failed. (missing: https://chromalab.example/assets/7.js)'),
+            new Error('Unable to preload dynamically imported module chunk')
+        ];
+
+        for (const err of chunkErrors) {
+            const esMsg = sanitizeTutorError(err, 'es');
+            const enMsg = sanitizeTutorError(err, 'en');
+
+            expect(esMsg.toLowerCase()).toMatch(/sin conexión|error de red/);
+            expect(esMsg).not.toMatch(/vendor-genai|https?:\/\/|importing a module|loading chunk/i);
+
+            expect(enMsg.toLowerCase()).toMatch(/network error|offline/);
+            expect(enMsg).not.toMatch(/vendor-genai|https?:\/\/|importing a module|loading chunk/i);
+        }
+
+        // Also verifies navigator.onLine === false forces localized network/offline message
+        vi.stubGlobal('navigator', { onLine: false });
+        expect(sanitizeTutorError(new Error('Opaque browser failure'), 'es').toLowerCase()).toMatch(
+            /sin conexión|error de red/
+        );
+        expect(sanitizeTutorError(new Error('Opaque browser failure'), 'en').toLowerCase()).toMatch(
+            /network error|offline/
+        );
+    });
+
+    it('fails fast with NETWORK_ERROR when offline without clientFactory and never invokes dynamic import', async () => {
+        vi.stubGlobal('navigator', { onLine: false });
+        const genaiLoadSpy = vi.fn();
+        vi.resetModules();
+        vi.doMock('@google/genai', () => {
+            genaiLoadSpy();
+            return { GoogleGenAI: class {} };
+        });
+
+        const { requestGeminiTutorFeedback: freshRequest } = await import('../src/ui/AiTutor.js');
+
+        await expect(
+            freshRequest({
+                apiKey: 'AIzaSyOfflineFastFailKey123456',
+                context: buildTutorContext({ preset: getPreset('hsv'), lang: 'es' }),
+                lang: 'es'
+            })
+        ).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+
+        expect(genaiLoadSpy).not.toHaveBeenCalled();
+
+        // Injected clientFactory still works when navigator.onLine === false (test compatibility)
+        const createMock = vi.fn().mockResolvedValue({ output_text: 'Mocked reply.' });
+        const injectedFactory = vi.fn().mockResolvedValue({ interactions: { create: createMock } });
+        const res = await freshRequest({
+            apiKey: 'AIzaSyInjectedFactoryKey123456',
+            context: buildTutorContext({ preset: getPreset('hsv'), lang: 'en' }),
+            lang: 'en',
+            clientFactory: injectedFactory
+        });
+        expect(injectedFactory).toHaveBeenCalledTimes(1);
+        expect(res.text).toBe('Mocked reply.');
+    });
+
+    it('aborts pending dynamic import("@google/genai") cleanly with zero unhandled rejections', async () => {
+        vi.stubGlobal('navigator', { onLine: true });
+        const unhandled = [];
+        const onUnhandled = (reason) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+
+        let rejectImport = null;
+        vi.resetModules();
+        vi.doMock('@google/genai', () => {
+            return new Promise((_resolve, reject) => {
+                rejectImport = reject;
+            });
+        });
+
+        try {
+            const { requestGeminiTutorFeedback: freshRequest } =
+                await import('../src/ui/AiTutor.js');
+            const controller = new AbortController();
+
+            const reqPromise = freshRequest({
+                apiKey: 'AIzaSyAbortDuringImport1234567',
+                context: buildTutorContext({ preset: getPreset('hsv'), lang: 'en' }),
+                lang: 'en',
+                signal: controller.signal,
+                timeoutMs: 5000
+            });
+
+            await Promise.resolve();
+            controller.abort();
+
+            await expect(reqPromise).rejects.toMatchObject({ name: 'AbortError' });
+
+            // Even if the abandoned dynamic import later rejects, zero unhandled rejections occur
+            rejectImport?.(new TypeError('Failed to fetch dynamically imported module'));
+            await new Promise((r) => setTimeout(r, 10));
+
+            expect(unhandled).toHaveLength(0);
+        } finally {
+            process.off('unhandledRejection', onUnhandled);
+        }
+    });
+
+    it('extractInteractionText parses output_text, steps, outputs, and falls back on empty response in ES and EN', async () => {
+        expect(extractInteractionText(null)).toBe('');
+        expect(extractInteractionText({})).toBe('');
+        expect(extractInteractionText({ output_text: '  Direct text  ' })).toBe('Direct text');
+
+        expect(
+            extractInteractionText({
+                steps: [{ text: 'Step 1' }, { content: [{ text: 'Step 2a' }, { text: 'Step 2b' }] }]
+            })
+        ).toBe('Step 1\nStep 2a\nStep 2b');
+
+        expect(
+            extractInteractionText({
+                outputs: [
+                    { content: [{ text: 'Out 1' }] },
+                    { text: 'Out 2', content: [{ text: 'Out 3' }] }
+                ]
+            })
+        ).toBe('Out 1\nOut 2\nOut 3');
+
+        // Empty response fallback in requestGeminiTutorFeedback (ES & EN)
+        const emptyFactory = vi.fn().mockResolvedValue({
+            interactions: { create: vi.fn().mockResolvedValue({ outputs: [] }) }
+        });
+
+        const esRes = await requestGeminiTutorFeedback({
+            apiKey: 'AIzaSyEmptyFallbackKey1234567',
+            context: buildTutorContext({ preset: getPreset('hsv'), lang: 'es' }),
+            lang: 'es',
+            clientFactory: emptyFactory
+        });
+        expect(esRes.text.toLowerCase()).toMatch(/no devolvió texto|diagnóstico local/);
+
+        const enRes = await requestGeminiTutorFeedback({
+            apiKey: 'AIzaSyEmptyFallbackKey1234567',
+            context: buildTutorContext({ preset: getPreset('hsv'), lang: 'en' }),
+            lang: 'en',
+            clientFactory: emptyFactory
+        });
+        expect(enRes.text.toLowerCase()).toMatch(/empty response|offline critique/);
+    });
+
+    it('buildOfflineSelfCritique covers all 6 metric branches in ES and EN', () => {
+        // 1) enabledCount === 0
+        const zeroEn = buildOfflineSelfCritique({
+            lights: [
+                {
+                    id: 'k',
+                    type: 'key',
+                    color: '#ffffff',
+                    intensity: 2,
+                    position: { x: 2, y: 2, z: 2 },
+                    enabled: false
+                }
+            ],
+            lang: 'en',
+            hypothesis: ''
+        });
+        expect(zeroEn.observations.join(' ').toLowerCase()).toMatch(/no active light/);
+        expect(zeroEn.questions.join(' ').toLowerCase()).toMatch(/concrete emotion|film reference/);
+
+        const zeroEs = buildOfflineSelfCritique({
+            lights: [],
+            lang: 'es',
+            hypothesis: ''
+        });
+        expect(zeroEs.observations.join(' ').toLowerCase()).toMatch(/no hay ninguna luz activa/);
+        expect(zeroEs.questions.join(' ').toLowerCase()).toMatch(/emoción|atmósfera de cine/);
+
+        // 2) keyToFillRatio < 1.6 + keyFillAngleSep < 35 + uniform warm temperature
+        const flatNarrowWarm = [
+            {
+                id: 'k',
+                type: 'key',
+                color: '#ff8833',
+                intensity: 2.0,
+                position: { x: 2.0, y: 2.0, z: 2.0 },
+                enabled: true
+            },
+            {
+                id: 'f',
+                type: 'fill',
+                color: '#ffaa44',
+                intensity: 1.9,
+                position: { x: 1.8, y: 2.0, z: 2.2 },
+                enabled: true
+            }
+        ];
+        const lowEn = buildOfflineSelfCritique({
+            lights: flatNarrowWarm,
+            lang: 'en',
+            cvdMode: 'normal',
+            hypothesis: ''
+        });
+        const lowEnObs = lowEn.observations.join(' ').toLowerCase();
+        const lowEnQ = lowEn.questions.join(' ').toLowerCase();
+        expect(lowEnObs).toMatch(/low effective key-to-fill/);
+        expect(lowEnObs).toMatch(/narrow angle/);
+        expect(lowEnObs).toMatch(/uniform temperature/);
+        expect(lowEnQ).toMatch(/lower the fill/);
+        expect(lowEnQ).toMatch(/widen that angle/);
+        expect(lowEnQ).toMatch(/mono or deuteranopia/);
+
+        const lowEs = buildOfflineSelfCritique({
+            lights: flatNarrowWarm,
+            lang: 'es',
+            cvdMode: 'normal',
+            hypothesis: ''
+        });
+        const lowEsObs = lowEs.observations.join(' ').toLowerCase();
+        expect(lowEsObs).toMatch(/razón key\/fill efectiva baja/);
+        expect(lowEsObs).toMatch(/separación angular reducida/);
+        expect(lowEsObs).toMatch(/temperatura uniforme/);
+
+        // 3) keyToFillRatio > 5.0 + wide separation + long hypothesis ellipsis
+        const dramaticLights = [
+            {
+                id: 'k',
+                type: 'key',
+                color: '#ff9933',
+                intensity: 8.0,
+                position: { x: 2.0, y: 2.2, z: 2.0 },
+                enabled: true
+            },
+            {
+                id: 'f',
+                type: 'fill',
+                color: '#3399ff',
+                intensity: 0.5,
+                position: { x: -2.0, y: 2.2, z: 2.0 },
+                enabled: true
+            }
+        ];
+        const longHyp = 'A'.repeat(120);
+        const highEn = buildOfflineSelfCritique({
+            lights: dramaticLights,
+            lang: 'en',
+            hypothesis: longHyp
+        });
+        expect(highEn.observations.join(' ').toLowerCase()).toMatch(
+            /high effective key-to-fill|chiaroscuro/
+        );
+        expect(highEn.observations.join(' ').toLowerCase()).toMatch(/clear angular separation/);
+        expect(highEn.observations.join(' ').toLowerCase()).toMatch(/warm-cool polarity/);
+        expect(highEn.questions.join(' ')).toContain('…');
+
+        const highEs = buildOfflineSelfCritique({
+            lights: dramaticLights,
+            lang: 'es',
+            hypothesis: longHyp
+        });
+        expect(highEs.observations.join(' ').toLowerCase()).toMatch(/claroscuro|marcada/);
+        expect(highEs.observations.join(' ').toLowerCase()).toMatch(/separación angular saludable/);
+        expect(highEs.questions.join(' ')).toContain('…');
+    });
+
+    it('handles #btn-tutor-clear-key, #btn-tutor-offline, and #tutor-form submit DOM events', async () => {
+        const { document, sessionStorage, localStorage } = mountTutorDom();
+        const storedKey = 'AIzaSyDomControlsTestKey123456';
+        sessionStorage.setItem(SESSION_KEY_STORAGE, storedKey);
+        localStorage.setItem(DEVICE_KEY_STORAGE, storedKey);
+
+        const createMock = vi.fn().mockResolvedValue({ output_text: 'Live tutor critique.' });
+        const clientFactory = vi.fn().mockResolvedValue({ interactions: { create: createMock } });
+
+        const tutor = new AiTutor({
+            getPreset: () => getPreset('complementary'),
+            getLights: () => getPreset('complementary').lights,
+            getLang: () => 'en',
+            clientFactory
+        });
+        tutor.open();
+
+        const form = document.getElementById('tutor-form');
+        const clearKeyBtn = document.getElementById('btn-tutor-clear-key');
+        const offlineBtn = document.getElementById('btn-tutor-offline');
+        const keyInput = document.getElementById('tutor-api-key');
+        const rememberInput = document.getElementById('tutor-remember-key');
+        const outputEl = document.getElementById('tutor-feedback-output');
+
+        // 1) Form submit triggers preventDefault() + submitLiveCritique()
+        const preventDefault = vi.fn();
+        form.dispatchEvent({ type: 'submit', preventDefault });
+        await vi.waitFor(() => {
+            expect(tutor.lastAiResponse).toBe('Live tutor critique.');
+        });
+        expect(preventDefault).toHaveBeenCalledTimes(1);
+        expect(outputEl.textContent).toContain('Live tutor critique.');
+
+        // 2) #btn-tutor-offline clears lastError and re-renders snapshot
+        tutor.lastError = 'Temporary network warning';
+        tutor.lastAiResponse = '';
+        tutor.renderSnapshot();
+        expect(outputEl.textContent).toContain('Temporary network warning');
+
+        offlineBtn.dispatchEvent({ type: 'click' });
+        expect(tutor.lastError).toBe('');
+        expect(outputEl.textContent).not.toContain('Temporary network warning');
+        expect(outputEl.textContent.toLowerCase()).toMatch(/offline self-critique/);
+
+        // 3) #btn-tutor-clear-key wipes storages, input, remember checkbox, response, and error
+        keyInput.value = 'AIzaSyTypedDraftKey12345678901';
+        rememberInput.checked = true;
+        tutor.lastAiResponse = 'Stale live answer';
+        tutor.lastError = 'Stale error';
+
+        clearKeyBtn.dispatchEvent({ type: 'click' });
+
+        expect(sessionStorage.getItem(SESSION_KEY_STORAGE)).toBeNull();
+        expect(localStorage.getItem(DEVICE_KEY_STORAGE)).toBeNull();
+        expect(keyInput.value).toBe('');
+        expect(rememberInput.checked).toBe(false);
+        expect(tutor.lastAiResponse).toBe('');
+        expect(tutor.lastError).toBe('');
+        expect(outputEl.textContent.toLowerCase()).toMatch(/offline self-critique/);
+    });
+
+    it('uses attachDialogLightDismiss and destroy() tears down all DOM listeners, light-dismiss, and active requests', async () => {
+        const { document, localStorage } = mountTutorDom();
+        localStorage.setItem(DEVICE_KEY_STORAGE, 'AIzaSyDestroyLifecycleKey12345');
+
+        let capturedSignal = null;
+        const hangingFactory = vi.fn().mockResolvedValue({
+            interactions: {
+                create: vi.fn((_payload, opts) => {
+                    capturedSignal = opts?.signal || null;
+                    return new Promise((_resolve, reject) => {
+                        opts?.signal?.addEventListener('abort', () => {
+                            const err = new Error('Aborted');
+                            err.name = 'AbortError';
+                            reject(err);
+                        });
+                    });
+                })
+            }
+        });
+
+        const tutor = new AiTutor({
+            getPreset: () => getPreset('hsv'),
+            getLights: () => getPreset('hsv').lights,
+            getLang: () => 'en',
+            clientFactory: hangingFactory
+        });
+        tutor.open();
+
+        const dialog = document.getElementById('tutor-modal');
+        const openBtn = document.getElementById('btn-tutor');
+        const closeBtn = document.getElementById('tutor-modal-close');
+        const form = document.getElementById('tutor-form');
+        const offlineBtn = document.getElementById('btn-tutor-offline');
+        const clearKeyBtn = document.getElementById('btn-tutor-clear-key');
+        const rememberInput = document.getElementById('tutor-remember-key');
+
+        // Drag from outside to inside must reset pressedOutside (bug fixed by attachDialogLightDismiss)
+        dialog.dispatchEvent({ type: 'pointerdown', clientX: 10, clientY: 10 });
+        dialog.dispatchEvent({ type: 'pointerup', clientX: 200, clientY: 200 });
+        expect(dialog.close).not.toHaveBeenCalled();
+
+        // Subsequent outside release without outside press must NOT close
+        dialog.dispatchEvent({ type: 'pointerup', clientX: 10, clientY: 10 });
+        expect(dialog.close).not.toHaveBeenCalled();
+
+        // Genuine outside press + outside release closes modal
+        dialog.dispatchEvent({ type: 'pointerdown', clientX: 10, clientY: 10 });
+        dialog.dispatchEvent({ type: 'pointerup', clientX: 12, clientY: 12 });
+        expect(dialog.close).toHaveBeenCalledTimes(1);
+
+        // Start an in-flight request, then call destroy()
+        const pending = tutor.submitLiveCritique();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(tutor.isLoading).toBe(true);
+
+        tutor.destroy();
+        // Idempotent second destroy() call must not throw
+        expect(() => tutor.destroy()).not.toThrow();
+
+        await pending;
+        expect(capturedSignal?.aborted).toBe(true);
+        expect(tutor.isLoading).toBe(false);
+
+        // After destroy(), no DOM listener or light-dismiss handler fires
+        const openSpy = vi.spyOn(tutor, 'open');
+        const closeSpy = vi.spyOn(tutor, 'close');
+        const renderSpy = vi.spyOn(tutor, 'renderSnapshot');
+        const submitSpy = vi.spyOn(tutor, 'submitLiveCritique');
+
+        openBtn.dispatchEvent({ type: 'click' });
+        closeBtn.dispatchEvent({ type: 'click' });
+        offlineBtn.dispatchEvent({ type: 'click' });
+        clearKeyBtn.dispatchEvent({ type: 'click' });
+        rememberInput.checked = false;
+        rememberInput.dispatchEvent({ type: 'change' });
+        form.dispatchEvent({ type: 'submit', preventDefault: vi.fn() });
+        dialog.dispatchEvent({ type: 'pointerdown', clientX: 10, clientY: 10 });
+        dialog.dispatchEvent({ type: 'pointerup', clientX: 12, clientY: 12 });
+
+        expect(openSpy).not.toHaveBeenCalled();
+        expect(closeSpy).not.toHaveBeenCalled();
+        expect(renderSpy).not.toHaveBeenCalled();
+        expect(submitSpy).not.toHaveBeenCalled();
+        expect(localStorage.getItem(DEVICE_KEY_STORAGE)).toBe('AIzaSyDestroyLifecycleKey12345');
     });
 });
 

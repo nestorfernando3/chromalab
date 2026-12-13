@@ -6,10 +6,10 @@ import {
     relativeLuminance
 } from '../utils/color.js';
 import { formatPracticeLightRows } from './PracticeExporter.js';
-import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
+import { DEFAULT_LANGUAGE, normalizeLanguage, parseRuntimeConfig } from '../runtime.js';
 import { localizePreset } from '../presets.js';
 import { getAppCopy } from '../localization.js';
-import { clearChildren } from '../utils/dom.js';
+import { attachDialogLightDismiss, clearChildren } from '../utils/dom.js';
 
 export const TUTOR_MODEL = 'gemini-4-hydrogen';
 export const TUTOR_REQUEST_TIMEOUT_MS = 20000;
@@ -60,11 +60,20 @@ function safeStorageRemove(storage, key) {
     }
 }
 
+function safeReadStorageProp(win, prop) {
+    if (!win) return null;
+    try {
+        return win[prop] ?? null;
+    } catch {
+        return null;
+    }
+}
+
 function resolveStorages(overrides = {}) {
-    const win = typeof window !== 'undefined' ? window : {};
+    const win = typeof window !== 'undefined' ? window : null;
     return {
-        session: overrides.sessionStorage ?? win.sessionStorage ?? null,
-        local: overrides.localStorage ?? win.localStorage ?? null
+        session: overrides.sessionStorage ?? safeReadStorageProp(win, 'sessionStorage'),
+        local: overrides.localStorage ?? safeReadStorageProp(win, 'localStorage')
     };
 }
 
@@ -80,7 +89,7 @@ function isEmbeddedFrame() {
 function hasEmbedQueryParam() {
     if (typeof window === 'undefined' || !window.location?.search) return false;
     try {
-        return new URLSearchParams(window.location.search).get('embed') === 'true';
+        return parseRuntimeConfig(window.location.search).embed;
     } catch {
         return false;
     }
@@ -165,10 +174,15 @@ export function sanitizeTutorError(err, lang = DEFAULT_LANGUAGE) {
             ? err
             : String(err?.message || err?.error?.message || err?.cause?.message || '');
 
+    const isDynamicImportError =
+        /importing a module script failed|error loading dynamically imported module|failed to fetch dynamically imported module|loading chunk \d+ failed|dynamically imported module/i.test(
+            rawMessage
+        );
+
     let status = Number(
         err?.status ?? err?.statusCode ?? err?.response?.status ?? err?.error?.code ?? NaN
     );
-    if (!Number.isFinite(status)) {
+    if (!Number.isFinite(status) && !isDynamicImportError) {
         const match = /\b(400|401|403|429|5\d{2})\b/.exec(rawMessage);
         if (match) status = Number(match[1]);
     }
@@ -227,6 +241,8 @@ export function sanitizeTutorError(err, lang = DEFAULT_LANGUAGE) {
             : 'Gemini service is temporarily unavailable (5xx server error). Try again later or use the offline self-critique.';
     } else if (
         code === 'NETWORK_ERROR' ||
+        code === 'OFFLINE' ||
+        isDynamicImportError ||
         (typeof navigator !== 'undefined' && navigator.onLine === false) ||
         /failed to fetch|networkerror|network request failed|load failed|enotfound|econnrefused|offline/i.test(
             rawMessage
@@ -678,6 +694,16 @@ export async function requestGeminiTutorFeedback({
         throw err;
     }
 
+    if (!clientFactory && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const err = new Error(
+            normalizedLang === 'es'
+                ? 'Sin conexión o error de red al contactar con Gemini.'
+                : 'Network error or offline while contacting Gemini.'
+        );
+        err.code = 'NETWORK_ERROR';
+        throw err;
+    }
+
     const controller = new AbortController();
     let timedOut = false;
     let timeoutId = null;
@@ -741,6 +767,8 @@ export async function requestGeminiTutorFeedback({
         }
     });
 
+    abortPromise.catch(() => {});
+
     try {
         const normalizedContext =
             context && context.metrics ? context : buildTutorContext({ ...(context || {}), lang });
@@ -752,7 +780,9 @@ export async function requestGeminiTutorFeedback({
             clientPromise.catch(() => {});
             ai = await Promise.race([clientPromise, abortPromise]);
         } else {
-            const { GoogleGenAI } = await import('@google/genai');
+            const importPromise = import('@google/genai');
+            importPromise.catch(() => {});
+            const { GoogleGenAI } = await Promise.race([importPromise, abortPromise]);
             ai = new GoogleGenAI({ apiKey: trimmedKey });
         }
 
@@ -810,6 +840,8 @@ export class AiTutor {
         this._lastCallbackLang = this.lang;
         this.dialog = null;
         this._bound = false;
+        this._domAbortController = null;
+        this._detachLightDismiss = null;
         this._activeAbortController = null;
         this.lastAiResponse = '';
         this.lastError = '';
@@ -1015,68 +1047,83 @@ export class AiTutor {
 
         if (!this.dialog) return;
         this._bound = true;
+        this._domAbortController = new AbortController();
+        const { signal } = this._domAbortController;
 
         this._ensureKeyUiElements();
 
-        openBtn?.addEventListener('click', () => this.open());
-        closeBtn?.addEventListener('click', () => this.close());
-        this.dialog.addEventListener('close', () => {
-            this._abortActiveRequest();
-        });
+        openBtn?.addEventListener('click', () => this.open(), { signal });
+        closeBtn?.addEventListener('click', () => this.close(), { signal });
+        this.dialog.addEventListener(
+            'close',
+            () => {
+                this._abortActiveRequest();
+            },
+            { signal }
+        );
 
-        // Fallback light-dismiss for browsers without <dialog closedby="any">
-        if (
-            typeof HTMLDialogElement !== 'undefined' &&
-            !('closedBy' in HTMLDialogElement.prototype)
-        ) {
-            let pressedOutside = false;
-            const isOutside = (e) => {
-                const r = this.dialog.getBoundingClientRect();
-                return (
-                    e.clientX < r.left ||
-                    e.clientX > r.right ||
-                    e.clientY < r.top ||
-                    e.clientY > r.bottom
-                );
-            };
-            this.dialog.addEventListener('pointerdown', (e) => {
-                pressedOutside = isOutside(e);
-            });
-            this.dialog.addEventListener('pointerup', (e) => {
-                if (pressedOutside && isOutside(e)) this.close();
-            });
-        }
+        this._detachLightDismiss = attachDialogLightDismiss(this.dialog, () => this.close());
 
-        rememberInput?.addEventListener('change', () => {
-            if (this.isByokDisabled()) return;
-            if (!rememberInput.checked) {
-                clearRememberedTutorKey();
+        rememberInput?.addEventListener(
+            'change',
+            () => {
+                if (this.isByokDisabled()) return;
+                if (!rememberInput.checked) {
+                    clearRememberedTutorKey();
+                    this._syncKeyUi();
+                }
+            },
+            { signal }
+        );
+
+        clearKeyBtn?.addEventListener(
+            'click',
+            () => {
+                if (this.isByokDisabled()) return;
+                clearTutorKey();
+                if (keyInput) keyInput.value = '';
+                if (rememberInput) rememberInput.checked = false;
+                this.lastAiResponse = '';
+                this.lastError = '';
                 this._syncKeyUi();
-            }
-        });
+                this.renderSnapshot();
+            },
+            { signal }
+        );
 
-        clearKeyBtn?.addEventListener('click', () => {
-            if (this.isByokDisabled()) return;
-            clearTutorKey();
-            if (keyInput) keyInput.value = '';
-            if (rememberInput) rememberInput.checked = false;
-            this.lastAiResponse = '';
-            this.lastError = '';
-            this._syncKeyUi();
-            this.renderSnapshot();
-        });
+        offlineBtn?.addEventListener(
+            'click',
+            () => {
+                this.lastError = '';
+                this.renderSnapshot();
+            },
+            { signal }
+        );
 
-        offlineBtn?.addEventListener('click', () => {
-            this.lastError = '';
-            this.renderSnapshot();
-        });
-
-        form?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            await this.submitLiveCritique();
-        });
+        form?.addEventListener(
+            'submit',
+            async (e) => {
+                e.preventDefault();
+                await this.submitLiveCritique();
+            },
+            { signal }
+        );
 
         this._syncKeyUi();
+    }
+
+    destroy() {
+        this._abortActiveRequest();
+        if (this._domAbortController) {
+            this._domAbortController.abort();
+            this._domAbortController = null;
+        }
+        if (typeof this._detachLightDismiss === 'function') {
+            this._detachLightDismiss();
+            this._detachLightDismiss = null;
+        }
+        this._bound = false;
+        this.dialog = null;
     }
 
     open() {

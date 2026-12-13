@@ -202,6 +202,9 @@ async function rasterizeSvg(svgElement) {
     if (!svgElement || typeof XMLSerializer === 'undefined' || typeof Image === 'undefined') {
         return null;
     }
+    let url = null;
+    let timer = null;
+    let img = null;
     try {
         const clone = svgElement.cloneNode(true);
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -209,28 +212,48 @@ async function rasterizeSvg(svgElement) {
         clone.setAttribute('height', '280');
         const svgStr = new XMLSerializer().serializeToString(clone);
         const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(blob);
 
         return await new Promise((resolve) => {
-            const img = new Image();
-            const timer = setTimeout(() => {
-                URL.revokeObjectURL(url);
-                resolve(null);
+            img = new Image();
+            let settled = false;
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                if (timer !== null) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                img.onload = null;
+                img.onerror = null;
+                resolve(result);
+            };
+            timer = setTimeout(() => {
+                finish(null);
             }, 1200);
             img.onload = () => {
-                clearTimeout(timer);
-                URL.revokeObjectURL(url);
-                resolve(img);
+                finish(img);
             };
             img.onerror = () => {
-                clearTimeout(timer);
-                URL.revokeObjectURL(url);
-                resolve(null);
+                finish(null);
             };
             img.src = url;
         });
     } catch {
         return null;
+    } finally {
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        if (img) {
+            img.onload = null;
+            img.onerror = null;
+        }
+        if (url) {
+            URL.revokeObjectURL(url);
+            url = null;
+        }
     }
 }
 
