@@ -117,6 +117,7 @@ body.apartment-mode #apartment-canvas {
 #apt-hud {
   position: fixed;
   inset: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   pointer-events: none;
   z-index: 10;
   width: 100%;
@@ -204,10 +205,10 @@ body.apartment-mode #apartment-canvas {
 
 .apt-title-name {
   margin: 0;
-  font-size: 21px;
+  font-size: 1.4375rem;
   font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.12em;
+  line-height: 1.15;
+  letter-spacing: 0.08em;
   color: #f6efe2;
   flex-shrink: 0;
 }
@@ -531,6 +532,8 @@ body.apartment-mode #apartment-canvas {
 }
 
 .apt-panel-header-actions {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -799,6 +802,7 @@ body.apartment-mode #apartment-canvas {
   color: var(--apt-text);
   font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   line-height: 1.25;
   text-align: center;
   cursor: pointer;
@@ -938,16 +942,18 @@ body.apartment-mode #apartment-canvas {
 }
 
 .apt-zone-card {
-  padding: 10px 0 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--apt-surface);
+  border: 1px solid var(--apt-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: opacity 150ms ease;
 }
 
-.apt-zone-card:first-child {
-  padding-top: 0;
-  border-top: none;
+.apt-zone-card.off {
+  opacity: 0.7;
 }
 
 .apt-zone-card.off .apt-zone-name {
@@ -1011,6 +1017,9 @@ body.apartment-mode #apartment-canvas {
 }
 
 .apt-warmth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: var(--apt-target);
   padding: 4px 8px;
   border-radius: 6px;
@@ -1021,6 +1030,14 @@ body.apartment-mode #apartment-canvas {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.apt-warmth-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
 }
 
 .apt-warmth-btn.active,
@@ -1081,6 +1098,13 @@ body.touch-controls-enabled .apt-help {
 
 body.apt-sheet-open .apt-touch-controls {
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.apt-sheet-open #apt-hud .apt-joy-pad,
+body.apt-sheet-open #apt-hud .apt-look-pad {
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -1121,11 +1145,11 @@ body.apt-sheet-open .apt-touch-controls {
   border: 2px solid rgba(255, 255, 255, 0.6);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   transition: transform 160ms ease-out;
-  will-change: transform;
 }
 
 .apt-joy-pad.dragging .apt-joy-knob {
   transition: none;
+  will-change: transform;
 }
 
 .apt-joy-pad.sprinting .apt-joy-ring {
@@ -1168,6 +1192,16 @@ body.apt-sheet-open .apt-touch-controls {
   font-size: 12px;
   font-weight: 500;
   color: var(--apt-text-muted);
+}
+
+.apt-touch-caption {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--apt-text);
 }
 
 /* ── Loading Screen (Stops animating completely once hidden) ── */
@@ -1262,7 +1296,33 @@ body.apt-sheet-open .apt-touch-controls {
   }
 
   .apt-lang-btn {
-    min-width: 38px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .apt-switch::before {
+    content: "";
+    position: absolute;
+    inset: -11px -2px;
+  }
+
+  .apt-range {
+    min-height: 44px;
+  }
+
+  .apt-range::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+  }
+
+  .apt-range::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+  }
+
+  .apt-lesson-pills {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .apt-color-input {
@@ -1275,7 +1335,8 @@ body.apt-sheet-open .apt-touch-controls {
 @media (max-width: 960px) {
   .apt-topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px))
+      6px max(10px, env(safe-area-inset-left, 0px));
     gap: 6px;
   }
 
@@ -1316,7 +1377,8 @@ body.apt-sheet-open .apt-touch-controls {
   }
 
   .apt-lang-btn {
-    min-height: 38px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* Panels transform into full-width gesture bottom sheets */
@@ -1384,7 +1446,7 @@ body.apt-sheet-open .apt-touch-controls {
   .apt-sheet-handle::before {
     content: "";
     position: absolute;
-    inset: -8px 0 -14px;
+    inset: -8px 0 0;
   }
 
   .apt-handle-bar {
@@ -1460,5 +1522,9 @@ body.apt-sheet-open .apt-touch-controls {
 
   .apt-joy-knob {
     transition: none;
+  }
+
+  .apt-spinner {
+    animation: none;
   }
 }

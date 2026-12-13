@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
@@ -18,7 +23,6 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <link rel="manifest" href="./manifest.webmanifest" />
     <title>Apartamento 4A — Laboratorio Virtual de Color e Iluminación | ChromaLab</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -30,7 +34,12 @@
   </head>
 
   <body class="apartment-mode">
-    <canvas id="apartment-canvas"></canvas>
+    <canvas
+      id="apartment-canvas"
+      role="img"
+      data-i18n-aria="hud.canvasLabel"
+      aria-label="Vista 3D interactiva del Apartamento 4A"
+    ></canvas>
 
     <div id="apt-hud">
       <!-- Top Bar -->
@@ -188,7 +197,7 @@
       <div class="apt-help" id="apt-help" hidden>
         <span><kbd>W A S D</kbd><em data-i18n="hud.move">moverse</em></span>
         <span><kbd>Shift</kbd><em data-i18n="hud.sprint">correr</em></span>
-        <span><kbd>E</kbd><em data-i18n="panels.controlsTitle">Zonas y Luces</em></span>
+        <span><kbd>E</kbd><em data-i18n="hud.toggleSwitch">alternar luz</em></span>
         <span><kbd>Esc</kbd><em data-i18n="hud.release">soltar cursor</em></span>
       </div>
 
@@ -244,7 +253,14 @@
         data-snap="collapsed"
         data-active="true"
       >
-        <div class="apt-sheet-handle" data-sheet-handle="teach-panel">
+        <div
+          class="apt-sheet-handle"
+          data-sheet-handle="teach-panel"
+          role="button"
+          tabindex="0"
+          data-i18n-aria="panels.expandAria"
+          aria-label="Cambiar altura del panel"
+        >
           <span class="apt-handle-bar" aria-hidden="true"></span>
         </div>
 
@@ -329,7 +345,13 @@
 
           <div class="apt-lesson-meta-row">
             <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
-            <div class="apt-palette-swatches" id="apt-lesson-swatches"></div>
+            <div
+              class="apt-palette-swatches"
+              id="apt-lesson-swatches"
+              role="group"
+              data-i18n-aria="teach.palette"
+              aria-label="Paleta de la lección"
+            ></div>
           </div>
 
           <h3 class="apt-lesson-heading" id="apt-lesson-title">Matiz, Saturación y Valor</h3>
@@ -415,7 +437,14 @@
         data-snap="collapsed"
         data-active="false"
       >
-        <div class="apt-sheet-handle" data-sheet-handle="controls-panel">
+        <div
+          class="apt-sheet-handle"
+          data-sheet-handle="controls-panel"
+          role="button"
+          tabindex="0"
+          data-i18n-aria="panels.expandAria"
+          aria-label="Cambiar altura del panel"
+        >
           <span class="apt-handle-bar" aria-hidden="true"></span>
         </div>
 
@@ -573,6 +602,7 @@
               max="2.5"
               step="0.05"
               value="1.35"
+              aria-valuetext="135%"
             />
 
             <div class="apt-toggle-row">

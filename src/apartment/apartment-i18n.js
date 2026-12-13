@@ -24,10 +24,12 @@ const APARTMENT_COPY = {
                 'Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)'
         },
         hud: {
+            canvasLabel: 'Vista 3D interactiva del Apartamento 4A',
             prompt: 'Haz clic para explorar en primera persona',
             move: 'moverse',
             sprint: 'correr',
             look: 'mirar',
+            toggleSwitch: 'alternar luz',
             release: 'soltar cursor',
             loading: 'Construyendo el apartamento...',
             switchPrompt: 'Pulsa E o haz clic para alternar {zone}'
@@ -134,10 +136,12 @@ const APARTMENT_COPY = {
                 'Export the current lighting and camera as a Unity JSON preset (optional)'
         },
         hud: {
+            canvasLabel: 'Interactive 3D view of Apartment 4A',
             prompt: 'Click to explore in first person',
             move: 'move',
             sprint: 'sprint',
             look: 'look',
+            toggleSwitch: 'toggle light',
             release: 'release cursor',
             loading: 'Building the apartment...',
             switchPrompt: 'Press E or click to toggle {zone}'

@@ -7,6 +7,7 @@ import { kelvinToHex } from '../src/apartment/apartment-lighting.js';
 import {
     UNITY_SCHEMA_VERSION,
     kelvinToUnityHex,
+    parseUnityPresetJson,
     exportApartmentToUnityPreset,
     importUnityPresetToApartment,
     buildUnitySceneManifest
@@ -83,7 +84,7 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
             }
         });
 
-        // Intensity clamping [0, 3] and invalid hex fallback/rejection
+        // Intensity clamping (rig [0, 3], zones [0, 2]) and invalid hex fallback/rejection
         const sanitized = importUnityPresetToApartment({
             schemaVersion: '1.0.0',
             rig: { enabled: false, intensity: 99 },
@@ -98,7 +99,7 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(sanitized.rigIntensity).toBe(3);
         expect(sanitized.zones.living.intensity).toBe(0);
         expect(sanitized.zones.living.color).toBe('#ffc98a');
-        expect(sanitized.zones.study.intensity).toBe(3);
+        expect(sanitized.zones.study.intensity).toBe(2);
         expect(sanitized.zones.study.color).toBe('#ffc98a');
         expect(sanitized.zones.kitchen.color).toBe('#aabbcc');
 
@@ -119,6 +120,142 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         const layoutJson = JSON.parse(readFileSync(layoutPath, 'utf8'));
 
         expect(manifest).toEqual(layoutJson);
+    });
+});
+
+describe('Unity Bridge Security Hardening', () => {
+    it('parseUnityPresetJson validates string type, byte limits, depth limits, and plain-object root', () => {
+        const valid = exportApartmentToUnityPreset({ lessonId: 'hsv' });
+        const rawValid = JSON.stringify(valid);
+        const parsed = parseUnityPresetJson(rawValid);
+        expect(parsed.schemaVersion).toBe(UNITY_SCHEMA_VERSION);
+        expect(parsed.sceneName).toBe('Apartment4A');
+
+        // Rejects non-string inputs
+        expect(() => parseUnityPresetJson(null)).toThrow();
+        expect(() => parseUnityPresetJson(undefined)).toThrow();
+        expect(() => parseUnityPresetJson(123)).toThrow();
+        expect(() => parseUnityPresetJson({})).toThrow();
+
+        // Rejects non-object top-level JSON
+        expect(() => parseUnityPresetJson('[]')).toThrow();
+        expect(() => parseUnityPresetJson('null')).toThrow();
+        expect(() => parseUnityPresetJson('"hello"')).toThrow();
+
+        // Rejects oversized payloads (default 65536 and custom maxBytes)
+        const huge = JSON.stringify({ pad: 'a'.repeat(70000) });
+        expect(() => parseUnityPresetJson(huge)).toThrow(/size|bytes/i);
+        expect(() => parseUnityPresetJson(rawValid, { maxBytes: 32 })).toThrow(/size|bytes/i);
+
+        // Rejects deeply nested objects and arrays (default 16 and custom maxDepth)
+        let deepObj = '{"a":';
+        for (let i = 0; i < 18; i++) deepObj += '{"a":';
+        deepObj += '1' + '}'.repeat(19);
+        expect(() => parseUnityPresetJson(deepObj)).toThrow(/depth/i);
+
+        const deepArr = '{"a":' + '['.repeat(18) + '1' + ']'.repeat(18) + '}';
+        expect(() => parseUnityPresetJson(deepArr)).toThrow(/depth/i);
+
+        const shallowNested = '{"a":{"b":{"c":1}}}';
+        expect(() => parseUnityPresetJson(shallowNested, { maxDepth: 2 })).toThrow(/depth/i);
+        expect(parseUnityPresetJson(shallowNested, { maxDepth: 4 })).toEqual({
+            a: { b: { c: 1 } }
+        });
+
+        // Strips prototype-pollution keys safely
+        const poisoned =
+            '{"schemaVersion":"1.0.0","sceneName":"Apartment4A","__proto__":{"polluted":true},"constructor":{"polluted":true},"zones":{}}';
+        const safeParsed = parseUnityPresetJson(poisoned);
+        expect({}.polluted).toBeUndefined();
+        expect(Object.hasOwn(safeParsed, '__proto__')).toBe(false);
+        expect(Object.hasOwn(safeParsed, 'constructor')).toBe(false);
+    });
+
+    it('importUnityPresetToApartment rejects invalid sceneName and malformed rig/zone entries while enforcing [0,2] zone clamp', () => {
+        // Invalid sceneName when present
+        expect(() =>
+            importUnityPresetToApartment({
+                schemaVersion: '1.0.0',
+                sceneName: 'EvilScene',
+                zones: {}
+            })
+        ).toThrow(/sceneName/i);
+        expect(() =>
+            importUnityPresetToApartment({
+                schemaVersion: '1.0.0',
+                sceneName: '',
+                zones: {}
+            })
+        ).toThrow(/sceneName/i);
+        expect(() =>
+            importUnityPresetToApartment({
+                schemaVersion: '1.0.0',
+                sceneName: 42,
+                zones: {}
+            })
+        ).toThrow(/sceneName/i);
+
+        // Valid sceneName === 'Apartment4A' passes
+        const ok = importUnityPresetToApartment({
+            schemaVersion: '1.0.0',
+            sceneName: 'Apartment4A',
+            zones: { living: { intensity: 2.8 } }
+        });
+        expect(ok.zones.living.intensity).toBe(2);
+
+        // Malformed rig entries rejected
+        for (const badRig of [null, [], 'rig', 42, true]) {
+            expect(() =>
+                importUnityPresetToApartment({
+                    schemaVersion: '1.0.0',
+                    rig: badRig,
+                    zones: {}
+                })
+            ).toThrow(/rig/i);
+        }
+
+        // Malformed zone entries rejected
+        for (const badZone of [null, [], 'zone', 42, false]) {
+            expect(() =>
+                importUnityPresetToApartment({
+                    schemaVersion: '1.0.0',
+                    zones: { living: badZone }
+                })
+            ).toThrow(/zone/i);
+        }
+
+        // Inherited properties on zones object are ignored (Object.hasOwn)
+        const inheritedZones = Object.create({
+            living: { enabled: false, intensity: 0.2, color: '#112233', kelvin: 6500 }
+        });
+        const noProtoZones = Object.assign(Object.create(null), {
+            schemaVersion: '1.0.0',
+            zones: { study: { enabled: true, intensity: 1.5 } }
+        });
+        expect(importUnityPresetToApartment(noProtoZones).zones.study.intensity).toBe(1.5);
+        // Non-plain prototype on zones is already rejected by record()
+        expect(() =>
+            importUnityPresetToApartment({ schemaVersion: '1.0.0', zones: inheritedZones })
+        ).toThrow();
+    });
+
+    it('guards recursive merge() in buildUnitySceneManifest against prototype keys and excessive depth', () => {
+        const protoPatch = JSON.parse(
+            '{"__proto__":{"pollutedManifest":true},"constructor":{"prototype":{"pollutedManifest":true}},"prototype":{"pollutedManifest":true},"bounds":{"__proto__":{"pollutedBounds":true}}}'
+        );
+        const manifest = buildUnitySceneManifest(protoPatch);
+        expect(manifest.sceneName).toBe('Apartment4A');
+        expect({}.pollutedManifest).toBeUndefined();
+        expect({}.pollutedBounds).toBeUndefined();
+
+        // Depth > 16 throws
+        const deepPatch = {};
+        let cursor = deepPatch;
+        for (let i = 0; i < 20; i++) {
+            cursor.nested = {};
+            cursor = cursor.nested;
+        }
+        expect(() => buildUnitySceneManifest(deepPatch)).toThrow(/depth/i);
     });
 });
 

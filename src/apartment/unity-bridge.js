@@ -2,6 +2,8 @@ import { APARTMENT } from './config.js';
 
 export const UNITY_SCHEMA_VERSION = '1.0.0';
 const zones = ['living', 'study', 'kitchen'];
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_MERGE_DEPTH = 16;
 const record = (v) =>
     v !== null &&
     typeof v === 'object' &&
@@ -10,7 +12,8 @@ const map = (o, fn) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, 
 const finite = (v, d) => (Number.isFinite(v) ? v : d);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const enabled = (v) => (typeof v === 'boolean' ? v : true);
-const intensity = (v, d) => clamp(finite(v, d), 0, 3);
+const rigIntensity = (v, d) => clamp(finite(v, d), 0, 3);
+const zoneIntensity = (v, d) => clamp(finite(v, d), 0, 2);
 const pos = (x, y, z) => ({ x, y, z });
 const vector = (v) => (Array.isArray(v) ? pos(...v) : v);
 const unity = (v) => {
@@ -47,26 +50,100 @@ export function kelvinToUnityHex(kelvin) {
             .join('')
     );
 }
+function measureJsonDepth(raw, maxDepth) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i];
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch === '\\') {
+                escaped = true;
+            } else if (ch === '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            inString = true;
+        } else if (ch === '{' || ch === '[') {
+            depth += 1;
+            if (depth > maxDepth) {
+                throw new Error('Preset JSON exceeds maximum nesting depth');
+            }
+        } else if (ch === '}' || ch === ']') {
+            depth = Math.max(0, depth - 1);
+        }
+    }
+}
+
+export function parseUnityPresetJson(raw, { maxBytes = 65536, maxDepth = 16 } = {}) {
+    if (typeof raw !== 'string') {
+        throw new Error('Preset JSON must be a string');
+    }
+    const byteLength = new TextEncoder().encode(raw).byteLength;
+    if (byteLength > maxBytes) {
+        throw new Error('Preset JSON exceeds maximum byte size');
+    }
+    measureJsonDepth(raw, maxDepth);
+    const parsed = JSON.parse(raw, (key, value) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
+    if (!record(parsed)) {
+        throw new Error('Preset JSON must decode to a plain object');
+    }
+    return parsed;
+}
+
 function zone(v = {}) {
+    const rawEnabled = Object.hasOwn(v, 'enabled') ? v.enabled : undefined;
+    const rawIntensity = Object.hasOwn(v, 'intensity') ? v.intensity : undefined;
+    const rawColor = Object.hasOwn(v, 'color') ? v.color : undefined;
+    const rawKelvin = Object.hasOwn(v, 'kelvin') ? v.kelvin : undefined;
     return {
-        enabled: enabled(v?.enabled),
-        intensity: intensity(v?.intensity, 1),
+        enabled: enabled(rawEnabled),
+        intensity: zoneIntensity(rawIntensity, 1),
         color:
-            typeof v?.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color)
-                ? v.color.toLowerCase()
+            typeof rawColor === 'string' && /^#[0-9a-f]{6}$/i.test(rawColor)
+                ? rawColor.toLowerCase()
                 : '#ffc98a',
-        kelvin: temperature(v?.kelvin)
+        kelvin: temperature(rawKelvin)
     };
 }
 export function importUnityPresetToApartment(payload) {
     if (!record(payload)) throw new Error('Preset must be an object');
     if (payload.schemaVersion !== UNITY_SCHEMA_VERSION)
         throw new Error('Unsupported preset schemaVersion');
-    if (!record(payload.zones)) throw new Error('Preset zones must be a plain object');
+    if (
+        Object.hasOwn(payload, 'sceneName') &&
+        payload.sceneName !== undefined &&
+        payload.sceneName !== 'Apartment4A'
+    ) {
+        throw new Error('Unsupported preset sceneName');
+    }
+    const hasRig = Object.hasOwn(payload, 'rig') && payload.rig !== undefined;
+    if (hasRig && !record(payload.rig)) {
+        throw new Error('Preset rig must be a plain object');
+    }
+    const rig = hasRig ? payload.rig : {};
+    if (!Object.hasOwn(payload, 'zones') || !record(payload.zones)) {
+        throw new Error('Preset zones must be a plain object');
+    }
     return {
-        rigEnabled: enabled(payload.rig?.enabled),
-        rigIntensity: intensity(payload.rig?.intensity, 1.35),
-        zones: Object.fromEntries(zones.map((id) => [id, zone(payload.zones[id])]))
+        rigEnabled: enabled(Object.hasOwn(rig, 'enabled') ? rig.enabled : undefined),
+        rigIntensity: rigIntensity(
+            Object.hasOwn(rig, 'intensity') ? rig.intensity : undefined,
+            1.35
+        ),
+        zones: Object.fromEntries(
+            zones.map((id) => {
+                const hasZone = Object.hasOwn(payload.zones, id) && payload.zones[id] !== undefined;
+                if (hasZone && !record(payload.zones[id])) {
+                    throw new Error(`Preset zone "${id}" must be a plain object`);
+                }
+                return [id, zone(hasZone ? payload.zones[id] : {})];
+            })
+        )
     };
 }
 export function exportApartmentToUnityPreset({
@@ -90,7 +167,7 @@ export function exportApartmentToUnityPreset({
                 : 'hsv',
         rig: {
             enabled: enabled(lightingState.rigEnabled),
-            intensity: intensity(lightingState.rigIntensity, 1.35),
+            intensity: rigIntensity(lightingState.rigIntensity, 1.35),
             focalPoint: unity(APARTMENT.studioFocal)
         },
         zones: Object.fromEntries(
@@ -118,10 +195,20 @@ export function exportApartmentToUnityPreset({
         exportedAt: new Date().toISOString()
     };
 }
-function merge(base, patch) {
-    return record(base) && record(patch)
-        ? { ...base, ...map(patch, (v, k) => merge(base[k], v)) }
-        : (patch ?? base);
+function merge(base, patch, depth = 0) {
+    if (depth > MAX_MERGE_DEPTH) {
+        throw new Error('Configuration exceeds maximum nesting depth');
+    }
+    if (!record(patch)) {
+        return patch ?? base;
+    }
+    const result = record(base) ? { ...base } : {};
+    for (const [k, v] of Object.entries(patch)) {
+        if (FORBIDDEN_KEYS.has(k)) continue;
+        const baseVal = record(base) && Object.hasOwn(base, k) ? base[k] : undefined;
+        result[k] = merge(baseVal, v, depth + 1);
+    }
+    return result;
 }
 export function buildUnitySceneManifest(apartmentConfig = {}) {
     const defaults = {

@@ -1,5 +1,6 @@
 import { getPreset, getPresetNames } from '../presets.js';
 import { normalizeLanguage, storeLanguage } from '../runtime.js';
+import { clearChildren } from '../utils/dom.js';
 import { MOOD_PRESETS, WARMTH_PRESETS, ZONE_IDS } from './apartment-lighting.js';
 import { APARTMENT } from './config.js';
 import { exportApartmentToUnityPreset } from './unity-bridge.js';
@@ -110,7 +111,19 @@ export class ApartmentUI {
     }
 
     _isMobile() {
-        return typeof window !== 'undefined' && window.matchMedia('(max-width: 960px)').matches;
+        return (
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(max-width: 960px)').matches
+        );
+    }
+
+    _prefersReducedMotion() {
+        return (
+            typeof window !== 'undefined' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        );
     }
 
     _bindLanguageSwitch() {
@@ -174,7 +187,10 @@ export class ApartmentUI {
 
     applyMoodPreset(moodId) {
         if (!this.lightingController?.applyMoodPreset) return false;
-        const ok = this.lightingController.applyMoodPreset(moodId);
+        const opts = this._prefersReducedMotion() ? { durationMs: 0 } : undefined;
+        const ok = opts
+            ? this.lightingController.applyMoodPreset(moodId, opts)
+            : this.lightingController.applyMoodPreset(moodId);
         if (!ok) return false;
         this.syncControlsFromLighting();
         this.requestRender();
@@ -207,7 +223,7 @@ export class ApartmentUI {
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
             anchor.href = url;
-            anchor.download = `apartment4a-${lightingState.lessonId || 'preset'}.json`;
+            anchor.download = `apartment4a-${payload.lessonId || 'preset'}.json`;
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
@@ -232,6 +248,33 @@ export class ApartmentUI {
         this.lang = normalizeLanguage(lang);
         storeLanguage(this.lang);
         applyApartmentTranslations(this.lang);
+
+        if (typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('lang', this.lang);
+                window.history.replaceState(
+                    window.history.state,
+                    '',
+                    `${url.pathname}${url.search}${url.hash}`
+                );
+            } catch {
+                // Ignore History API restrictions in non-standard contexts
+            }
+        }
+
+        const backLink = document.querySelector('.apt-back');
+        if (backLink) {
+            const currentParams = new URLSearchParams(
+                typeof window !== 'undefined' && window.location ? window.location.search : ''
+            );
+            const nextParams = new URLSearchParams();
+            nextParams.set('lang', this.lang);
+            if (currentParams.has('embed')) {
+                nextParams.set('embed', currentParams.get('embed'));
+            }
+            backLink.setAttribute('href', `./?${nextParams.toString()}`);
+        }
 
         document.querySelectorAll('.apt-lang-btn').forEach((btn) => {
             const active = btn.dataset.lang === this.lang;
@@ -267,13 +310,18 @@ export class ApartmentUI {
 
     _renderLessonPills() {
         if (!this.lessonPills) return;
-        this.lessonPills.innerHTML = '';
+        clearChildren(this.lessonPills);
+        const copy = getApartmentCopy(this.lang);
         this.presetIds.forEach((id, idx) => {
+            const preset = getPreset(id, this.lang);
+            const label = `${copy.teach.lessonLabel} ${idx + 1}: ${preset.name}`;
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'apt-lesson-dot';
             btn.textContent = String(idx + 1);
             btn.dataset.lessonId = id;
+            btn.setAttribute('aria-label', label);
+            btn.title = label;
             btn.addEventListener('click', () => this.selectLessonByIndex(idx));
             this.lessonPills.appendChild(btn);
         });
@@ -284,8 +332,9 @@ export class ApartmentUI {
         this.currentLessonIndex =
             ((index % this.presetIds.length) + this.presetIds.length) % this.presetIds.length;
         const lessonId = this.presetIds[this.currentLessonIndex];
+        const effectiveDuration = this._prefersReducedMotion() ? 0 : durationMs;
 
-        this.lightingController.setLesson(lessonId, { durationMs });
+        this.lightingController.setLesson(lessonId, { durationMs: effectiveDuration });
         this.requestRender();
 
         this._renderLessonContent();
@@ -321,7 +370,7 @@ export class ApartmentUI {
         }
 
         if (this.lessonObserve) {
-            this.lessonObserve.innerHTML = '';
+            clearChildren(this.lessonObserve);
             (preset.whatToObserve || []).forEach((item) => {
                 const li = document.createElement('li');
                 li.textContent = item;
@@ -330,18 +379,29 @@ export class ApartmentUI {
         }
 
         if (this.lessonSwatches) {
-            this.lessonSwatches.innerHTML = '';
+            clearChildren(this.lessonSwatches);
             (preset.lights || []).forEach((l) => {
                 const dot = document.createElement('span');
                 dot.className = 'apt-swatch-dot';
                 dot.style.background = l.color;
-                dot.title = `${l.name}: ${l.color}`;
+                const swatchLabel = `${l.name}: ${l.color}`;
+                dot.title = swatchLabel;
+                dot.setAttribute('role', 'img');
+                dot.setAttribute('aria-label', swatchLabel);
                 this.lessonSwatches.appendChild(dot);
             });
         }
 
+        const copy = getApartmentCopy(this.lang);
         this.lessonPills?.querySelectorAll('.apt-lesson-dot').forEach((dot, idx) => {
             const active = idx === this.currentLessonIndex;
+            const id = this.presetIds[idx];
+            if (id) {
+                const pillPreset = getPreset(id, this.lang);
+                const label = `${copy.teach.lessonLabel} ${idx + 1}: ${pillPreset.name}`;
+                dot.setAttribute('aria-label', label);
+                dot.title = label;
+            }
             dot.classList.toggle('active', active);
             dot.setAttribute('aria-current', active ? 'step' : 'false');
         });
@@ -356,8 +416,10 @@ export class ApartmentUI {
         this.rigIntensity?.addEventListener('input', (e) => {
             const val = Number(e.target.value);
             this.lightingController.setRigIntensity(val);
+            const pct = `${Math.round(val * 100)}%`;
+            this.rigIntensity.setAttribute('aria-valuetext', pct);
             if (this.rigIntensityVal) {
-                this.rigIntensityVal.textContent = `${Math.round(val * 100)}%`;
+                this.rigIntensityVal.textContent = pct;
             }
             this.requestRender();
         });
@@ -381,7 +443,7 @@ export class ApartmentUI {
         if (!this.zonesList) return;
         const copy = getApartmentCopy(this.lang);
         const state = this.lightingController.getState();
-        this.zonesList.innerHTML = '';
+        clearChildren(this.zonesList);
 
         ZONE_IDS.forEach((zoneId) => {
             const meta = getZoneLabel(zoneId, this.lang);
@@ -441,10 +503,13 @@ export class ApartmentUI {
             range.step = '0.05';
             range.value = String(zState.intensity);
             range.setAttribute('aria-label', `${meta.name} ${copy.controls.zoneIntensity}`);
+            range.setAttribute('aria-valuetext', `${Math.round(zState.intensity * 100)}%`);
             range.addEventListener('input', () => {
                 const v = Number(range.value);
                 this.lightingController.setZoneIntensity(zoneId, v);
-                readout.textContent = `${Math.round(v * 100)}%`;
+                const pct = `${Math.round(v * 100)}%`;
+                readout.textContent = pct;
+                range.setAttribute('aria-valuetext', pct);
                 this.requestRender();
             });
 
@@ -464,18 +529,29 @@ export class ApartmentUI {
 
             const pills = document.createElement('div');
             pills.className = 'apt-warmth-pills';
-            WARMTH_OPTIONS.forEach(({ key, kelvin, copyKey }) => {
+            WARMTH_OPTIONS.forEach(({ key, kelvin, copyKey, hex }) => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'apt-warmth-btn';
                 btn.dataset.warmth = key;
                 btn.dataset.kelvin = String(kelvin);
-                btn.textContent = copy.controls[copyKey];
+                const swatch = document.createElement('span');
+                swatch.className = 'apt-warmth-swatch';
+                swatch.style.background = hex;
+                swatch.setAttribute('aria-hidden', 'true');
+                const label = document.createElement('span');
+                label.textContent = copy.controls[copyKey];
+                btn.append(swatch, label);
                 const isActive = Number.isFinite(zState.kelvin) && zState.kelvin === kelvin;
                 btn.classList.toggle('active', isActive);
                 btn.setAttribute('aria-pressed', String(isActive));
                 btn.addEventListener('click', () => {
-                    this.lightingController.setZoneTemperature(zoneId, kelvin);
+                    const opts = this._prefersReducedMotion() ? { durationMs: 0 } : undefined;
+                    if (opts) {
+                        this.lightingController.setZoneTemperature(zoneId, kelvin, opts);
+                    } else {
+                        this.lightingController.setZoneTemperature(zoneId, kelvin);
+                    }
                     this.syncControlsFromLighting();
                     this.requestRender();
                 });
@@ -543,11 +619,13 @@ export class ApartmentUI {
         if (this.rigToggle) {
             this.rigToggle.checked = Boolean(state.rigEnabled);
         }
+        const rigPct = `${Math.round(state.rigIntensity * 100)}%`;
         if (this.rigIntensity) {
             this.rigIntensity.value = String(state.rigIntensity);
+            this.rigIntensity.setAttribute('aria-valuetext', rigPct);
         }
         if (this.rigIntensityVal) {
-            this.rigIntensityVal.textContent = `${Math.round(state.rigIntensity * 100)}%`;
+            this.rigIntensityVal.textContent = rigPct;
         }
         if (this.syncZonesToggle) {
             this.syncZonesToggle.checked = Boolean(state.syncZonesWithLesson);
@@ -571,10 +649,14 @@ export class ApartmentUI {
             card.classList.toggle('off', !zState.enabled);
             const toggle = card.querySelector('.apt-switch');
             if (toggle) toggle.checked = Boolean(zState.enabled);
+            const zonePct = `${Math.round(zState.intensity * 100)}%`;
             const range = card.querySelector('.apt-range');
-            if (range) range.value = String(zState.intensity);
+            if (range) {
+                range.value = String(zState.intensity);
+                range.setAttribute('aria-valuetext', zonePct);
+            }
             const readout = card.querySelector('.apt-num-readout');
-            if (readout) readout.textContent = `${Math.round(zState.intensity * 100)}%`;
+            if (readout) readout.textContent = zonePct;
             const kelvinReadout = card.querySelector('.apt-kelvin-readout');
             if (kelvinReadout) {
                 kelvinReadout.textContent = Number.isFinite(zState.kelvin)
@@ -619,12 +701,17 @@ export class ApartmentUI {
     }
 
     _bindPanelsAndSheets() {
+        const cycleSheetSnap = (sheetId) => {
+            const current = this.sheetSnaps[sheetId] || 'collapsed';
+            const curIdx = SNAP_ORDER.indexOf(current);
+            const next = SNAP_ORDER[(curIdx + 1) % SNAP_ORDER.length];
+            this.setSheetSnap(sheetId, next);
+        };
+
         const togglePanel = (panel, snapBtn) => {
             if (!panel) return;
             if (this._isMobile()) {
-                const current = this.sheetSnaps[panel.id] || 'collapsed';
-                const next = current === 'collapsed' ? 'half' : 'collapsed';
-                this.setSheetSnap(panel.id, next);
+                cycleSheetSnap(panel.id);
             } else {
                 const collapsed = panel.classList.toggle('desktop-collapsed');
                 snapBtn?.setAttribute('aria-expanded', String(!collapsed));
@@ -647,7 +734,23 @@ export class ApartmentUI {
         });
 
         document.querySelectorAll('[data-sheet-handle]').forEach((handle) => {
-            this._attachSheetGesture(handle, handle.dataset.sheetHandle);
+            const sheetId = handle.dataset.sheetHandle;
+            this._attachSheetGesture(handle, sheetId);
+            handle.addEventListener('keydown', (e) => {
+                if (!this._isMobile()) return;
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                    e.preventDefault();
+                    cycleSheetSnap(sheetId);
+                }
+            });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || !this._isMobile()) return;
+            const currentSnap = this.sheetSnaps[this.activeSheetId] || 'collapsed';
+            if (currentSnap !== 'collapsed') {
+                this.setSheetSnap(this.activeSheetId, 'collapsed');
+            }
         });
 
         window.addEventListener('resize', () => this._syncSheetLayout());
@@ -677,6 +780,8 @@ export class ApartmentUI {
                 el.style.transform = '';
                 delete el.dataset.swiping;
                 el.dataset.active = 'true';
+                el.inert = false;
+                el.removeAttribute('inert');
                 const expanded = !el.classList.contains('desktop-collapsed');
                 btn?.setAttribute('aria-expanded', String(expanded));
             } else {
@@ -685,6 +790,12 @@ export class ApartmentUI {
                 el.dataset.active = String(isActive);
                 el.dataset.snap = snap;
                 el.style.transform = '';
+                el.inert = !isActive;
+                if (!isActive) {
+                    el.setAttribute('inert', '');
+                } else {
+                    el.removeAttribute('inert');
+                }
                 btn?.setAttribute('aria-expanded', String(isActive && snap !== 'collapsed'));
             }
         }
@@ -693,10 +804,63 @@ export class ApartmentUI {
         document.body.classList.toggle('apt-sheet-open', mobile && activeSnap !== 'collapsed');
     }
 
+    _parseTranslateY(transformValue) {
+        if (!transformValue || transformValue === 'none') return null;
+        const m3d = transformValue.match(/matrix3d\(([^)]+)\)/);
+        if (m3d) {
+            const parts = m3d[1].split(',').map((v) => Number.parseFloat(v.trim()));
+            if (parts.length >= 14 && Number.isFinite(parts[13])) return parts[13];
+        }
+        const m2d = transformValue.match(/matrix\(([^)]+)\)/);
+        if (m2d) {
+            const parts = m2d[1].split(',').map((v) => Number.parseFloat(v.trim()));
+            if (parts.length >= 6 && Number.isFinite(parts[5])) return parts[5];
+        }
+        const t3d = transformValue.match(/translate3d\([^,]+,\s*([-\d.]+)px/);
+        if (t3d) {
+            const ty = Number.parseFloat(t3d[1]);
+            if (Number.isFinite(ty)) return ty;
+        }
+        const tyMatch = transformValue.match(/translateY\(\s*([-\d.]+)px\s*\)/);
+        if (tyMatch) {
+            const ty = Number.parseFloat(tyMatch[1]);
+            if (Number.isFinite(ty)) return ty;
+        }
+        return null;
+    }
+
+    _getSafeAreaBottom(sheet, height, viewportH) {
+        if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+            return 0;
+        }
+        const hud = document.getElementById('apt-hud');
+        if (hud) {
+            const hudPad = Number.parseFloat(window.getComputedStyle(hud).paddingBottom);
+            if (Number.isFinite(hudPad) && hudPad > 0) return hudPad;
+        }
+        if (sheet && sheet.dataset.snap === 'collapsed' && !sheet.dataset.swiping) {
+            const computedTy = this._parseTranslateY(window.getComputedStyle(sheet).transform);
+            if (computedTy !== null) {
+                return Math.max(0, height - 68 - computedTy);
+            }
+            const rect = sheet.getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > 0) {
+                const rectTy = rect.bottom - viewportH;
+                if (rectTy >= 0 && rectTy <= height) {
+                    return Math.max(0, height - 68 - rectTy);
+                }
+            }
+        }
+        return 0;
+    }
+
     _getSnapOffsets(sheet) {
-        const height = sheet.getBoundingClientRect().height || window.innerHeight * 0.78;
-        const halfVisible = window.innerHeight * 0.42;
-        const peekVisible = 68;
+        const viewportH = window.visualViewport?.height || window.innerHeight;
+        const rect = sheet.getBoundingClientRect();
+        const height = rect.height || viewportH * 0.78;
+        const safeBottom = this._getSafeAreaBottom(sheet, height, viewportH);
+        const halfVisible = viewportH * 0.42;
+        const peekVisible = 68 + safeBottom;
         return {
             expanded: 0,
             half: Math.max(0, height - halfVisible),
@@ -840,6 +1004,7 @@ export class ApartmentUI {
             };
 
             this.joyPad.addEventListener('pointerdown', (e) => {
+                if (joyPointerId !== null) return;
                 e.preventDefault();
                 joyPointerId = e.pointerId;
                 this.joyPad.setPointerCapture?.(joyPointerId);
@@ -878,6 +1043,7 @@ export class ApartmentUI {
             let lastY = 0;
 
             this.lookPad.addEventListener('pointerdown', (e) => {
+                if (lookPointerId !== null) return;
                 e.preventDefault();
                 lookPointerId = e.pointerId;
                 this.lookPad.setPointerCapture?.(lookPointerId);
