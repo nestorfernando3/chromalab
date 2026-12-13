@@ -1,6 +1,6 @@
 /**
  * Entry point for Apartment 4A educational walkthrough mode.
- * Integrates practical zone lighting, ChromaLab's 8 studio lessons,
+ * Integrates practical zone lighting, ChromaLab's 9 studio lessons,
  * interactive 3D wall switches, mobile dual-stick touch controls,
  * gesture bottom sheets, on-demand shadow maps, and smart rendering (0% GPU burn when idle).
  */
@@ -35,9 +35,14 @@ const TOUCH_SWITCH_PROMPT_FALLBACK = {
     en: 'Tap to toggle {zone}'
 };
 
+export const VIEWPOINT_SHORTCUT_IDS = ['spawn', 'living', 'study', 'kitchen', 'calibration'];
+
+const coarsePointerMediaCache = new WeakMap();
+
 /**
  * Returns true when touch controls are active (via body.touch-controls-enabled
  * or a coarse pointer that has not explicitly disabled touch controls).
+ * Caches the `(pointer: coarse)` MediaQueryList per window/matchMedia reference.
  */
 export function isTouchSwitchModeActive({
     win = typeof window !== 'undefined' ? window : null,
@@ -50,9 +55,30 @@ export function isTouchSwitchModeActive({
     if (body?.classList?.contains?.('touch-controls-enabled')) {
         return true;
     }
-    return Boolean(
-        typeof win?.matchMedia === 'function' && win.matchMedia('(pointer: coarse)')?.matches
-    );
+    if (!win || typeof win.matchMedia !== 'function') {
+        return false;
+    }
+    let cached = coarsePointerMediaCache.get(win);
+    if (!cached || cached.fn !== win.matchMedia) {
+        cached = {
+            fn: win.matchMedia,
+            mql: win.matchMedia('(pointer: coarse)')
+        };
+        coarsePointerMediaCache.set(win, cached);
+    }
+    return Boolean(cached.mql?.matches);
+}
+
+/**
+ * Returns true only when camera movement, look changes, or the first frame
+ * require re-raycasting 3D wall switches (skipping idle lighting transitions).
+ */
+export function shouldRefreshSwitchPrompt({
+    controllerIdle = true,
+    lookDirty = false,
+    firstFrame = false
+} = {}) {
+    return !controllerIdle || Boolean(lookDirty) || Boolean(firstFrame);
 }
 
 /**
@@ -69,9 +95,25 @@ export function formatTouchSwitchPrompt(zoneId, lang = 'es') {
     return template.replace('{zone}', zoneName);
 }
 
+function clearSwitchPromptElement(promptEl, hasUiSetter) {
+    if (!promptEl) return;
+    if (!hasUiSetter) {
+        if (promptEl.hidden !== true) promptEl.hidden = true;
+        if (promptEl.textContent !== '') promptEl.textContent = '';
+    }
+    if (promptEl.dataset) {
+        if ('zoneSwitch' in promptEl.dataset) delete promptEl.dataset.zoneSwitch;
+        if ('touchMode' in promptEl.dataset) delete promptEl.dataset.touchMode;
+    }
+    if (promptEl.style && promptEl.style.pointerEvents) {
+        promptEl.style.pointerEvents = '';
+    }
+}
+
 /**
  * Updates #apt-switch-prompt when pointer-locked on desktop OR when facing a
  * 3D wall switch within `maxDistance` (3.2m) in touch mode (unless a bottom sheet is open).
+ * Guards all DOM/dataset/style writes against current values to prevent per-frame thrash.
  */
 export function updateCrosshairSwitchPrompt({
     pointerLocked = false,
@@ -84,22 +126,11 @@ export function updateCrosshairSwitchPrompt({
 } = {}) {
     const promptEl = switchPromptEl || doc?.getElementById?.('apt-switch-prompt') || null;
     const sheetOpen = Boolean(doc?.body?.classList?.contains?.('apt-sheet-open'));
+    const hasUiSetter = typeof ui?.setSwitchPrompt === 'function';
 
     if (!pointerLocked && (!touchActive || sheetOpen)) {
         ui?.setSwitchPrompt?.(null, { touchMode: false });
-        if (promptEl) {
-            if (!ui?.setSwitchPrompt) {
-                promptEl.hidden = true;
-                promptEl.textContent = '';
-            }
-            if (promptEl.dataset) {
-                delete promptEl.dataset.zoneSwitch;
-                delete promptEl.dataset.touchMode;
-            }
-            if (promptEl.style) {
-                promptEl.style.pointerEvents = '';
-            }
-        }
+        clearSwitchPromptElement(promptEl, hasUiSetter);
         return null;
     }
 
@@ -110,19 +141,7 @@ export function updateCrosshairSwitchPrompt({
 
     if (!hitZone) {
         ui?.setSwitchPrompt?.(null, { touchMode: false });
-        if (promptEl) {
-            if (!ui?.setSwitchPrompt) {
-                promptEl.hidden = true;
-                promptEl.textContent = '';
-            }
-            if (promptEl.dataset) {
-                delete promptEl.dataset.zoneSwitch;
-                delete promptEl.dataset.touchMode;
-            }
-            if (promptEl.style) {
-                promptEl.style.pointerEvents = '';
-            }
-        }
+        clearSwitchPromptElement(promptEl, hasUiSetter);
         return null;
     }
 
@@ -130,35 +149,49 @@ export function updateCrosshairSwitchPrompt({
     ui?.setSwitchPrompt?.(hitZone, { touchMode: useTouchMode });
 
     if (promptEl) {
-        if (promptEl.dataset) {
+        if (promptEl.dataset && promptEl.dataset.zoneSwitch !== hitZone) {
             promptEl.dataset.zoneSwitch = hitZone;
         }
         if (useTouchMode) {
-            if (promptEl.dataset) {
+            if (promptEl.dataset && promptEl.dataset.touchMode !== 'true') {
                 promptEl.dataset.touchMode = 'true';
             }
             const lang = ui?.lang || doc?.documentElement?.lang || 'es';
-            promptEl.textContent = formatTouchSwitchPrompt(hitZone, lang);
-            promptEl.hidden = false;
-            if (promptEl.style) {
+            const nextText = formatTouchSwitchPrompt(hitZone, lang);
+            if (promptEl.textContent !== nextText) {
+                promptEl.textContent = nextText;
+            }
+            if (promptEl.hidden !== false) {
+                promptEl.hidden = false;
+            }
+            if (promptEl.style && promptEl.style.pointerEvents !== 'auto') {
                 promptEl.style.pointerEvents = 'auto';
             }
             if (promptEl.tagName?.toUpperCase?.() !== 'BUTTON') {
-                promptEl.setAttribute?.('role', 'button');
-                promptEl.setAttribute?.('tabindex', '0');
+                if (promptEl.getAttribute?.('role') !== 'button') {
+                    promptEl.setAttribute?.('role', 'button');
+                }
+                if (promptEl.getAttribute?.('tabindex') !== '0') {
+                    promptEl.setAttribute?.('tabindex', '0');
+                }
             }
         } else {
-            if (promptEl.dataset) {
+            if (promptEl.dataset && 'touchMode' in promptEl.dataset) {
                 delete promptEl.dataset.touchMode;
             }
-            if (!ui?.setSwitchPrompt) {
+            if (!hasUiSetter) {
                 const lang = ui?.lang || doc?.documentElement?.lang || 'es';
                 const copy = getApartmentCopy(lang);
                 const zoneName = getZoneLabel(hitZone, lang).name;
-                promptEl.textContent = copy.hud.switchPrompt.replace('{zone}', zoneName);
-                promptEl.hidden = false;
+                const nextText = copy.hud.switchPrompt.replace('{zone}', zoneName);
+                if (promptEl.textContent !== nextText) {
+                    promptEl.textContent = nextText;
+                }
+                if (promptEl.hidden !== false) {
+                    promptEl.hidden = false;
+                }
             }
-            if (promptEl.style) {
+            if (promptEl.style && promptEl.style.pointerEvents) {
                 promptEl.style.pointerEvents = '';
             }
         }
@@ -508,6 +541,153 @@ export function bindCanvasTouchControls({
     };
 }
 
+/**
+ * Binds Apartment 4A keyboard shortcuts:
+ *  - Digit1–Digit5: teleport to viewpoints (`['spawn','living','study','kitchen','calibration']`)
+ *  - KeyM: toggle Mono (luminance) vision simulation (0% idle GPU — never wakes render scheduler)
+ *  - KeyE: toggle aimed 3D wall switch while pointer-locked
+ */
+export function bindApartmentShortcuts({
+    doc = typeof document !== 'undefined' ? document : null,
+    ui = null,
+    isPointerLocked = () => false,
+    raycastWallSwitch = null,
+    toggleWallSwitchZone = null
+} = {}) {
+    const onKeyDown = (event) => {
+        if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (isEditableOrDialogTarget(event.target)) return;
+
+        if (event.code === 'KeyM') {
+            ui?.toggleMonoMode?.();
+            return;
+        }
+
+        if (event.code && event.code.startsWith('Digit') && event.code.length === 6) {
+            const idx = Number(event.code.charCodeAt(5) - 49);
+            if (idx >= 0 && idx < VIEWPOINT_SHORTCUT_IDS.length) {
+                ui?.teleportToViewpoint?.(VIEWPOINT_SHORTCUT_IDS[idx]);
+                return;
+            }
+        }
+
+        if (event.code === 'KeyE' && isPointerLocked()) {
+            const zoneId =
+                typeof raycastWallSwitch === 'function'
+                    ? raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 })
+                    : null;
+            if (zoneId) {
+                toggleWallSwitchZone?.(zoneId);
+            }
+        }
+    };
+
+    doc?.addEventListener('keydown', onKeyDown);
+
+    return {
+        dispose() {
+            doc?.removeEventListener('keydown', onKeyDown);
+        }
+    };
+}
+
+/**
+ * Binds unlocked desktop right-button drag look on `#apartment-canvas`,
+ * preventing the browser context menu and rotating yaw/pitch smoothly without pointer lock.
+ */
+export function bindDesktopCanvasLook({
+    canvas = null,
+    controller = null,
+    isPointerLocked = () => false,
+    onLook = null,
+    requestRender = null
+} = {}) {
+    let dragPointerId = null;
+    let lastX = 0;
+    let lastY = 0;
+
+    const releaseCaptureSafe = (pointerId) => {
+        if (pointerId === null || pointerId === undefined) return;
+        try {
+            if (
+                typeof canvas?.hasPointerCapture !== 'function' ||
+                canvas.hasPointerCapture(pointerId)
+            ) {
+                canvas?.releasePointerCapture?.(pointerId);
+            }
+        } catch {
+            // Ignore if pointer capture was already released
+        }
+    };
+
+    const onContextMenu = (e) => {
+        e.preventDefault();
+    };
+
+    const onPointerDown = (e) => {
+        if (e.pointerType === 'touch' || e.button !== 2 || isPointerLocked()) return;
+        if (dragPointerId !== null) return;
+        dragPointerId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        try {
+            canvas?.setPointerCapture?.(e.pointerId);
+        } catch {
+            // Ignore if pointer cannot be captured
+        }
+    };
+
+    const onPointerMove = (e) => {
+        if (e.pointerId !== dragPointerId) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        controller?.setPointerLook(dx * 1.4, dy * 1.4);
+        onLook?.();
+        requestRender?.();
+    };
+
+    const endDrag = (e) => {
+        if (e.pointerId !== dragPointerId) return;
+        const pointerId = dragPointerId;
+        dragPointerId = null;
+        releaseCaptureSafe(pointerId);
+    };
+
+    const onLostPointerCapture = (e) => {
+        if (e.pointerId === dragPointerId) {
+            dragPointerId = null;
+        }
+    };
+
+    canvas?.addEventListener('contextmenu', onContextMenu);
+    canvas?.addEventListener('pointerdown', onPointerDown);
+    canvas?.addEventListener('pointermove', onPointerMove);
+    canvas?.addEventListener('pointerup', endDrag);
+    canvas?.addEventListener('pointercancel', endDrag);
+    canvas?.addEventListener('lostpointercapture', onLostPointerCapture);
+
+    return {
+        reset() {
+            const pointerId = dragPointerId;
+            dragPointerId = null;
+            releaseCaptureSafe(pointerId);
+        },
+        dispose() {
+            const pointerId = dragPointerId;
+            dragPointerId = null;
+            releaseCaptureSafe(pointerId);
+            canvas?.removeEventListener('contextmenu', onContextMenu);
+            canvas?.removeEventListener('pointerdown', onPointerDown);
+            canvas?.removeEventListener('pointermove', onPointerMove);
+            canvas?.removeEventListener('pointerup', endDrag);
+            canvas?.removeEventListener('pointercancel', endDrag);
+            canvas?.removeEventListener('lostpointercapture', onLostPointerCapture);
+        }
+    };
+}
+
 function initApartmentApp() {
     const runtime = parseRuntimeConfig();
     document.documentElement.lang = runtime.language;
@@ -644,13 +824,24 @@ function initApartmentApp() {
             wasIdle = false;
 
             controller.update(dt);
+            if (!controller.isIdle) {
+                ui?.clearViewpointIfMoved?.(controller.position, 0.35);
+            }
             const wasLightingTransitioning = lightingController.isTransitioning;
             lightingController.update(dt);
             if (wasLightingTransitioning || lightingController.isTransitioning) {
                 invalidateShadows();
             }
             syncCamera();
-            refreshSwitchPrompt();
+            if (
+                shouldRefreshSwitchPrompt({
+                    controllerIdle: controller.isIdle,
+                    lookDirty,
+                    firstFrame
+                })
+            ) {
+                refreshSwitchPrompt();
+            }
             renderer.render(scene, camera);
 
             if (firstFrame) {
@@ -688,6 +879,16 @@ function initApartmentApp() {
         onLook: () => {
             lookDirty = true;
         },
+        onTeleport: (pose) => {
+            const ok = controller.teleportTo(pose);
+            if (ok) {
+                lookDirty = true;
+            }
+            return ok;
+        },
+        onLanguageChange: () => {
+            refreshSwitchPrompt();
+        },
         getCameraPose: () => ({
             position: {
                 x: controller.position.x,
@@ -704,13 +905,6 @@ function initApartmentApp() {
 
     // ── PWA Lifecycle Wiring (non-embed browser boot, 0% idle GPU impact) ──
     wireApartmentPwa({ runtime, ui });
-    if (typeof ui.applyLanguage === 'function') {
-        const origApplyLanguage = ui.applyLanguage.bind(ui);
-        ui.applyLanguage = (nextLang) => {
-            origApplyLanguage(nextLang);
-            refreshSwitchPrompt();
-        };
-    }
 
     // ── Pointer Lock (Desktop), 3D Switch Toggle & Touch Drag Look ──────────
     const crosshair = document.getElementById('apt-crosshair');
@@ -792,15 +986,12 @@ function initApartmentApp() {
         refreshSwitchPrompt();
     });
 
-    document.addEventListener('keydown', (event) => {
-        if (event.code !== 'KeyE' || event.repeat || !pointerLocked) return;
-        if (isEditableOrDialogTarget(event.target)) {
-            return;
-        }
-        const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
-        if (zoneId) {
-            toggleWallSwitchZone(zoneId);
-        }
+    bindApartmentShortcuts({
+        doc: document,
+        ui,
+        isPointerLocked: () => pointerLocked,
+        raycastWallSwitch,
+        toggleWallSwitchZone
     });
 
     document.addEventListener('mousemove', (event) => {
@@ -808,6 +999,17 @@ function initApartmentApp() {
         controller.setPointerLook(event.movementX, event.movementY);
         lookDirty = true;
         scheduler.requestRender();
+    });
+
+    // Unlocked desktop right-button drag look on the 3D canvas
+    const desktopLook = bindDesktopCanvasLook({
+        canvas,
+        controller,
+        isPointerLocked: () => pointerLocked,
+        onLook: () => {
+            lookDirty = true;
+        },
+        requestRender: () => scheduler.requestRender()
     });
 
     // Single-finger touch look & tap-to-toggle wall switch on the 3D canvas
@@ -845,6 +1047,7 @@ function initApartmentApp() {
         onHidden: () => {
             wasIdle = true;
             canvasTouch.reset();
+            desktopLook.reset();
         }
     });
 

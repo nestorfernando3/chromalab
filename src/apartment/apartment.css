@@ -25,6 +25,7 @@
   --apt-green: #4ade80;
   --apt-green: oklch(0.78 0.17 150);
   --apt-green-ink: color-mix(in oklch, var(--apt-green) 76%, #ffffff);
+  --apt-error-ink: color-mix(in oklch, var(--apt-accent) 55%, #ffffff);
   --apt-target: 30px;
 }
 
@@ -94,6 +95,11 @@
   height: 100%;
   outline: none;
   z-index: 0;
+}
+
+.apt-main:focus-visible {
+  outline: 3px solid var(--apt-warm);
+  outline-offset: -3px;
 }
 
 html {
@@ -693,7 +699,7 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
   grid-column: 1 / -1;
   order: 3;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -947,8 +953,46 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
 .apt-range {
   width: 100%;
   min-height: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
   accent-color: var(--apt-warm);
   cursor: pointer;
+}
+
+.apt-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.apt-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: var(--apt-warm);
+  border: 2px solid #0e111b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+.apt-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.apt-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--apt-warm);
+  border: 2px solid #0e111b;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
 
 .apt-kelvin-range {
@@ -1211,11 +1255,21 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
   flex-shrink: 0;
 }
 
+.apt-unity-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .apt-unity-feedback {
   margin: 0;
   font-size: 12px;
   font-weight: 500;
   color: var(--apt-green-ink);
+}
+
+.apt-unity-feedback[data-tone="error"] {
+  color: var(--apt-error-ink);
 }
 
 /* ── Virtual Dual-Stick Touch Controls ── */
@@ -1465,12 +1519,14 @@ body.apt-sheet-open #apt-hud .apt-look-pad {
   }
 
   .apt-range {
+    height: 44px;
     min-height: 44px;
   }
 
   .apt-range::-webkit-slider-thumb {
     width: 24px;
     height: 24px;
+    margin-top: -10px;
   }
 
   .apt-kelvin-range::-webkit-slider-thumb {

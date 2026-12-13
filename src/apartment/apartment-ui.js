@@ -12,6 +12,9 @@ import { APARTMENT } from './config.js';
 import { applyApartmentTranslations, getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
 
 const SNAP_ORDER = ['collapsed', 'half', 'expanded'];
+const MAX_UNITY_PRESET_BYTES = 65536;
+const ALLOWED_JSON_MIME_TYPES = new Set(['', 'application/json', 'text/json', 'text/plain']);
+const VIEWPOINT_DISPLACEMENT_THRESHOLD = 0.35;
 
 const WARMTH_OPTIONS = [
     { key: 'warm', kelvin: 2700, copyKey: 'warm2700', hex: WARMTH_PRESETS.warm },
@@ -25,6 +28,7 @@ export class ApartmentUI {
         walkController,
         requestRender,
         onLook = null,
+        onTeleport = null,
         getCameraPose = null,
         onLanguageChange = null,
         baseUrl = undefined,
@@ -35,6 +39,7 @@ export class ApartmentUI {
         this.walkController = walkController;
         this.requestRender = requestRender || (() => {});
         this.onLook = onLook;
+        this.onTeleport = onTeleport;
         this.getCameraPose = getCameraPose;
         this.onLanguageChange = onLanguageChange;
         this._baseUrl = baseUrl;
@@ -53,13 +58,18 @@ export class ApartmentUI {
             'controls-panel': 'collapsed'
         };
         this.cvdMode = 'normal';
+        this._lastNonMonoCvdMode = 'normal';
         this._snapshotA = null;
         this._snapshotB = null;
         this._showingSnapshotA = false;
+        this._applyingCompareSnapshot = false;
         this._lastRenderActive = null;
         this._lastSwitchPromptZone = null;
         this._lastSwitchPromptTouchMode = null;
         this._activeViewpoint = 'spawn';
+        this._activeViewpointAnchor = APARTMENT.spawn
+            ? { x: APARTMENT.spawn.x, z: APARTMENT.spawn.z }
+            : null;
         this._unityFeedbackTimer = null;
         this._pendingBlobRevokes = new Map();
         this._abortController = new AbortController();
@@ -128,6 +138,8 @@ export class ApartmentUI {
         this.resetViewBtn = document.getElementById('apt-reset-view');
         this.exportUnityHeaderBtn = document.getElementById('apt-export-unity');
         this.exportUnityBtn = document.getElementById('apt-unity-export-btn');
+        this.importUnityBtn = document.getElementById('apt-unity-import-btn');
+        this.importUnityInput = document.getElementById('apt-unity-import-input');
         this.unityFeedbackEl = document.getElementById('apt-unity-feedback');
 
         this.switchPromptEl = document.getElementById('apt-switch-prompt');
@@ -195,6 +207,25 @@ export class ApartmentUI {
             },
             { signal }
         );
+
+        this.importUnityBtn?.addEventListener(
+            'click',
+            () => {
+                this.importUnityInput?.click();
+            },
+            { signal }
+        );
+
+        this.importUnityInput?.addEventListener(
+            'change',
+            (e) => {
+                const file = e.target?.files?.[0];
+                if (file) {
+                    void this.importUnityPreset(file);
+                }
+            },
+            { signal }
+        );
     }
 
     _bindViewpointsAndMoods() {
@@ -226,10 +257,8 @@ export class ApartmentUI {
         if (!this.srAnnouncer) return;
         const text = String(message || '').trim();
         if (!text) return;
-        if (this.srAnnouncer.textContent === text) {
-            this.srAnnouncer.textContent = '';
-        }
-        this.srAnnouncer.textContent = text;
+        this.srAnnouncer.textContent =
+            this.srAnnouncer.textContent === text ? `${text}\u200B` : text;
     }
 
     announceZoneToggle(zoneId, enabled) {
@@ -270,6 +299,9 @@ export class ApartmentUI {
     setCvdMode(mode, { announce = true } = {}) {
         const nextMode = CVD_MODES.includes(mode) ? mode : 'normal';
         this.cvdMode = nextMode;
+        if (nextMode !== 'monochrome') {
+            this._lastNonMonoCvdMode = nextMode;
+        }
 
         if (this.canvasEl) {
             this.canvasEl.style.filter = nextMode === 'normal' ? '' : `url(#cvd-${nextMode})`;
@@ -288,6 +320,12 @@ export class ApartmentUI {
         }
 
         return nextMode;
+    }
+
+    toggleMonoMode({ announce = true } = {}) {
+        const nextMode =
+            this.cvdMode === 'monochrome' ? this._lastNonMonoCvdMode || 'normal' : 'monochrome';
+        return this.setCvdMode(nextMode, { announce });
     }
 
     _bindCompareControls() {
@@ -312,6 +350,8 @@ export class ApartmentUI {
     _captureLightingSnapshot() {
         const state = this.lightingController.getState();
         return {
+            lessonId: state.lessonId,
+            syncZonesWithLesson: Boolean(state.syncZonesWithLesson),
             rigEnabled: Boolean(state.rigEnabled),
             rigIntensity: Number(state.rigIntensity) || 0,
             zones: Object.fromEntries(
@@ -333,6 +373,10 @@ export class ApartmentUI {
 
     _applyLightingSnapshot(snapshot) {
         if (!snapshot) return;
+        if (typeof this.lightingController?.applyState === 'function') {
+            this.lightingController.applyState(snapshot, { durationMs: 0 });
+            return;
+        }
         this.lightingController.setRigEnabled(Boolean(snapshot.rigEnabled), { durationMs: 0 });
         this.lightingController.setRigIntensity(Number(snapshot.rigIntensity) || 0, {
             durationMs: 0
@@ -352,6 +396,12 @@ export class ApartmentUI {
         }
     }
 
+    _exitCompareViewIfActive() {
+        if (this._applyingCompareSnapshot || !this._showingSnapshotA) return;
+        this._showingSnapshotA = false;
+        this._syncCompareButtons();
+    }
+
     _syncCompareButtons() {
         const copy = getApartmentCopy(this.lang);
         const hasA = Boolean(this._snapshotA);
@@ -362,6 +412,7 @@ export class ApartmentUI {
             this.abCompareBtn.disabled = !hasA;
             this.abCompareBtn.classList.toggle('active', this._showingSnapshotA);
             this.abCompareBtn.setAttribute('aria-pressed', String(this._showingSnapshotA));
+            this.abCompareBtn.setAttribute('aria-label', copy.controls.abCompareAria);
             this.abCompareBtn.textContent = this._showingSnapshotA
                 ? copy.controls.abViewingA
                 : copy.controls.abCompare;
@@ -382,22 +433,27 @@ export class ApartmentUI {
         if (!this._snapshotA) return false;
         const copy = getApartmentCopy(this.lang);
 
-        if (!this._showingSnapshotA) {
-            this._snapshotB = this._captureLightingSnapshot();
-            this._applyLightingSnapshot(this._snapshotA);
-            this._showingSnapshotA = true;
-            this.announce(copy.announcer.abShowingA);
-        } else {
-            if (this._snapshotB) {
-                this._applyLightingSnapshot(this._snapshotB);
+        this._applyingCompareSnapshot = true;
+        try {
+            if (!this._showingSnapshotA) {
+                this._snapshotB = this._captureLightingSnapshot();
+                this._applyLightingSnapshot(this._snapshotA);
+                this._showingSnapshotA = true;
+                this.announce(copy.announcer.abShowingA);
+            } else {
+                if (this._snapshotB) {
+                    this._applyLightingSnapshot(this._snapshotB);
+                }
+                this._showingSnapshotA = false;
+                this.announce(copy.announcer.abShowingB);
             }
-            this._showingSnapshotA = false;
-            this.announce(copy.announcer.abShowingB);
-        }
 
-        this._syncCompareButtons();
-        this.syncControlsFromLighting();
-        this.requestRender();
+            this._syncCompareButtons();
+            this.syncControlsFromLighting();
+            this.requestRender();
+        } finally {
+            this._applyingCompareSnapshot = false;
+        }
         return true;
     }
 
@@ -412,6 +468,26 @@ export class ApartmentUI {
         return buildLocalizedPageHref('./', lang, options);
     }
 
+    clearActiveViewpoint() {
+        this._activeViewpoint = null;
+        this._activeViewpointAnchor = null;
+        this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
+            btn.classList.remove('active');
+            btn.setAttribute('aria-pressed', 'false');
+        });
+    }
+
+    clearViewpointIfMoved(position, threshold = VIEWPOINT_DISPLACEMENT_THRESHOLD) {
+        if (!this._activeViewpoint || !this._activeViewpointAnchor || !position) return false;
+        const dx = Number(position.x) - this._activeViewpointAnchor.x;
+        const dz = Number(position.z) - this._activeViewpointAnchor.z;
+        if (Math.hypot(dx, dz) > threshold) {
+            this.clearActiveViewpoint();
+            return true;
+        }
+        return false;
+    }
+
     teleportToViewpoint(viewpointId = 'spawn', { announce = true } = {}) {
         const vp = APARTMENT.viewpoints?.[viewpointId] || APARTMENT.viewpoints?.spawn;
         if (!vp || !this.walkController?.teleportTo) return false;
@@ -420,6 +496,7 @@ export class ApartmentUI {
         if (!ok) return false;
 
         this._activeViewpoint = viewpointId;
+        this._activeViewpointAnchor = { x: vp.x, z: vp.z };
         this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
             const active = btn.dataset.viewpoint === viewpointId;
             btn.classList.toggle('active', active);
@@ -471,18 +548,24 @@ export class ApartmentUI {
         this._safeRevokeObjectUrl(url);
     }
 
-    _showUnityFeedback(message) {
-        if (!this.unityFeedbackEl || !message || this._destroyed) return;
-        this.unityFeedbackEl.textContent = message;
-        this.unityFeedbackEl.hidden = false;
-        if (this._unityFeedbackTimer) {
-            clearTimeout(this._unityFeedbackTimer);
-            this._unityFeedbackTimer = null;
+    _showUnityFeedback(message, { tone = 'success', announce = true } = {}) {
+        if (!message || this._destroyed) return;
+        if (this.unityFeedbackEl) {
+            this.unityFeedbackEl.dataset.tone = tone === 'error' ? 'error' : 'success';
+            this.unityFeedbackEl.textContent = message;
+            this.unityFeedbackEl.hidden = false;
+            if (this._unityFeedbackTimer) {
+                clearTimeout(this._unityFeedbackTimer);
+                this._unityFeedbackTimer = null;
+            }
+            this._unityFeedbackTimer = setTimeout(() => {
+                this._unityFeedbackTimer = null;
+                if (this.unityFeedbackEl) this.unityFeedbackEl.hidden = true;
+            }, 5000);
         }
-        this._unityFeedbackTimer = setTimeout(() => {
-            this._unityFeedbackTimer = null;
-            if (this.unityFeedbackEl) this.unityFeedbackEl.hidden = true;
-        }, 5000);
+        if (announce) {
+            this.announce(message);
+        }
     }
 
     async exportUnityPreset() {
@@ -532,10 +615,10 @@ export class ApartmentUI {
                 scheduledRevoke = true;
             }
 
-            this._showUnityFeedback(copy.controls.unityExported);
+            this._showUnityFeedback(copy.controls.unityExported, { tone: 'success' });
             return payload;
         } catch {
-            this._showUnityFeedback(copy.controls.unityExportError);
+            this._showUnityFeedback(copy.controls.unityExportError, { tone: 'error' });
             return null;
         } finally {
             if (anchor?.parentNode) {
@@ -543,6 +626,90 @@ export class ApartmentUI {
             }
             if (url && !scheduledRevoke) {
                 this._safeRevokeObjectUrl(url);
+            }
+        }
+    }
+
+    async importUnityPreset(file) {
+        const copy = getApartmentCopy(this.lang);
+        try {
+            if (!file || typeof file !== 'object') {
+                return null;
+            }
+
+            const fileName = typeof file.name === 'string' ? file.name.trim().toLowerCase() : '';
+            const mime =
+                typeof file.type === 'string' ? file.type.split(';')[0].trim().toLowerCase() : '';
+            const size = Number(file.size);
+
+            if (!fileName.endsWith('.json') || !ALLOWED_JSON_MIME_TYPES.has(mime)) {
+                this._showUnityFeedback(copy.controls.unityImportError, { tone: 'error' });
+                return null;
+            }
+
+            if (!Number.isFinite(size) || size <= 0) {
+                this._showUnityFeedback(copy.controls.unityImportError, { tone: 'error' });
+                return null;
+            }
+
+            if (size > MAX_UNITY_PRESET_BYTES) {
+                this._showUnityFeedback(copy.controls.unityImportTooLarge, { tone: 'error' });
+                return null;
+            }
+
+            const sliced =
+                typeof file.slice === 'function' ? file.slice(0, MAX_UNITY_PRESET_BYTES + 1) : file;
+            const raw =
+                typeof sliced.text === 'function'
+                    ? await sliced.text()
+                    : await new Response(sliced).text();
+            if (this._destroyed) return null;
+
+            const { parseUnityPresetJson, importUnityPresetToApartment } =
+                await import('./unity-bridge.js');
+            if (this._destroyed) return null;
+
+            const parsed = parseUnityPresetJson(raw, {
+                maxBytes: MAX_UNITY_PRESET_BYTES,
+                maxDepth: 16
+            });
+            const imported = importUnityPresetToApartment(parsed);
+
+            this._exitCompareViewIfActive();
+            if (typeof this.lightingController?.applyState === 'function') {
+                this.lightingController.applyState(imported, { durationMs: 0 });
+            } else {
+                this._applyLightingSnapshot(imported);
+            }
+
+            if (imported.camera?.position) {
+                const cam = imported.camera;
+                const pose = {
+                    x: cam.position.x,
+                    z: cam.position.z,
+                    yaw: cam.yaw,
+                    pitch: cam.pitch
+                };
+                const teleported =
+                    typeof this.onTeleport === 'function'
+                        ? this.onTeleport(pose)
+                        : this.walkController?.teleportTo?.(pose);
+                if (teleported !== false) {
+                    this.clearActiveViewpoint();
+                    if (this.onLook) this.onLook();
+                }
+            }
+
+            this.syncControlsFromLighting();
+            this.requestRender();
+            this._showUnityFeedback(copy.controls.unityImported, { tone: 'success' });
+            return imported;
+        } catch {
+            this._showUnityFeedback(copy.controls.unityImportError, { tone: 'error' });
+            return null;
+        } finally {
+            if (this.importUnityInput) {
+                this.importUnityInput.value = '';
             }
         }
     }
@@ -567,7 +734,7 @@ export class ApartmentUI {
         this._renderLessonContent();
         this._renderZoneCards();
         this._syncCompareButtons();
-        this.syncControlsFromLighting();
+        this.syncControlsFromLighting({ fromLightingMutation: false });
         if (this._lastSwitchPromptZone) {
             const zone = this._lastSwitchPromptZone;
             const touchMode = this._lastSwitchPromptTouchMode;
@@ -717,6 +884,7 @@ export class ApartmentUI {
         this.rigToggle?.addEventListener(
             'change',
             (e) => {
+                this._exitCompareViewIfActive();
                 this.lightingController.setRigEnabled(e.target.checked);
                 this.requestRender();
             },
@@ -726,6 +894,7 @@ export class ApartmentUI {
         this.rigIntensity?.addEventListener(
             'input',
             (e) => {
+                this._exitCompareViewIfActive();
                 const val = Number(e.target.value);
                 this.lightingController.setRigIntensity(val);
                 const pct = `${Math.round(val * 100)}%`;
@@ -741,6 +910,7 @@ export class ApartmentUI {
         this.syncZonesToggle?.addEventListener(
             'change',
             (e) => {
+                this._exitCompareViewIfActive();
                 this.lightingController.setSyncZonesWithLesson(e.target.checked);
                 this.syncControlsFromLighting();
                 this.requestRender();
@@ -751,6 +921,7 @@ export class ApartmentUI {
         this.resetWarmBtn?.addEventListener(
             'click',
             () => {
+                this._exitCompareViewIfActive();
                 this.lightingController.resetWarmLighting();
                 this.syncControlsFromLighting();
                 const copy = getApartmentCopy(this.lang);
@@ -761,6 +932,14 @@ export class ApartmentUI {
         );
 
         this._renderZoneCards();
+    }
+
+    _formatKelvinValueText(zState, syncZonesWithLesson = false) {
+        if (Number.isFinite(zState?.kelvin)) {
+            return `${zState.kelvin}K`;
+        }
+        const copy = getApartmentCopy(this.lang);
+        return syncZonesWithLesson ? copy.controls.kelvinLessonTint : copy.controls.kelvinCustom;
     }
 
     _renderZoneCards() {
@@ -802,6 +981,7 @@ export class ApartmentUI {
             toggle.setAttribute('role', 'switch');
             toggle.setAttribute('aria-label', `${meta.name} — ${copy.controls.zoneEnabled}`);
             toggle.addEventListener('change', () => {
+                this._exitCompareViewIfActive();
                 this.lightingController.setZoneEnabled(zoneId, toggle.checked);
                 card.classList.toggle('off', !toggle.checked);
                 this._updateZoneSummary();
@@ -811,9 +991,11 @@ export class ApartmentUI {
 
             head.append(info, toggle);
 
+            const intensityId = `apt-zone-${zoneId}-intensity`;
             const sliderRow = document.createElement('div');
             sliderRow.className = 'apt-slider-row';
-            const sliderLabel = document.createElement('span');
+            const sliderLabel = document.createElement('label');
+            sliderLabel.htmlFor = intensityId;
             sliderLabel.textContent = copy.controls.zoneIntensity;
             const readout = document.createElement('span');
             readout.className = 'apt-num-readout';
@@ -822,6 +1004,7 @@ export class ApartmentUI {
 
             const range = document.createElement('input');
             range.type = 'range';
+            range.id = intensityId;
             range.className = 'apt-range';
             range.min = '0';
             range.max = '2';
@@ -830,6 +1013,7 @@ export class ApartmentUI {
             range.setAttribute('aria-label', `${meta.name} ${copy.controls.zoneIntensity}`);
             range.setAttribute('aria-valuetext', `${Math.round(zState.intensity * 100)}%`);
             range.addEventListener('input', () => {
+                this._exitCompareViewIfActive();
                 const v = Number(range.value);
                 this.lightingController.setZoneIntensity(zoneId, v);
                 const pct = `${Math.round(v * 100)}%`;
@@ -838,9 +1022,11 @@ export class ApartmentUI {
                 this.requestRender();
             });
 
+            const kelvinId = `apt-zone-${zoneId}-kelvin`;
             const kelvinRow = document.createElement('div');
             kelvinRow.className = 'apt-kelvin-row';
-            const kelvinLabel = document.createElement('span');
+            const kelvinLabel = document.createElement('label');
+            kelvinLabel.htmlFor = kelvinId;
             kelvinLabel.textContent = copy.controls.kelvinLabel;
             const kelvinReadout = document.createElement('span');
             kelvinReadout.className = 'apt-kelvin-readout';
@@ -851,6 +1037,7 @@ export class ApartmentUI {
 
             const kelvinRange = document.createElement('input');
             kelvinRange.type = 'range';
+            kelvinRange.id = kelvinId;
             kelvinRange.className = 'apt-range apt-kelvin-range';
             kelvinRange.min = '1800';
             kelvinRange.max = '10000';
@@ -859,16 +1046,36 @@ export class ApartmentUI {
             kelvinRange.setAttribute('aria-label', `${meta.name} ${copy.controls.kelvinLabel}`);
             kelvinRange.setAttribute(
                 'aria-valuetext',
-                Number.isFinite(zState.kelvin)
-                    ? `${zState.kelvin}K`
-                    : String(zState.color || '').toUpperCase()
+                this._formatKelvinValueText(zState, Boolean(state.syncZonesWithLesson))
             );
-            kelvinRange.addEventListener('input', () => {
-                const k = Number(kelvinRange.value);
+            const applyKelvinValue = (k) => {
+                this._exitCompareViewIfActive();
                 this.lightingController.setZoneTemperature(zoneId, k, { durationMs: 0 });
                 kelvinRange.setAttribute('aria-valuetext', `${k}K`);
                 this.syncControlsFromLighting();
                 this.requestRender();
+            };
+            kelvinRange.addEventListener('input', () => {
+                applyKelvinValue(Number(kelvinRange.value));
+            });
+            kelvinRange.addEventListener('keydown', (e) => {
+                let delta = 0;
+                if (e.key === 'PageUp') delta = 500;
+                else if (e.key === 'PageDown') delta = -500;
+                else if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowUp')) delta = 500;
+                else if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowDown'))
+                    delta = -500;
+                if (delta === 0) return;
+                e.preventDefault();
+                const min = Number(kelvinRange.min) || 1800;
+                const max = Number(kelvinRange.max) || 10000;
+                const current = Number(kelvinRange.value) || 4000;
+                const next = Math.max(
+                    min,
+                    Math.min(max, Math.round((current + delta) / 100) * 100)
+                );
+                kelvinRange.value = String(next);
+                applyKelvinValue(next);
             });
 
             const colorRow = document.createElement('div');
@@ -895,6 +1102,7 @@ export class ApartmentUI {
                 btn.classList.toggle('active', isActive);
                 btn.setAttribute('aria-pressed', String(isActive));
                 btn.addEventListener('click', () => {
+                    this._exitCompareViewIfActive();
                     const opts = this._prefersReducedMotion() ? { durationMs: 0 } : undefined;
                     if (opts) {
                         this.lightingController.setZoneTemperature(zoneId, kelvin, opts);
@@ -913,6 +1121,7 @@ export class ApartmentUI {
             colorInput.value = zState.color;
             colorInput.setAttribute('aria-label', `${meta.name} ${copy.controls.zoneColor}`);
             colorInput.addEventListener('input', () => {
+                this._exitCompareViewIfActive();
                 this.lightingController.setZoneColor(zoneId, colorInput.value, { durationMs: 0 });
                 this.syncControlsFromLighting();
                 this.requestRender();
@@ -959,11 +1168,23 @@ export class ApartmentUI {
     }
 
     /**
-     * Synchronizes all rig, mood, and zone UI controls from lightingController.getState()
+     * Synchronizes all rig, mood, lesson, and zone UI controls from lightingController.getState()
      * without dispatching synthetic DOM change/input events (safe inside onChange).
      */
-    syncControlsFromLighting() {
+    syncControlsFromLighting({ fromLightingMutation = true } = {}) {
         const state = this.lightingController.getState();
+
+        if (fromLightingMutation) {
+            this._exitCompareViewIfActive();
+        }
+
+        if (typeof state.lessonId === 'string') {
+            const syncedLessonIdx = this.presetIds.indexOf(state.lessonId);
+            if (syncedLessonIdx !== -1 && syncedLessonIdx !== this.currentLessonIndex) {
+                this.currentLessonIndex = syncedLessonIdx;
+                this._renderLessonContent();
+            }
+        }
 
         if (this.rigToggle) {
             this.rigToggle.checked = Boolean(state.rigEnabled);
@@ -991,6 +1212,7 @@ export class ApartmentUI {
     }
 
     _syncZoneControlValues(state = this.lightingController.getState()) {
+        const syncZonesWithLesson = Boolean(state.syncZonesWithLesson);
         this.zonesList?.querySelectorAll('.apt-zone-card').forEach((card) => {
             const zoneId = card.dataset.zoneId;
             const zState = state.zones[zoneId];
@@ -1016,13 +1238,11 @@ export class ApartmentUI {
             if (kelvinRange) {
                 if (Number.isFinite(zState.kelvin)) {
                     kelvinRange.value = String(zState.kelvin);
-                    kelvinRange.setAttribute('aria-valuetext', `${zState.kelvin}K`);
-                } else {
-                    kelvinRange.setAttribute(
-                        'aria-valuetext',
-                        String(zState.color || '').toUpperCase()
-                    );
                 }
+                kelvinRange.setAttribute(
+                    'aria-valuetext',
+                    this._formatKelvinValueText(zState, syncZonesWithLesson)
+                );
             }
             card.querySelectorAll('.apt-warmth-btn').forEach((btn) => {
                 const k = Number(btn.dataset.kelvin);

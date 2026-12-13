@@ -68,23 +68,54 @@
       aria-atomic="true"
     ></div>
 
-    <main id="apt-main" class="apt-main" tabindex="-1">
-      <canvas
-        id="apartment-canvas"
-        role="img"
-        data-i18n-aria="hud.canvasLabel"
-        aria-label="Vista 3D interactiva del Apartamento 4A"
-      ></canvas>
-    </main>
+    <!-- Top Bar (placed before <main> so the skip link bypasses all header controls) -->
+    <header class="apt-topbar">
+      <a
+        class="apt-back"
+        href="%BASE_URL%"
+        data-i18n-aria="header.back"
+        aria-label="Volver al laboratorio"
+      >
+        <svg
+          class="apt-svg-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M19 12H5" />
+          <path d="m12 19-7-7 7-7" />
+        </svg>
+        <span class="apt-back-full" data-i18n="header.back">Volver al laboratorio</span>
+        <span class="apt-back-short" data-i18n="header.backShort">Lab</span>
+      </a>
 
-    <div id="apt-hud">
-      <!-- Top Bar -->
-      <header class="apt-topbar">
-        <a
-          class="apt-back"
-          href="%BASE_URL%"
-          data-i18n-aria="header.back"
-          aria-label="Volver al laboratorio"
+      <div class="apt-title">
+        <h1 class="apt-title-name" data-i18n="header.title">4A</h1>
+        <span class="apt-title-sub" data-i18n="header.subtitle"
+          >Laboratorio Arquitectónico de Color y Luz</span
+        >
+      </div>
+
+      <div class="apt-topbar-actions">
+        <span class="apt-render-status" id="apt-render-status" data-state="active">
+          <span class="apt-status-dot" aria-hidden="true"></span>
+          <span class="apt-status-text" data-i18n="header.renderActive">Render activo</span>
+        </span>
+
+        <button
+          type="button"
+          class="apt-icon-btn"
+          id="apt-reset-view"
+          data-i18n-title="header.resetView"
+          data-i18n-aria="header.resetViewAria"
+          title="Reiniciar vista"
+          aria-label="Volver al punto de vista de entrada y reiniciar la cámara"
         >
           <svg
             class="apt-svg-icon"
@@ -98,125 +129,92 @@
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M19 12H5" />
-            <path d="m12 19-7-7 7-7" />
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
           </svg>
-          <span class="apt-back-full" data-i18n="header.back">Volver al laboratorio</span>
-          <span class="apt-back-short" data-i18n="header.backShort">Lab</span>
-        </a>
+        </button>
 
-        <div class="apt-title">
-          <h1 class="apt-title-name" data-i18n="header.title">4A</h1>
-          <span class="apt-title-sub" data-i18n="header.subtitle"
-            >Laboratorio Arquitectónico de Color y Luz</span
+        <button
+          type="button"
+          class="apt-icon-btn apt-export-unity-header"
+          id="apt-export-unity"
+          data-i18n-title="header.exportUnity"
+          data-i18n-aria="header.exportUnityAria"
+          title="Exportar a Unity"
+          aria-label="Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)"
+        >
+          <svg
+            class="apt-svg-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
           >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="apt-icon-btn"
+          id="apt-touch-toggle"
+          aria-pressed="false"
+          data-i18n-title="header.touchToggle"
+          data-i18n-aria="header.touchToggleAria"
+          title="Controles táctiles"
+          aria-label="Mostrar u ocultar controles táctiles"
+        >
+          <svg
+            class="apt-svg-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <line x1="6" x2="10" y1="12" y2="12" />
+            <line x1="8" x2="8" y1="10" y2="14" />
+            <circle cx="15" cy="13" r="0.8" fill="currentColor" />
+            <circle cx="18" cy="11" r="0.8" fill="currentColor" />
+            <rect width="20" height="12" x="2" y="6" rx="4" />
+          </svg>
+        </button>
+
+        <div
+          class="apt-lang-switch"
+          role="group"
+          data-i18n-aria="header.languageLabel"
+          aria-label="Idioma"
+        >
+          <button type="button" class="apt-lang-btn active" data-lang="es" aria-pressed="true">
+            ES
+          </button>
+          <button type="button" class="apt-lang-btn" data-lang="en" aria-pressed="false">EN</button>
         </div>
+      </div>
+    </header>
 
-        <div class="apt-topbar-actions">
-          <span class="apt-render-status" id="apt-render-status" data-state="active">
-            <span class="apt-status-dot" aria-hidden="true"></span>
-            <span class="apt-status-text" data-i18n="header.renderActive">Render activo</span>
-          </span>
+    <main id="apt-main" class="apt-main" tabindex="-1">
+      <canvas
+        id="apartment-canvas"
+        role="img"
+        data-i18n-aria="hud.canvasLabel"
+        aria-label="Vista 3D interactiva del Apartamento 4A"
+      ></canvas>
+    </main>
 
-          <button
-            type="button"
-            class="apt-icon-btn"
-            id="apt-reset-view"
-            data-i18n-title="header.resetView"
-            data-i18n-aria="header.resetViewAria"
-            title="Reiniciar vista"
-            aria-label="Volver al punto de vista de entrada y reiniciar la cámara"
-          >
-            <svg
-              class="apt-svg-icon"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-              <path d="M3 3v5h5" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            class="apt-icon-btn apt-export-unity-header"
-            id="apt-export-unity"
-            data-i18n-title="header.exportUnity"
-            data-i18n-aria="header.exportUnityAria"
-            title="Exportar a Unity"
-            aria-label="Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)"
-          >
-            <svg
-              class="apt-svg-icon"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            class="apt-icon-btn"
-            id="apt-touch-toggle"
-            aria-pressed="false"
-            data-i18n-title="header.touchToggle"
-            data-i18n-aria="header.touchToggleAria"
-            title="Controles táctiles"
-            aria-label="Mostrar u ocultar controles táctiles"
-          >
-            <svg
-              class="apt-svg-icon"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="6" x2="10" y1="12" y2="12" />
-              <line x1="8" x2="8" y1="10" y2="14" />
-              <circle cx="15" cy="13" r="0.8" fill="currentColor" />
-              <circle cx="18" cy="11" r="0.8" fill="currentColor" />
-              <rect width="20" height="12" x="2" y="6" rx="4" />
-            </svg>
-          </button>
-
-          <div
-            class="apt-lang-switch"
-            role="group"
-            data-i18n-aria="header.languageLabel"
-            aria-label="Idioma"
-          >
-            <button type="button" class="apt-lang-btn active" data-lang="es" aria-pressed="true">
-              ES
-            </button>
-            <button type="button" class="apt-lang-btn" data-lang="en" aria-pressed="false">
-              EN
-            </button>
-          </div>
-        </div>
-      </header>
-
+    <div id="apt-hud">
       <div class="apt-crosshair" id="apt-crosshair" hidden></div>
 
       <button type="button" class="apt-switch-prompt" id="apt-switch-prompt" hidden></button>
@@ -229,6 +227,8 @@
         <span><kbd>W A S D</kbd><em data-i18n="hud.move">moverse</em></span>
         <span><kbd>Shift</kbd><em data-i18n="hud.sprint">correr</em></span>
         <span><kbd>E</kbd><em data-i18n="hud.toggleSwitch">alternar luz</em></span>
+        <span><kbd>1–5</kbd><em data-i18n="hud.viewpointsHint">vistas</em></span>
+        <span><kbd>M</kbd><em data-i18n="hud.monoHint">mono</em></span>
         <span><kbd>Esc</kbd><em data-i18n="hud.release">soltar cursor</em></span>
       </div>
 
@@ -301,7 +301,7 @@
 
         <div class="apt-panel-header">
           <div class="apt-panel-heading">
-            <span class="apt-lesson-counter" id="apt-lesson-counter">1 / 8</span>
+            <span class="apt-lesson-counter" id="apt-lesson-counter">1 / 9</span>
             <h2 class="apt-panel-title" data-i18n="panels.teachTitle">Lecciones de Color</h2>
           </div>
 
@@ -581,6 +581,15 @@
               >
                 Cocina e isla
               </button>
+              <button
+                type="button"
+                class="apt-pill-btn apt-pill-span"
+                data-viewpoint="calibration"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.calibration"
+              >
+                Trío de calibración
+              </button>
             </div>
           </section>
 
@@ -695,7 +704,12 @@
             <h3 class="apt-card-label" data-i18n="controls.abHeading">
               Comparar iluminación (A ↔ B)
             </h3>
-            <div class="apt-ab-row">
+            <div
+              class="apt-ab-row"
+              role="group"
+              data-i18n-aria="controls.abHeading"
+              aria-label="Comparar iluminación (A ↔ B)"
+            >
               <button
                 type="button"
                 class="apt-secondary-btn apt-ab-store-btn"
@@ -709,6 +723,8 @@
                 class="apt-secondary-btn apt-ab-compare-btn"
                 id="apt-ab-compare"
                 aria-pressed="false"
+                data-i18n-aria="controls.abCompareAria"
+                aria-label="Mostrar referencia de iluminación A"
                 disabled
                 data-i18n="controls.abCompare"
               >
@@ -777,18 +793,36 @@
               Puente a Unity (opcional)
             </h3>
             <p class="apt-card-text muted" data-i18n="controls.unityDesc">
-              Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara
-              para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y
-              licencia de Unity; el apartamento web funciona completo sin ella.
+              Exporta o importa un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de
+              cámara para intercambiar escenas con el proyecto Unity Apartment4A. Requiere tu propia
+              instalación y licencia de Unity; el apartamento web funciona completo sin ella.
             </p>
-            <button
-              type="button"
-              class="apt-secondary-btn"
-              id="apt-unity-export-btn"
-              data-i18n="controls.unityExportBtn"
-            >
-              Exportar preset JSON
-            </button>
+            <div class="apt-unity-actions">
+              <button
+                type="button"
+                class="apt-secondary-btn"
+                id="apt-unity-export-btn"
+                data-i18n="controls.unityExportBtn"
+              >
+                Exportar preset JSON
+              </button>
+              <button
+                type="button"
+                class="apt-secondary-btn"
+                id="apt-unity-import-btn"
+                data-i18n="controls.unityImportBtn"
+              >
+                Importar preset JSON
+              </button>
+            </div>
+            <input
+              type="file"
+              id="apt-unity-import-input"
+              class="sr-only"
+              accept=".json,application/json"
+              tabindex="-1"
+              aria-hidden="true"
+            />
             <p class="apt-unity-feedback" id="apt-unity-feedback" aria-live="polite" hidden></p>
           </section>
         </div>

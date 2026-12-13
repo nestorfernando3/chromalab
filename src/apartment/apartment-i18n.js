@@ -30,6 +30,8 @@ const APARTMENT_COPY = {
             move: 'moverse',
             sprint: 'correr',
             toggleSwitch: 'alternar luz',
+            viewpointsHint: 'vistas',
+            monoHint: 'mono',
             release: 'soltar cursor',
             loading: 'Construyendo el apartamento...',
             switchPrompt: 'Pulsa E o haz clic para alternar {zone}',
@@ -86,6 +88,8 @@ const APARTMENT_COPY = {
                 warm_cool_split: 'Contraste cálido y frío'
             },
             kelvinLabel: 'Temperatura de color (K)',
+            kelvinLessonTint: 'Tinte de lección',
+            kelvinCustom: 'Color personalizado',
             visionHeading: 'Simulación visual (CVD / Mono)',
             vision: {
                 normal: 'Normal',
@@ -98,23 +102,30 @@ const APARTMENT_COPY = {
             abStore: 'Guardar A',
             abUpdate: 'Actualizar A',
             abCompare: 'Comparar A↔B',
+            abCompareAria: 'Mostrar referencia de iluminación A',
             abViewingA: 'Viendo A (volver a B)',
             viewpointsHeading: 'Puntos de vista',
             viewpoints: {
                 spawn: 'Entrada',
                 living: 'Sala de estar',
                 study: 'Rincón de estudio',
-                kitchen: 'Cocina e isla'
+                kitchen: 'Cocina e isla',
+                calibration: 'Trío de calibración'
             },
             unityTitle: 'Puente a Unity (opcional)',
             unityDesc:
-                'Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
+                'Exporta o importa un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para intercambiar escenas con el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
             unityExportBtn: 'Exportar preset JSON',
+            unityImportBtn: 'Importar preset JSON',
             unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.',
-            unityExportError: 'No se pudo exportar el preset para Unity. Inténtalo de nuevo.'
+            unityExportError: 'No se pudo exportar el preset para Unity. Inténtalo de nuevo.',
+            unityImported: 'Preset importado. Iluminación y cámara aplicadas.',
+            unityImportError:
+                'No se pudo importar el preset JSON. Verifica que sea un archivo válido de Apartment4A.',
+            unityImportTooLarge: 'El archivo JSON es demasiado grande (máximo 64 KiB).'
         },
         announcer: {
-            lessonChanged: 'Lección {index} / {total}: {name}',
+            lessonChanged: 'Lección {index} de {total}: {name}',
             moodChanged: 'Ambiente aplicado: {mood}',
             warmReset: 'Luz cálida hogar restaurada (2700K)',
             viewpointChanged: 'Punto de vista: {viewpoint}',
@@ -123,8 +134,8 @@ const APARTMENT_COPY = {
             abShowingA: 'Mostrando referencia A',
             abShowingB: 'Mostrando estado actual B',
             zoneToggle: '{zone}: {state}',
-            zoneOn: 'encendida',
-            zoneOff: 'apagada'
+            zoneOn: 'luz encendida',
+            zoneOff: 'luz apagada'
         },
         zones: {
             living: {
@@ -170,6 +181,8 @@ const APARTMENT_COPY = {
             move: 'move',
             sprint: 'sprint',
             toggleSwitch: 'toggle light',
+            viewpointsHint: 'viewpoints',
+            monoHint: 'mono',
             release: 'release cursor',
             loading: 'Building the apartment...',
             switchPrompt: 'Press E or click to toggle {zone}',
@@ -226,6 +239,8 @@ const APARTMENT_COPY = {
                 warm_cool_split: 'Warm-Cool Split'
             },
             kelvinLabel: 'Color temperature (K)',
+            kelvinLessonTint: 'Lesson tint',
+            kelvinCustom: 'Custom color',
             visionHeading: 'Vision Simulation (CVD / Mono)',
             vision: {
                 normal: 'Normal',
@@ -238,23 +253,30 @@ const APARTMENT_COPY = {
             abStore: 'Store A',
             abUpdate: 'Update A',
             abCompare: 'Compare A↔B',
+            abCompareAria: 'Show lighting snapshot A',
             abViewingA: 'Viewing A (switch to B)',
             viewpointsHeading: 'Viewpoints',
             viewpoints: {
                 spawn: 'Entrance',
                 living: 'Living Room',
                 study: 'Study Corner',
-                kitchen: 'Kitchen & Island'
+                kitchen: 'Kitchen & Island',
+                calibration: 'Calibration Trio'
             },
             unityTitle: 'Unity Bridge (Optional)',
             unityDesc:
-                'Download a JSON preset with the rig, zones, Kelvin values, and camera pose for the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
+                'Export or import a JSON preset with the rig, zones, Kelvin values, and camera pose to exchange scenes with the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
             unityExportBtn: 'Export JSON preset',
+            unityImportBtn: 'Import JSON preset',
             unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.',
-            unityExportError: 'Could not export the Unity preset. Please try again.'
+            unityExportError: 'Could not export the Unity preset. Please try again.',
+            unityImported: 'Preset imported. Lighting and camera applied.',
+            unityImportError:
+                'Could not import the JSON preset. Verify that it is a valid Apartment4A file.',
+            unityImportTooLarge: 'The JSON file is too large (64 KiB maximum).'
         },
         announcer: {
-            lessonChanged: 'Lesson {index} / {total}: {name}',
+            lessonChanged: 'Lesson {index} of {total}: {name}',
             moodChanged: 'Lighting mood applied: {mood}',
             warmReset: 'Warm home lighting restored (2700K)',
             viewpointChanged: 'Viewpoint: {viewpoint}',

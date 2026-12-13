@@ -6,6 +6,15 @@ import { resolve } from 'node:path';
 import { ApartmentUI } from '../src/apartment/apartment-ui.js';
 import { getApartmentCopy } from '../src/apartment/apartment-i18n.js';
 import { WARMTH_PRESETS, ZONE_IDS } from '../src/apartment/apartment-lighting.js';
+import {
+    bindApartmentShortcuts,
+    bindDesktopCanvasLook,
+    isTouchSwitchModeActive,
+    shouldRefreshSwitchPrompt,
+    updateCrosshairSwitchPrompt,
+    VIEWPOINT_SHORTCUT_IDS
+} from '../src/apartment/apartment-main.js';
+import { getPreset, getPresetNames } from '../src/presets.js';
 import { CVD_MODES, getCvdFilterValues } from '../src/utils/cvd.js';
 
 function collectKeys(obj, prefix = '') {
@@ -86,7 +95,46 @@ function createMockLightingController(overrides = {}) {
                 state.zones[zoneId].kelvin = null;
             }
         }),
-        applyMoodPreset: vi.fn(() => true)
+        applyMoodPreset: vi.fn(() => true),
+        applyState: vi.fn((snapshot) => {
+            if (!snapshot || typeof snapshot !== 'object') return false;
+            if (typeof snapshot.lessonId === 'string' && snapshot.lessonId.trim()) {
+                state.lessonId = snapshot.lessonId;
+            }
+            if (typeof snapshot.syncZonesWithLesson === 'boolean') {
+                state.syncZonesWithLesson = snapshot.syncZonesWithLesson;
+            } else {
+                state.syncZonesWithLesson = false;
+            }
+            if (typeof snapshot.rigEnabled === 'boolean') {
+                state.rigEnabled = snapshot.rigEnabled;
+            }
+            if (Number.isFinite(Number(snapshot.rigIntensity))) {
+                state.rigIntensity = Number(snapshot.rigIntensity);
+            }
+            if (snapshot.zones && typeof snapshot.zones === 'object') {
+                for (const zoneId of ZONE_IDS) {
+                    const z = snapshot.zones[zoneId];
+                    if (!z || !state.zones[zoneId]) continue;
+                    if (typeof z.enabled === 'boolean') state.zones[zoneId].enabled = z.enabled;
+                    if (Number.isFinite(Number(z.intensity))) {
+                        state.zones[zoneId].intensity = Number(z.intensity);
+                    }
+                    if (
+                        z.kelvin !== null &&
+                        z.kelvin !== undefined &&
+                        Number.isFinite(Number(z.kelvin))
+                    ) {
+                        state.zones[zoneId].kelvin = Math.round(Number(z.kelvin));
+                        if (typeof z.color === 'string') state.zones[zoneId].color = z.color;
+                    } else {
+                        state.zones[zoneId].kelvin = null;
+                        if (typeof z.color === 'string') state.zones[zoneId].color = z.color;
+                    }
+                }
+            }
+            return true;
+        })
     };
 }
 
@@ -560,35 +608,55 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         lightingController.state.rigIntensity = 0.5;
         lightingController.state.zones.living.kelvin = 6500;
         lightingController.state.zones.living.intensity = 1.6;
-        lightingController.setZoneTemperature.mockClear();
-        lightingController.setRigEnabled.mockClear();
-        lightingController.setRigIntensity.mockClear();
+        lightingController.applyState.mockClear();
         walkController.teleportTo.mockClear();
         requestRender.mockClear();
 
-        // Compare -> shows A instantaneously
+        // Group role & stable aria-label on A/B controls
+        const abRow = document.querySelector('.apt-ab-row');
+        expect(abRow?.getAttribute('role')).toBe('group');
+        expect(abRow?.getAttribute('aria-label')).toBeTruthy();
+        const initialCompareAria = compareBtn.getAttribute('aria-label');
+        expect(initialCompareAria).toBeTruthy();
+
+        // Compare -> shows A atomically via applyState(..., { durationMs: 0 })
         compareBtn.click();
         expect(compareBtn.getAttribute('aria-pressed')).toBe('true');
-        expect(lightingController.setRigEnabled).toHaveBeenCalledWith(true, { durationMs: 0 });
-        expect(lightingController.setRigIntensity).toHaveBeenCalledWith(1.35, { durationMs: 0 });
-        expect(lightingController.setZoneTemperature).toHaveBeenCalledWith('living', 2700, {
-            durationMs: 0
-        });
+        expect(compareBtn.getAttribute('aria-label')).toBe(initialCompareAria);
+        expect(lightingController.applyState).toHaveBeenCalledTimes(1);
+        expect(lightingController.applyState).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                lessonId: 'hsv',
+                rigEnabled: true,
+                rigIntensity: 1.35,
+                zones: expect.objectContaining({
+                    living: expect.objectContaining({ kelvin: 2700 })
+                })
+            }),
+            { durationMs: 0 }
+        );
         expect(walkController.teleportTo).not.toHaveBeenCalled();
         expect(requestRender).toHaveBeenCalledTimes(1);
 
-        // Compare again -> restores B instantaneously
+        // Compare again -> restores B atomically via applyState(..., { durationMs: 0 })
         compareBtn.click();
         expect(compareBtn.getAttribute('aria-pressed')).toBe('false');
-        expect(lightingController.setRigEnabled).toHaveBeenCalledWith(false, { durationMs: 0 });
-        expect(lightingController.setRigIntensity).toHaveBeenCalledWith(0.5, { durationMs: 0 });
-        expect(lightingController.setZoneTemperature).toHaveBeenCalledWith('living', 6500, {
-            durationMs: 0
-        });
+        expect(compareBtn.getAttribute('aria-label')).toBe(initialCompareAria);
+        expect(lightingController.applyState).toHaveBeenCalledTimes(2);
+        expect(lightingController.applyState).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                rigEnabled: false,
+                rigIntensity: 0.5,
+                zones: expect.objectContaining({
+                    living: expect.objectContaining({ kelvin: 6500, intensity: 1.6 })
+                })
+            }),
+            { durationMs: 0 }
+        );
         expect(walkController.teleportTo).not.toHaveBeenCalled();
     });
 
-    it('announces lesson, mood, viewpoint, and zone/wall-switch toggles via #apt-sr-announcer', () => {
+    it('announces lesson, mood, viewpoint, and zone/wall-switch toggles via #apt-sr-announcer with \\u200B repeat toggle and natural ES/EN wording', () => {
         const lightingController = createMockLightingController();
         const walkController = createMockWalkController();
         const ui = new ApartmentUI({
@@ -598,9 +666,10 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         });
 
         const announcer = document.getElementById('apt-sr-announcer');
+        const totalLessons = getPresetNames().length;
 
         ui.selectLessonByIndex(1);
-        expect(announcer.textContent).toContain('2 /');
+        expect(announcer.textContent).toContain(`Lección 2 de ${totalLessons}`);
 
         ui.applyMoodPreset('cozy_2700k');
         expect(announcer.textContent).toMatch(/2700K/i);
@@ -611,7 +680,21 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         ui.announceZoneToggle('living', false);
         expect(announcer.textContent).toMatch(/Sala de estar.*apagada/i);
 
+        // ES masculine zone name ("Rincón de estudio") has no gender mismatch
+        ui.announceZoneToggle('study', true);
+        expect(announcer.textContent).toMatch(/Rincón de estudio: luz encendida/i);
+
+        // Repeated identical announcement toggles trailing \u200B so SRs re-read it
+        ui.announce('Estado repetido');
+        expect(announcer.textContent).toBe('Estado repetido');
+        ui.announce('Estado repetido');
+        expect(announcer.textContent).toBe('Estado repetido\u200B');
+        ui.announce('Estado repetido');
+        expect(announcer.textContent).toBe('Estado repetido');
+
         ui.applyLanguage('en');
+        ui.selectLessonByIndex(1);
+        expect(announcer.textContent).toContain(`Lesson 2 of ${totalLessons}`);
         ui.announceZoneToggle('living', true);
         expect(announcer.textContent).toMatch(/Living Room.*on/i);
     });
@@ -1102,6 +1185,512 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
 
         ui.destroy();
     });
+
+    it('supports bidirectional Unity JSON preset import with pre-read guards, atomic restore, camera unpack, SR announcements, and destroy safety', async () => {
+        const lightingController = createMockLightingController({ lessonId: 'hsv' });
+        const walkController = createMockWalkController();
+        const onTeleport = vi.fn(() => true);
+        const onLook = vi.fn();
+        const requestRender = vi.fn();
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController,
+            onTeleport,
+            onLook,
+            requestRender,
+            initialLanguage: 'es'
+        });
+
+        // HTML structure: 2-col .apt-unity-actions + hidden file input
+        const actions = document.querySelector('.apt-unity-actions');
+        expect(actions?.querySelector('#apt-unity-export-btn')).not.toBeNull();
+        expect(actions?.querySelector('#apt-unity-import-btn')).not.toBeNull();
+        const fileInput = document.getElementById('apt-unity-import-input');
+        expect(fileInput?.getAttribute('type')).toBe('file');
+        expect(fileInput?.classList.contains('sr-only')).toBe(true);
+        expect(fileInput?.getAttribute('accept')).toBe('.json,application/json');
+        expect(fileInput?.getAttribute('tabindex')).toBe('-1');
+        expect(fileInput?.getAttribute('aria-hidden')).toBe('true');
+
+        // Clicking #apt-unity-import-btn delegates to hidden file input
+        const clickSpy = vi.spyOn(fileInput, 'click');
+        document.getElementById('apt-unity-import-btn')?.click();
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+
+        const feedback = document.getElementById('apt-unity-feedback');
+        const announcer = document.getElementById('apt-sr-announcer');
+
+        // 1. Pre-read guard: file > 65536 bytes rejects BEFORE slice/text
+        const hugeSlice = vi.fn();
+        const hugeText = vi.fn();
+        const hugeFile = {
+            name: 'huge.json',
+            type: 'application/json',
+            size: 65537,
+            slice: hugeSlice,
+            text: hugeText
+        };
+        expect(await ui.importUnityPreset(hugeFile)).toBeNull();
+        expect(hugeSlice).not.toHaveBeenCalled();
+        expect(hugeText).not.toHaveBeenCalled();
+        expect(feedback.dataset.tone).toBe('error');
+        expect(feedback.textContent).toBe(getApartmentCopy('es').controls.unityImportTooLarge);
+        expect(announcer.textContent).toContain(
+            getApartmentCopy('es').controls.unityImportTooLarge
+        );
+
+        // 2. Pre-read guard: 0-byte file rejects before read
+        const emptySlice = vi.fn();
+        expect(
+            await ui.importUnityPreset({
+                name: 'empty.json',
+                type: 'application/json',
+                size: 0,
+                slice: emptySlice,
+                text: vi.fn()
+            })
+        ).toBeNull();
+        expect(emptySlice).not.toHaveBeenCalled();
+        expect(feedback.dataset.tone).toBe('error');
+
+        // 3. Pre-read guard: non-.json extension or HTML/binary MIME rejects before read
+        const badMimeSlice = vi.fn();
+        expect(
+            await ui.importUnityPreset({
+                name: 'evil.json',
+                type: 'text/html',
+                size: 120,
+                slice: badMimeSlice,
+                text: vi.fn()
+            })
+        ).toBeNull();
+        expect(badMimeSlice).not.toHaveBeenCalled();
+        expect(
+            await ui.importUnityPreset({
+                name: 'photo.png',
+                type: 'image/png',
+                size: 120,
+                slice: badMimeSlice,
+                text: vi.fn()
+            })
+        ).toBeNull();
+        expect(badMimeSlice).not.toHaveBeenCalled();
+
+        // 4. Malformed JSON leaves scene untouched with crimson error
+        const badJson = '{ not valid json';
+        lightingController.applyState.mockClear();
+        onTeleport.mockClear();
+        const badFile = new File([badJson], 'broken.json', { type: 'application/json' });
+        expect(await ui.importUnityPreset(badFile)).toBeNull();
+        expect(lightingController.applyState).not.toHaveBeenCalled();
+        expect(onTeleport).not.toHaveBeenCalled();
+        expect(feedback.dataset.tone).toBe('error');
+        expect(feedback.textContent).toBe(getApartmentCopy('es').controls.unityImportError);
+
+        // 5. Valid preset restores lighting, lesson panel, unpacked camera pose, clears viewpoint highlight
+        const validPreset = {
+            schemaVersion: '1.0.0',
+            sceneName: 'Apartment4A',
+            lessonId: 'complementary',
+            rig: { enabled: true, intensity: 1.8 },
+            zones: {
+                living: { enabled: true, intensity: 1.2, kelvin: 3200 },
+                study: { enabled: false, intensity: 0.7, kelvin: 5000 },
+                kitchen: { enabled: true, intensity: 1.0, kelvin: 6500 }
+            },
+            camera: {
+                position: { x: 1.25, y: 1.62, z: -0.5 },
+                yawDeg: 90,
+                pitchDeg: 10
+            }
+        };
+        requestRender.mockClear();
+        onLook.mockClear();
+        onTeleport.mockClear();
+        const validFile = new File([JSON.stringify(validPreset)], 'scene.json', {
+            type: 'application/json'
+        });
+        const imported = await ui.importUnityPreset(validFile);
+        expect(imported).not.toBeNull();
+        expect(lightingController.applyState).toHaveBeenCalledWith(imported, { durationMs: 0 });
+        expect(onTeleport).toHaveBeenCalledTimes(1);
+        const [pose] = onTeleport.mock.calls[0];
+        expect(pose.x).toBeCloseTo(1.25, 4);
+        expect(pose.z).toBeCloseTo(0.5, 4); // Unity Z inverted back to Three.js Z
+        expect(Number.isFinite(pose.yaw)).toBe(true);
+        expect(Number.isFinite(pose.pitch)).toBe(true);
+        expect(onLook).toHaveBeenCalled();
+        expect(requestRender).toHaveBeenCalled();
+        expect(feedback.dataset.tone).toBe('success');
+        expect(feedback.textContent).toBe(getApartmentCopy('es').controls.unityImported);
+        expect(announcer.textContent).toContain(getApartmentCopy('es').controls.unityImported);
+
+        // Lesson panel synced to 'complementary'
+        const compIdx = getPresetNames().indexOf('complementary');
+        expect(ui.currentLessonIndex).toBe(compIdx);
+        expect(document.getElementById('apt-lesson-title')?.textContent).toBe(
+            getPreset('complementary', 'es').name
+        );
+
+        // Active viewpoint highlight cleared on custom camera restore
+        document.querySelectorAll('#apt-viewpoints-grid [data-viewpoint]').forEach((btn) => {
+            expect(btn.getAttribute('aria-pressed')).toBe('false');
+            expect(btn.classList.contains('active')).toBe(false);
+        });
+
+        // Export also announces via #apt-sr-announcer and sets data-tone="success"
+        URL.createObjectURL = vi.fn(() => 'blob:mock-export');
+        URL.revokeObjectURL = vi.fn();
+        const origCreateElement = document.createElement.bind(document);
+        vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+            const el = origCreateElement(tag);
+            if (tag === 'a') el.click = vi.fn();
+            return el;
+        });
+        await ui.exportUnityPreset();
+        expect(feedback.dataset.tone).toBe('success');
+        expect(announcer.textContent).toContain(getApartmentCopy('es').controls.unityExported);
+
+        // 6. Destroy mid-import aborts without mutating state
+        let resolveSlowText;
+        const slowFile = {
+            name: 'slow.json',
+            type: 'application/json',
+            size: JSON.stringify(validPreset).length,
+            slice: () => ({
+                text: () =>
+                    new Promise((resolve) => {
+                        resolveSlowText = () => resolve(JSON.stringify(validPreset));
+                    })
+            })
+        };
+        lightingController.applyState.mockClear();
+        const pending = ui.importUnityPreset(slowFile);
+        ui.destroy();
+        resolveSlowText();
+        expect(await pending).toBeNull();
+        expect(lightingController.applyState).not.toHaveBeenCalled();
+    });
+
+    it('supports Calibration Trio pill, 1/9 initial counter, toggleMonoMode() with 0 GPU wake, viewpoint shortcuts 1-5 & M, stale viewpoint clearing, and unlocked desktop right-drag look', () => {
+        // HTML checks: 1 / 9 initial counter, 5th calibration pill, 1-5 & M help hints
+        expect(document.getElementById('apt-lesson-counter')?.textContent?.trim()).toBe('1 / 9');
+        const calBtn = document.querySelector(
+            '#apt-viewpoints-grid [data-viewpoint="calibration"]'
+        );
+        expect(calBtn).not.toBeNull();
+        expect(calBtn?.classList.contains('apt-pill-span')).toBe(true);
+        const helpKbds = Array.from(document.querySelectorAll('#apt-help kbd')).map((k) =>
+            k.textContent.trim()
+        );
+        expect(helpKbds).toContain('1–5');
+        expect(helpKbds).toContain('M');
+
+        const lightingController = createMockLightingController();
+        const walkController = createMockWalkController();
+        const requestRender = vi.fn();
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController,
+            requestRender,
+            initialLanguage: 'es'
+        });
+
+        // toggleMonoMode() restores prior non-mono CVD mode with ZERO requestRender calls
+        requestRender.mockClear();
+        ui.setCvdMode('protanopia');
+        expect(ui.toggleMonoMode()).toBe('monochrome');
+        expect(document.getElementById('apartment-canvas')?.style.filter).toMatch(/cvd-monochrome/);
+        expect(ui.toggleMonoMode()).toBe('protanopia');
+        expect(document.getElementById('apartment-canvas')?.style.filter).toMatch(/cvd-protanopia/);
+        expect(requestRender).not.toHaveBeenCalled();
+
+        // Shortcuts 1-5 and M via bindApartmentShortcuts
+        expect(VIEWPOINT_SHORTCUT_IDS).toEqual([
+            'spawn',
+            'living',
+            'study',
+            'kitchen',
+            'calibration'
+        ]);
+        const teleportSpy = vi.spyOn(ui, 'teleportToViewpoint');
+        const monoSpy = vi.spyOn(ui, 'toggleMonoMode');
+        const shortcuts = bindApartmentShortcuts({
+            doc: document,
+            ui,
+            isPointerLocked: () => false,
+            raycastWallSwitch: () => null,
+            toggleWallSwitchZone: vi.fn()
+        });
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5', bubbles: true }));
+        expect(teleportSpy).toHaveBeenCalledWith('calibration');
+
+        requestRender.mockClear();
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true }));
+        expect(monoSpy).toHaveBeenCalledTimes(1);
+        expect(requestRender).not.toHaveBeenCalled();
+
+        // Guarded against repeat, modifiers, and editable targets
+        teleportSpy.mockClear();
+        monoSpy.mockClear();
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { code: 'Digit1', repeat: true, bubbles: true })
+        );
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { code: 'Digit2', metaKey: true, bubbles: true })
+        );
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { code: 'KeyM', ctrlKey: true, bubbles: true })
+        );
+        const input = document.createElement('input');
+        document.body.appendChild(input);
+        input.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true }));
+        expect(teleportSpy).not.toHaveBeenCalled();
+        expect(monoSpy).not.toHaveBeenCalled();
+        input.remove();
+        shortcuts.dispose();
+
+        // Clear stale viewpoint highlight when walking >0.35m
+        ui.teleportToViewpoint('living');
+        const livingBtn = document.querySelector('#apt-viewpoints-grid [data-viewpoint="living"]');
+        expect(livingBtn?.getAttribute('aria-pressed')).toBe('true');
+        expect(ui.clearViewpointIfMoved({ x: -1.1 + 0.2, z: 1.6 })).toBe(false);
+        expect(livingBtn?.getAttribute('aria-pressed')).toBe('true');
+        expect(ui.clearViewpointIfMoved({ x: -1.1 + 0.5, z: 1.6 })).toBe(true);
+        expect(livingBtn?.getAttribute('aria-pressed')).toBe('false');
+
+        // Unlocked desktop right-button drag look on canvas
+        const canvas = document.getElementById('apartment-canvas');
+        const onLook = vi.fn();
+        requestRender.mockClear();
+        const desktopLook = bindDesktopCanvasLook({
+            canvas,
+            controller: walkController,
+            isPointerLocked: () => false,
+            onLook,
+            requestRender
+        });
+        const ctxEvt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        canvas.dispatchEvent(ctxEvt);
+        expect(ctxEvt.defaultPrevented).toBe(true);
+
+        canvas.dispatchEvent(
+            createPointerEvent('pointerdown', {
+                pointerType: 'mouse',
+                button: 2,
+                pointerId: 42,
+                clientX: 200,
+                clientY: 150
+            })
+        );
+        canvas.dispatchEvent(
+            createPointerEvent('pointermove', {
+                pointerType: 'mouse',
+                pointerId: 42,
+                clientX: 230,
+                clientY: 165
+            })
+        );
+        expect(walkController.setPointerLook).toHaveBeenCalled();
+        expect(onLook).toHaveBeenCalledTimes(1);
+        expect(requestRender).toHaveBeenCalledTimes(1);
+        canvas.dispatchEvent(
+            createPointerEvent('pointerup', {
+                pointerType: 'mouse',
+                pointerId: 42
+            })
+        );
+        desktopLook.dispose();
+        ui.destroy();
+    });
+
+    it('syncs lesson panel on external applyState, exits A-view on lighting mutations, links slider labels, avoids raw HEX in Kelvin aria-valuetext, supports 500K Kelvin keyboard steps, and fixes skip-link order', () => {
+        // Skip-link DOM order: <header class="apt-topbar"> precedes <main id="apt-main">
+        const header = document.querySelector('header.apt-topbar');
+        const mainEl = document.getElementById('apt-main');
+        expect(header).not.toBeNull();
+        expect(mainEl).not.toBeNull();
+        expect(
+            Boolean(header.compareDocumentPosition(mainEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ).toBe(true);
+
+        const lightingController = createMockLightingController({ lessonId: 'hsv' });
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController: createMockWalkController(),
+            initialLanguage: 'es'
+        });
+
+        // External lesson change syncs #teach-panel via syncControlsFromLighting()
+        lightingController.state.lessonId = 'triadic';
+        ui.syncControlsFromLighting();
+        const triadicIdx = getPresetNames().indexOf('triadic');
+        expect(ui.currentLessonIndex).toBe(triadicIdx);
+        expect(document.getElementById('apt-lesson-title')?.textContent).toBe(
+            getPreset('triadic', 'es').name
+        );
+
+        // Language switch preserves A-view, while any lighting mutation exits A-view cleanly
+        ui.storeSnapshotA();
+        ui.toggleCompareAB();
+        const compareBtn = document.getElementById('apt-ab-compare');
+        expect(compareBtn.getAttribute('aria-pressed')).toBe('true');
+        ui.applyLanguage('en');
+        expect(compareBtn.getAttribute('aria-pressed')).toBe('true');
+        ui.applyLanguage('es');
+        ui.applyMoodPreset('cozy_2700k');
+        expect(compareBtn.getAttribute('aria-pressed')).toBe('false');
+
+        // Zone intensity & Kelvin sliders have linked <label for="...">
+        const livingCard = document.querySelector('.apt-zone-card[data-zone-id="living"]');
+        const intensitySlider = livingCard.querySelector('.apt-range:not(.apt-kelvin-range)');
+        const kelvinSlider = livingCard.querySelector('.apt-kelvin-range');
+        expect(intensitySlider.id).toBeTruthy();
+        expect(kelvinSlider.id).toBeTruthy();
+        expect(livingCard.querySelector(`label[for="${intensitySlider.id}"]`)).not.toBeNull();
+        expect(livingCard.querySelector(`label[for="${kelvinSlider.id}"]`)).not.toBeNull();
+
+        // Under lesson tint (kelvin === null), Kelvin aria-valuetext must NOT announce raw #HEX
+        lightingController.state.syncZonesWithLesson = true;
+        lightingController.state.zones.living.kelvin = null;
+        lightingController.state.zones.living.color = '#ff6b4a';
+        ui.syncControlsFromLighting();
+        const tintedValueText = kelvinSlider.getAttribute('aria-valuetext') || '';
+        expect(tintedValueText).not.toMatch(/#[0-9a-f]{6}/i);
+        expect(tintedValueText.length).toBeGreaterThan(0);
+
+        // PageUp / PageDown / Shift+Arrow step Kelvin slider by 500K
+        lightingController.state.zones.living.kelvin = 4000;
+        ui.syncControlsFromLighting();
+        kelvinSlider.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true, cancelable: true })
+        );
+        expect(kelvinSlider.value).toBe('4500');
+        kelvinSlider.dispatchEvent(
+            new KeyboardEvent('keydown', {
+                key: 'ArrowLeft',
+                shiftKey: true,
+                bubbles: true,
+                cancelable: true
+            })
+        );
+        expect(kelvinSlider.value).toBe('4000');
+        kelvinSlider.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true })
+        );
+        expect(kelvinSlider.value).toBe('3500');
+
+        ui.destroy();
+    });
+
+    it('guards switch-prompt DOM writes, caches matchMedia, and skips idle-camera raycasts', () => {
+        // Idle-camera frames skip refreshSwitchPrompt
+        expect(
+            shouldRefreshSwitchPrompt({ controllerIdle: true, lookDirty: false, firstFrame: false })
+        ).toBe(false);
+        expect(
+            shouldRefreshSwitchPrompt({
+                controllerIdle: false,
+                lookDirty: false,
+                firstFrame: false
+            })
+        ).toBe(true);
+        expect(
+            shouldRefreshSwitchPrompt({ controllerIdle: true, lookDirty: true, firstFrame: false })
+        ).toBe(true);
+        expect(
+            shouldRefreshSwitchPrompt({ controllerIdle: true, lookDirty: false, firstFrame: true })
+        ).toBe(true);
+
+        // isTouchSwitchModeActive caches matchMedia per window
+        const mmSpy = vi.fn(() => ({ matches: false }));
+        const fakeWin = { matchMedia: mmSpy };
+        const fakeDoc = { body: { classList: { contains: () => false } } };
+        for (let i = 0; i < 10; i++) {
+            expect(isTouchSwitchModeActive({ win: fakeWin, doc: fakeDoc })).toBe(false);
+        }
+        expect(mmSpy).toHaveBeenCalledTimes(1);
+
+        // Consecutive identical updateCrosshairSwitchPrompt frames cause 0 redundant DOM writes
+        let hiddenWrites = 0;
+        let textWrites = 0;
+        let pointerEventsWrites = 0;
+        let hiddenVal = true;
+        let textVal = '';
+        let peVal = '';
+        const datasetTarget = {};
+        let datasetWrites = 0;
+        const promptEl = {
+            tagName: 'BUTTON',
+            get hidden() {
+                return hiddenVal;
+            },
+            set hidden(v) {
+                hiddenWrites++;
+                hiddenVal = v;
+            },
+            get textContent() {
+                return textVal;
+            },
+            set textContent(v) {
+                textWrites++;
+                textVal = v;
+            },
+            dataset: new Proxy(datasetTarget, {
+                set(target, prop, value) {
+                    datasetWrites++;
+                    target[prop] = value;
+                    return true;
+                },
+                deleteProperty(target, prop) {
+                    datasetWrites++;
+                    delete target[prop];
+                    return true;
+                }
+            }),
+            style: {
+                get pointerEvents() {
+                    return peVal;
+                },
+                set pointerEvents(v) {
+                    pointerEventsWrites++;
+                    peVal = v;
+                }
+            }
+        };
+        const doc = {
+            documentElement: { lang: 'es' },
+            body: { classList: { contains: () => false } },
+            getElementById: () => promptEl
+        };
+        const uiStub = { lang: 'es', setSwitchPrompt: vi.fn() };
+        const raycast = vi.fn(() => 'living');
+
+        // Frame 1 (visible touch mode) writes once
+        updateCrosshairSwitchPrompt({
+            pointerLocked: false,
+            touchActive: true,
+            raycastWallSwitch: raycast,
+            ui: uiStub,
+            switchPromptEl: promptEl,
+            doc
+        });
+        const baseline = { hiddenWrites, textWrites, pointerEventsWrites, datasetWrites };
+
+        // Frames 2..60 identical -> 0 additional writes!
+        for (let i = 0; i < 59; i++) {
+            updateCrosshairSwitchPrompt({
+                pointerLocked: false,
+                touchActive: true,
+                raycastWallSwitch: raycast,
+                ui: uiStub,
+                switchPromptEl: promptEl,
+                doc
+            });
+        }
+        expect({ hiddenWrites, textWrites, pointerEventsWrites, datasetWrites }).toEqual(baseline);
+    });
 });
 
 describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
@@ -1210,5 +1799,20 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
         expect(APARTMENT_CSS).toContain('.apt-kelvin-range');
         expect(APARTMENT_CSS).toContain('#ff9e42');
         expect(APARTMENT_CSS).toContain('#a6c8ff');
+
+        // Wave 4 CSS: 9-col desktop lesson pills, 2-col unity actions, crimson error tone, explicit 44px coarse range height & .apt-main:focus-visible
+        expect(APARTMENT_CSS).toMatch(
+            /\.apt-lesson-pills\s*\{[^}]*grid-template-columns:\s*repeat\(9,\s*minmax\(0,\s*1fr\)\);/s
+        );
+        expect(APARTMENT_CSS).toMatch(
+            /\.apt-unity-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/s
+        );
+        expect(APARTMENT_CSS).toMatch(
+            /\.apt-unity-feedback\[data-tone="error"\]\s*\{[^}]*color:\s*var\(--apt-error-ink\);/s
+        );
+        expect(APARTMENT_CSS).toMatch(
+            /@media\s*\(pointer:\s*coarse\)[\s\S]*?\.apt-range\s*\{[^}]*height:\s*44px;/s
+        );
+        expect(APARTMENT_CSS).toMatch(/\.apt-main:focus-visible\s*\{[^}]*outline:/s);
     });
 });
