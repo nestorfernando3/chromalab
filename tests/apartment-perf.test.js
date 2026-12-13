@@ -1300,3 +1300,183 @@ describe('W3-05: scheduler.pause() lifecycle, formatTouchSwitchPrompt locale nor
         expect(onTextureReady).toHaveBeenCalled();
     });
 });
+
+describe('W4-01: Apartamento 4A geometry pooling & InstancedMesh draw-call reduction', () => {
+    it('pools BufferGeometries to <= 35, replaces moon.target Mesh with Object3D, and keeps explicit monitor-frame & tv-screen geometries', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+
+        const uniqueGeometries = new Set();
+        apt.group.traverse((obj) => {
+            if (obj.isMesh && obj.geometry) {
+                uniqueGeometries.add(obj.geometry);
+            }
+        });
+
+        expect(uniqueGeometries.size).toBeGreaterThan(0);
+        expect(uniqueGeometries.size).toBeLessThanOrEqual(35);
+
+        // moon.target must be a plain Object3D (not a Mesh with BoxGeometry + MeshBasicMaterial)
+        expect(apt.ambient.moon.target).toBeInstanceOf(THREE.Object3D);
+        expect(apt.ambient.moon.target.isMesh).toBeFalsy();
+        expect(apt.ambient.moon.target.parent).toBe(apt.group);
+
+        // monitor-frame and tv-screen must retain explicit geometry parameters
+        const monitorFrame = apt.group.getObjectByName('monitor-frame');
+        expect(monitorFrame).toBeDefined();
+        expect(monitorFrame.geometry.parameters.width).toBeCloseTo(0.56, 5);
+        expect(monitorFrame.geometry.parameters.depth).toBeCloseTo(0.02, 5);
+        expect(monitorFrame.geometry.parameters.width).toBeGreaterThan(
+            monitorFrame.geometry.parameters.depth
+        );
+
+        const tvScreen = apt.group.getObjectByName('tv-screen');
+        expect(tvScreen).toBeDefined();
+        expect(tvScreen.geometry.parameters.width).toBeCloseTo(1.52, 5);
+        expect(tvScreen.geometry.parameters.height).toBeCloseTo(0.86, 5);
+    });
+
+    it('reduces total Mesh + InstancedMesh renderables to <= 200 with finite matrices, valid boundingSpheres, and individual switches/emissives', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+
+        let regularMeshes = 0;
+        const instancedMeshes = [];
+        apt.group.traverse((obj) => {
+            if (!obj.isMesh) return;
+            if (obj.isInstancedMesh) {
+                instancedMeshes.push(obj);
+            } else {
+                regularMeshes++;
+            }
+        });
+
+        const totalRenderables = regularMeshes + instancedMeshes.length;
+        expect(totalRenderables).toBeLessThanOrEqual(200);
+        expect(instancedMeshes.length).toBeGreaterThanOrEqual(15);
+
+        // Every InstancedMesh must have finite instance matrices and a valid finite boundingSphere
+        const mat4 = new THREE.Matrix4();
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        for (const inst of instancedMeshes) {
+            expect(inst.count, `${inst.name || '(unnamed)'} count`).toBeGreaterThan(0);
+            expect(inst.boundingSphere, `${inst.name || '(unnamed)'} boundingSphere`).toBeTruthy();
+            expect(Number.isFinite(inst.boundingSphere.radius)).toBe(true);
+            expect(inst.boundingSphere.radius).toBeGreaterThan(0);
+            expect(Number.isFinite(inst.boundingSphere.center.x)).toBe(true);
+            expect(Number.isFinite(inst.boundingSphere.center.y)).toBe(true);
+            expect(Number.isFinite(inst.boundingSphere.center.z)).toBe(true);
+
+            for (let i = 0; i < inst.count; i++) {
+                inst.getMatrixAt(i, mat4);
+                for (const el of mat4.elements) {
+                    expect(Number.isFinite(el)).toBe(true);
+                }
+                mat4.decompose(pos, quat, scale);
+                expect(scale.x).toBeGreaterThan(0);
+                expect(scale.y).toBeGreaterThan(0);
+                expect(scale.z).toBeGreaterThan(0);
+            }
+        }
+
+        // Key semantic instanced groups keep exact names, counts, and shadow flags
+        const expectedInstanced = [
+            ['dna-rung', 25, false],
+            ['door-jamb', 12, false],
+            ['baseboard', 10, false],
+            ['window-frame', 8, true],
+            ['window-mullion', 6, false],
+            ['shelf-board', 5, true],
+            ['ceiling-can-trim', 5, false]
+        ];
+        for (const [name, expectedCount, expectedCast] of expectedInstanced) {
+            const obj = apt.group.getObjectByName(name);
+            expect(obj, `Missing instanced group "${name}"`).toBeInstanceOf(THREE.InstancedMesh);
+            expect(obj.count, `${name} instance count`).toBe(expectedCount);
+            expect(obj.castShadow, `${name} castShadow`).toBe(expectedCast);
+        }
+
+        // Wall switches and zone emissives remain individual non-instanced Meshes
+        for (const zoneId of ['living', 'study', 'kitchen']) {
+            const sw = apt.switches[zoneId];
+            expect(sw.rocker.isInstancedMesh).toBeFalsy();
+            expect(sw.hitTarget.isInstancedMesh).toBeFalsy();
+            for (const entry of apt.zones[zoneId].emissives) {
+                expect(entry.mesh, `${entry.id} mesh`).toBeInstanceOf(THREE.Mesh);
+                expect(entry.mesh.isInstancedMesh, `${entry.id} must not be instanced`).toBeFalsy();
+            }
+        }
+    });
+
+    it('preserves world Box3 bounds within <= 1e-5 drift across pooled and instanced groups', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+        scene.updateMatrixWorld(true);
+
+        const expectedBounds = {
+            floor: { min: [-6, 0, -4.25], max: [6, 0, 4.25] },
+            ceiling: { min: [-6.2, 2.7, -4.45], max: [6.2, 2.82, 4.45] },
+            baseboard: { min: [-6, 0, -4.25], max: [6, 0.13, 4.25] },
+            'window-frame': { min: [-3.37, 0.88, -4.275], max: [1.57, 2.42, -4.105] },
+            'window-mullion': { min: [-3.26, 0.99, -4.24], max: [1.46, 2.31, -4.14] },
+            'door-jamb': { min: [-5.985, 0, -4.235], max: [5.89, 2.19, 4.235] },
+            'dna-rung': {
+                min: [1.50966046, 0.62239155, -3.5403545],
+                max: [1.69033954, 1.05760845, -3.3596455]
+            },
+            'shelf-board': { min: [1.95, 0.4, -4.23], max: [4.55, 2.2, -3.92] },
+            'couch-leg': { min: [1.972, 0, -0.528], max: [3.428, 0.12, 1.028] },
+            'fruit-orange': { min: [4.348, 0.9604, -1.662], max: [4.458, 1.0244, -1.534] },
+            'whiteboard-wheel': {
+                min: [-3.45460702, 0.005, -1.74016673],
+                max: [-1.74539298, 0.075, -0.45983327]
+            },
+            'monitor-frame': { min: [-5.58, 0.73, -3.51], max: [-5.02, 1.07, -3.49] },
+            'tv-screen': { min: [-5.625, 0.58, -0.76], max: [-5.625, 1.44, 0.76] }
+        };
+
+        const computeExactWorldBox = (obj) => {
+            const box = new THREE.Box3();
+            const posAttr = obj.geometry?.attributes?.position;
+            const v = new THREE.Vector3();
+            if (obj.isInstancedMesh && posAttr) {
+                const instMat = new THREE.Matrix4();
+                const worldMat = new THREE.Matrix4();
+                for (let i = 0; i < obj.count; i++) {
+                    obj.getMatrixAt(i, instMat);
+                    worldMat.multiplyMatrices(obj.matrixWorld, instMat);
+                    for (let k = 0; k < posAttr.count; k++) {
+                        v.fromBufferAttribute(posAttr, k).applyMatrix4(worldMat);
+                        box.expandByPoint(v);
+                    }
+                }
+                return box;
+            }
+            return box.setFromObject(obj, true);
+        };
+
+        for (const [name, expected] of Object.entries(expectedBounds)) {
+            const box = new THREE.Box3();
+            apt.group.traverse((obj) => {
+                if (obj.isMesh && obj.name === name) {
+                    box.union(computeExactWorldBox(obj));
+                }
+            });
+            expect(box.isEmpty(), `Box3 for "${name}" should not be empty`).toBe(false);
+            const actualMin = box.min.toArray();
+            const actualMax = box.max.toArray();
+            for (let axis = 0; axis < 3; axis++) {
+                expect(
+                    Math.abs(actualMin[axis] - expected.min[axis]),
+                    `${name} min[${axis}] drift`
+                ).toBeLessThanOrEqual(1e-5);
+                expect(
+                    Math.abs(actualMax[axis] - expected.max[axis]),
+                    `${name} max[${axis}] drift`
+                ).toBeLessThanOrEqual(1e-5);
+            }
+        }
+    });
+});

@@ -106,8 +106,10 @@ export function createCityscape(scene, { onTextureReady } = {}) {
         }
     ];
 
+    const buildingGeo = new BoxGeometry(1, 1, 1);
+
     for (const row of rows) {
-        const instanced = new InstancedMesh(new BoxGeometry(1, 1, 1), row.mat, row.count);
+        const instanced = new InstancedMesh(buildingGeo, row.mat, row.count);
         instanced.name = 'buildings';
         instanced.castShadow = false;
         instanced.receiveShadow = false;
@@ -125,6 +127,8 @@ export function createCityscape(scene, { onTextureReady } = {}) {
             instanced.setMatrixAt(i, matrix);
         }
         instanced.instanceMatrix.needsUpdate = true;
+        instanced.computeBoundingBox();
+        instanced.computeBoundingSphere();
         group.add(instanced);
     }
 

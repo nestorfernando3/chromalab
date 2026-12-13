@@ -12,6 +12,7 @@
  */
 import {
     Group,
+    Object3D,
     Mesh,
     MeshStandardMaterial,
     MeshBasicMaterial,
@@ -24,6 +25,8 @@ import {
     InstancedMesh,
     CatmullRomCurve3,
     Matrix4,
+    Euler,
+    Quaternion,
     Color,
     Vector3,
     DoubleSide,
@@ -53,24 +56,87 @@ import {
     loadApartmentPbrMaps
 } from './textures.js';
 
-// ── Utilidades ──────────────────────────────────────────────────────────
+// ── Utilidades y pooling de geometrías ──────────────────────────────────
 
-function box(
+const _instPos = new Vector3();
+const _instEuler = new Euler();
+const _instQuat = new Quaternion();
+const _instScale = new Vector3();
+const _instMat = new Matrix4();
+
+function createGeometryPool() {
+    let unitBox = null;
+    let unitPlane = null;
+    let unitSphere12x10 = null;
+    let unitIcosahedron = null;
+    const unitCylinders = new Map();
+    const customCylinders = new Map();
+
+    return {
+        box() {
+            if (!unitBox) unitBox = new BoxGeometry(1, 1, 1);
+            return unitBox;
+        },
+        plane() {
+            if (!unitPlane) unitPlane = new PlaneGeometry(1, 1);
+            return unitPlane;
+        },
+        sphere() {
+            if (!unitSphere12x10) unitSphere12x10 = new SphereGeometry(1, 12, 10);
+            return unitSphere12x10;
+        },
+        icosahedron() {
+            if (!unitIcosahedron) unitIcosahedron = new IcosahedronGeometry(1, 1);
+            return unitIcosahedron;
+        },
+        unitCylinder(seg = 24) {
+            let geo = unitCylinders.get(seg);
+            if (!geo) {
+                geo = new CylinderGeometry(1, 1, 1, seg);
+                unitCylinders.set(seg, geo);
+            }
+            return geo;
+        },
+        customCylinder(rTop, rBottom, h, seg = 24, heightSeg = 1, openEnded = false) {
+            const key = `${rTop}|${rBottom}|${h}|${seg}|${heightSeg}|${openEnded ? 1 : 0}`;
+            let geo = customCylinders.get(key);
+            if (!geo) {
+                geo = new CylinderGeometry(rTop, rBottom, h, seg, heightSeg, openEnded);
+                customCylinders.set(key, geo);
+            }
+            return geo;
+        }
+    };
+}
+
+function instancedGroup(
     parent,
-    w,
-    h,
-    d,
-    material,
-    x,
-    y,
-    z,
-    { rx = 0, ry = 0, rz = 0, cast = true, receive = true, name = '' } = {}
+    geo,
+    mat,
+    entries,
+    { cast = true, receive = true, name = '' } = {}
 ) {
-    const mesh = new Mesh(new BoxGeometry(w, h, d), material);
-    mesh.position.set(x, y, z);
-    if (rx) mesh.rotation.x = rx;
-    if (ry) mesh.rotation.y = ry;
-    if (rz) mesh.rotation.z = rz;
+    const mesh = new InstancedMesh(geo, mat, entries.length);
+    for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e.matrix) {
+            mesh.setMatrixAt(i, e.matrix);
+        } else {
+            _instPos.set(e.x ?? 0, e.y ?? 0, e.z ?? 0);
+            if (e.quaternion) {
+                _instQuat.copy(e.quaternion);
+            } else {
+                _instEuler.set(e.rx ?? 0, e.ry ?? 0, e.rz ?? 0);
+                _instQuat.setFromEuler(_instEuler);
+            }
+            _instScale.set(e.sx ?? 1, e.sy ?? 1, e.sz ?? 1);
+            _instMat.compose(_instPos, _instQuat, _instScale);
+            mesh.setMatrixAt(i, _instMat);
+        }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     if (name) mesh.name = name;
@@ -78,53 +144,108 @@ function box(
     return mesh;
 }
 
-function cylinder(
-    parent,
-    rTop,
-    rBottom,
-    h,
-    material,
-    x,
-    y,
-    z,
-    { rx = 0, ry = 0, rz = 0, cast = true, receive = true, name = '', seg = 24 } = {}
-) {
-    const mesh = new Mesh(new CylinderGeometry(rTop, rBottom, h, seg), material);
-    mesh.position.set(x, y, z);
-    if (rx) mesh.rotation.x = rx;
-    if (ry) mesh.rotation.y = ry;
-    if (rz) mesh.rotation.z = rz;
-    mesh.castShadow = cast;
-    mesh.receiveShadow = receive;
-    if (name) mesh.name = name;
-    parent.add(mesh);
-    return mesh;
+function createMeshHelpers(pool) {
+    function box(
+        parent,
+        w,
+        h,
+        d,
+        material,
+        x,
+        y,
+        z,
+        {
+            rx = 0,
+            ry = 0,
+            rz = 0,
+            cast = true,
+            receive = true,
+            name = '',
+            dedicatedGeometry = false
+        } = {}
+    ) {
+        const mesh = new Mesh(dedicatedGeometry ? new BoxGeometry(w, h, d) : pool.box(), material);
+        if (!dedicatedGeometry) mesh.scale.set(w, h, d);
+        mesh.position.set(x, y, z);
+        if (rx) mesh.rotation.x = rx;
+        if (ry) mesh.rotation.y = ry;
+        if (rz) mesh.rotation.z = rz;
+        mesh.castShadow = cast;
+        mesh.receiveShadow = receive;
+        if (name) mesh.name = name;
+        parent.add(mesh);
+        return mesh;
+    }
+
+    function cylinder(
+        parent,
+        rTop,
+        rBottom,
+        h,
+        material,
+        x,
+        y,
+        z,
+        {
+            rx = 0,
+            ry = 0,
+            rz = 0,
+            cast = true,
+            receive = true,
+            name = '',
+            seg = 24,
+            heightSeg = 1,
+            openEnded = false
+        } = {}
+    ) {
+        const isUnitEligible = rTop === rBottom && !openEnded && heightSeg === 1;
+        const geo = isUnitEligible
+            ? pool.unitCylinder(seg)
+            : pool.customCylinder(rTop, rBottom, h, seg, heightSeg, openEnded);
+        const mesh = new Mesh(geo, material);
+        if (isUnitEligible) mesh.scale.set(rTop, h, rTop);
+        mesh.position.set(x, y, z);
+        if (rx) mesh.rotation.x = rx;
+        if (ry) mesh.rotation.y = ry;
+        if (rz) mesh.rotation.z = rz;
+        mesh.castShadow = cast;
+        mesh.receiveShadow = receive;
+        if (name) mesh.name = name;
+        parent.add(mesh);
+        return mesh;
+    }
+
+    function plane(
+        parent,
+        w,
+        h,
+        material,
+        x,
+        y,
+        z,
+        { ry = 0, rz = 0, rx = 0, name = '', dedicatedGeometry = false } = {}
+    ) {
+        const mesh = new Mesh(dedicatedGeometry ? new PlaneGeometry(w, h) : pool.plane(), material);
+        if (!dedicatedGeometry) mesh.scale.set(w, h, 1);
+        mesh.position.set(x, y, z);
+        if (ry) mesh.rotation.y = ry;
+        if (rz) mesh.rotation.z = rz;
+        if (rx) mesh.rotation.x = rx;
+        mesh.receiveShadow = true;
+        if (name) mesh.name = name;
+        parent.add(mesh);
+        return mesh;
+    }
+
+    return { pool, box, cylinder, plane };
 }
 
-function plane(parent, w, h, material, x, y, z, { ry = 0, rz = 0, rx = 0, name = '' } = {}) {
-    const mesh = new Mesh(new PlaneGeometry(w, h), material);
-    mesh.position.set(x, y, z);
-    if (ry) mesh.rotation.y = ry;
-    if (rz) mesh.rotation.z = rz;
-    if (rx) mesh.rotation.x = rx;
-    mesh.receiveShadow = true;
-    if (name) mesh.name = name;
-    parent.add(mesh);
-    return mesh;
-}
-
-/** Cilindro orientado entre dos puntos (para los peldaños del ADN). */
-function tubeBetween(parent, a, b, radius, material, { cast = false, name = 'dna-rung' } = {}) {
-    const dir = new Vector3().subVectors(b, a);
-    const length = dir.length();
-    const mid = new Vector3().addVectors(a, b).multiplyScalar(0.5);
-    const mesh = new Mesh(new CylinderGeometry(radius, radius, length, 10), material);
-    mesh.position.copy(mid);
-    mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
-    mesh.castShadow = cast;
-    if (name) mesh.name = name;
-    parent.add(mesh);
-    return mesh;
+function createWarmEmissiveMaterial() {
+    return new MeshStandardMaterial({
+        color: 0x1a1208,
+        emissive: 0xffc98a,
+        emissiveIntensity: 1
+    });
 }
 
 // ── Materiales ──────────────────────────────────────────────────────────
@@ -180,18 +301,7 @@ function createMaterials() {
         greenDark: new MeshStandardMaterial({ color: 0x26482c, roughness: 0.95 }),
         terracotta: new MeshStandardMaterial({ color: 0x9c5a38, roughness: 0.9 }),
         ivory: new MeshStandardMaterial({ color: 0xe8e0cf, roughness: 0.45 }),
-        cardboard: new MeshStandardMaterial({ color: 0xc9a86a, roughness: 0.9 }),
         rug: new MeshStandardMaterial({ map: createRugTexture(), roughness: 1 }),
-        warmEmissive: new MeshStandardMaterial({
-            color: 0x1a1208,
-            emissive: 0xffc98a,
-            emissiveIntensity: 1
-        }),
-        whiteEmissive: new MeshStandardMaterial({
-            color: 0x111111,
-            emissive: 0xfff2dd,
-            emissiveIntensity: 1.5
-        }),
         doorWood: new MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.7 }),
         doorGlow: new MeshStandardMaterial({
             color: 0x000000,
@@ -255,6 +365,8 @@ export function buildApartment(scene, { onTextureReady } = {}) {
     const group = new Group();
     group.name = 'apartment-4a';
     const mats = createMaterials();
+    const pool = createGeometryPool();
+    const h = createMeshHelpers(pool);
     const B = APARTMENT.bounds;
 
     if (!scene.environment) {
@@ -269,13 +381,13 @@ export function buildApartment(scene, { onTextureReady } = {}) {
         onTextureReady
     });
 
-    buildShell(group, mats, B);
-    buildWindows(group, mats, B);
-    buildDoors(group, mats, B);
-    const kitchen = buildKitchen(group, mats);
-    const living = buildLivingRoom(group, mats);
-    const study = buildStudyCorner(group, mats);
-    const baseLights = buildLights(group, mats, B);
+    buildShell(group, mats, B, h);
+    buildWindows(group, mats, B, h);
+    buildDoors(group, mats, B, h);
+    const kitchen = buildKitchen(group, mats, h);
+    const living = buildLivingRoom(group, mats, h);
+    const study = buildStudyCorner(group, mats, h);
+    const baseLights = buildLights(group, mats, B, h);
 
     const zones = {
         living: {
@@ -448,7 +560,7 @@ export function buildApartment(scene, { onTextureReady } = {}) {
         }
     };
 
-    const { switches, updateSwitchVisual } = buildWallSwitches(group, mats, zones);
+    const { switches, updateSwitchVisual } = buildWallSwitches(group, mats, zones, h);
 
     scene.add(group);
     return {
@@ -468,12 +580,14 @@ export function buildApartment(scene, { onTextureReady } = {}) {
 
 // ── Envolvente: suelo, techo y muros ────────────────────────────────────
 
-function buildShell(group, mats, B) {
+function buildShell(group, mats, B, h) {
+    const { box, pool } = h;
     const H = B.height;
     const t = B.wallThickness;
 
     // Suelo
-    const floor = new Mesh(new PlaneGeometry(B.maxX - B.minX, B.maxZ - B.minZ), mats.floor);
+    const floor = new Mesh(pool.plane(), mats.floor);
+    floor.scale.set(B.maxX - B.minX, B.maxZ - B.minZ, 1);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0, 0);
     floor.receiveShadow = true;
@@ -534,46 +648,62 @@ function buildShell(group, mats, B) {
 
     for (const [wallName, segments] of Object.entries(APARTMENT.walls)) {
         const spec = wallSpecs[wallName];
-        for (const [a, b] of segments) {
-            const len = spec.len(a, b);
-            const c = (a + b) / 2;
-            const [bx, by, bz] = spec.box(len);
-            const [px, py, pz] = spec.pos(c, len, spec.fixed);
-            box(group, bx, by, bz, mats.wall, px, py, pz, { name: `wall-${wallName}` });
+        if (segments.length > 1) {
+            const entries = segments.map(([a, b]) => {
+                const len = spec.len(a, b);
+                const c = (a + b) / 2;
+                const [bx, by, bz] = spec.box(len);
+                const [px, py, pz] = spec.pos(c, len, spec.fixed);
+                return { x: px, y: py, z: pz, sx: bx, sy: by, sz: bz };
+            });
+            instancedGroup(group, pool.box(), mats.wall, entries, { name: `wall-${wallName}` });
+        } else {
+            for (const [a, b] of segments) {
+                const len = spec.len(a, b);
+                const c = (a + b) / 2;
+                const [bx, by, bz] = spec.box(len);
+                const [px, py, pz] = spec.pos(c, len, spec.fixed);
+                box(group, bx, by, bz, mats.wall, px, py, pz, { name: `wall-${wallName}` });
+            }
         }
     }
 
     // Rodapiés interiores (banda continua por tramo sólido)
-    const baseboard = (wallName, segments, spec) => {
+    const baseboardEntries = [];
+    for (const [wallName, segments] of Object.entries(APARTMENT.walls)) {
+        const spec = wallSpecs[wallName];
         for (const [a, b] of segments) {
             const len = spec.len(a, b);
             const c = (a + b) / 2;
             if (wallName === 'north' || wallName === 'south') {
                 const z = wallName === 'north' ? B.minZ + t + 0.005 : B.maxZ - t - 0.005;
-                box(group, len, 0.13, 0.025, mats.baseboard, c, 0.065, z, {
-                    cast: false,
-                    name: 'baseboard'
-                });
+                baseboardEntries.push({ x: c, y: 0.065, z, sx: len, sy: 0.13, sz: 0.025 });
             } else {
                 const x = wallName === 'west' ? B.minX + t + 0.005 : B.maxX - t - 0.005;
-                box(group, 0.025, 0.13, len, mats.baseboard, x, 0.065, c, {
-                    cast: false,
-                    name: 'baseboard'
-                });
+                baseboardEntries.push({ x, y: 0.065, z: c, sx: 0.025, sy: 0.13, sz: len });
             }
         }
-    };
-    for (const [wallName, segments] of Object.entries(APARTMENT.walls)) {
-        baseboard(wallName, segments, wallSpecs[wallName]);
     }
+    instancedGroup(group, pool.box(), mats.baseboard, baseboardEntries, {
+        cast: false,
+        name: 'baseboard'
+    });
 }
 
 // ── Ventanas de la pared norte ──────────────────────────────────────────
 
-function buildWindows(group, mats, B) {
+function buildWindows(group, mats, B, h) {
+    const { pool } = h;
     const t = B.wallThickness;
     const H = B.height;
     const z = B.minZ + t / 2; // plano del muro norte
+
+    const aprons = [];
+    const lintels = [];
+    const glasses = [];
+    const frames = [];
+    const mullions = [];
+    const sills = [];
 
     for (const key of ['northA', 'northB']) {
         const win = APARTMENT.windows[key];
@@ -583,54 +713,57 @@ function buildWindows(group, mats, B) {
         const cy = (win.sillY + win.topY) / 2;
 
         // Antepecho (pared bajo la ventana) y dintel (sobre la ventana)
-        box(group, span, win.sillY, t, mats.wall, cx, win.sillY / 2, z, { name: 'window-apron' });
-        box(group, span, H - win.topY, t, mats.wall, cx, (H + win.topY) / 2, z, {
-            name: 'window-lintel'
+        aprons.push({ x: cx, y: win.sillY / 2, z, sx: span, sy: win.sillY, sz: t });
+        lintels.push({
+            x: cx,
+            y: (H + win.topY) / 2,
+            z,
+            sx: span,
+            sy: H - win.topY,
+            sz: t
         });
 
         // Cristal
-        plane(group, span - 0.08, height - 0.08, mats.glass, cx, cy, z, {
-            ry: 0,
-            name: 'window-glass'
-        });
+        glasses.push({ x: cx, y: cy, z, sx: span - 0.08, sy: height - 0.08, sz: 1 });
 
         // Marco: cuatro listones
-        box(group, span + 0.1, 0.07, t + 0.05, mats.trim, cx, win.sillY - 0.035, z, {
-            name: 'window-frame'
-        });
-        box(group, span + 0.1, 0.07, t + 0.05, mats.trim, cx, win.topY + 0.035, z, {
-            name: 'window-frame'
-        });
-        box(group, 0.07, height + 0.1, t + 0.05, mats.trim, win.from - 0.035, cy, z, {
-            name: 'window-frame'
-        });
-        box(group, 0.07, height + 0.1, t + 0.05, mats.trim, win.to + 0.035, cy, z, {
-            name: 'window-frame'
-        });
+        frames.push(
+            { x: cx, y: win.sillY - 0.035, z, sx: span + 0.1, sy: 0.07, sz: t + 0.05 },
+            { x: cx, y: win.topY + 0.035, z, sx: span + 0.1, sy: 0.07, sz: t + 0.05 },
+            { x: win.from - 0.035, y: cy, z, sx: 0.07, sy: height + 0.1, sz: t + 0.05 },
+            { x: win.to + 0.035, y: cy, z, sx: 0.07, sy: height + 0.1, sz: t + 0.05 }
+        );
 
         // Montantes: 2 columnas × 3 filas de vidrio
-        box(group, 0.03, height - 0.08, 0.1, mats.trim, cx, cy, z, {
-            cast: false,
-            name: 'window-mullion'
-        });
+        mullions.push({ x: cx, y: cy, z, sx: 0.03, sy: height - 0.08, sz: 0.1 });
         for (const fy of [1 / 3, 2 / 3]) {
             const y = win.sillY + height * fy;
-            box(group, span - 0.08, 0.03, 0.1, mats.trim, cx, y, z, {
-                cast: false,
-                name: 'window-mullion'
-            });
+            mullions.push({ x: cx, y, z, sx: span - 0.08, sy: 0.03, sz: 0.1 });
         }
 
         // Alféizar
-        box(group, span + 0.14, 0.05, 0.36, mats.woodLight, cx, win.sillY - 0.03, z, {
-            name: 'window-sill'
-        });
+        sills.push({ x: cx, y: win.sillY - 0.03, z, sx: span + 0.14, sy: 0.05, sz: 0.36 });
     }
+
+    instancedGroup(group, pool.box(), mats.wall, aprons, { name: 'window-apron' });
+    instancedGroup(group, pool.box(), mats.wall, lintels, { name: 'window-lintel' });
+    instancedGroup(group, pool.plane(), mats.glass, glasses, {
+        cast: false,
+        receive: true,
+        name: 'window-glass'
+    });
+    instancedGroup(group, pool.box(), mats.trim, frames, { name: 'window-frame' });
+    instancedGroup(group, pool.box(), mats.trim, mullions, {
+        cast: false,
+        name: 'window-mullion'
+    });
+    instancedGroup(group, pool.box(), mats.woodLight, sills, { name: 'window-sill' });
 }
 
 // ── Puertas (cerradas en esta fase) ─────────────────────────────────────
 
-function buildDoors(group, mats, B) {
+function buildDoors(group, mats, B, h) {
+    const { box, plane, pool } = h;
     const t = B.wallThickness;
 
     const slabThickness = 0.09;
@@ -678,6 +811,11 @@ function buildDoors(group, mats, B) {
         })
     };
 
+    const jambEntries = [];
+    const panelEntries = [];
+    const handleEntries = [];
+    const glowEntries = [];
+
     for (const [id, door] of Object.entries(APARTMENT.doors)) {
         const span = door.to - door.from;
         const spec = specs[door.wall](door, span);
@@ -689,50 +827,59 @@ function buildDoors(group, mats, B) {
 
         box(group, sw, sh, sd, mats.doorWood, sx, sy, sz, { name: `door-${id}` });
         for (const [jw, jh, jd, jx, jy, jz] of spec.jambs()) {
-            box(group, jw, jh, jd, mats.trim, jx, jy, jz, { cast: false, name: 'door-jamb' });
+            jambEntries.push({ x: jx, y: jy, z: jz, sx: jw, sy: jh, sz: jd });
         }
 
         // Paneles decorativos del slab (dos rectángulos rebajados, lado sala)
-        const panelMat = mats.doorWood;
         const panelInset = 0.008;
         const panelPos = face - panelInset * roomDir;
         if (isX) {
-            box(group, 0.012, sh * 0.42, span * 0.4, panelMat, panelPos, sy + sh * 0.25, sz, {
-                cast: false
-            });
-            box(group, 0.012, sh * 0.42, span * 0.4, panelMat, panelPos, sy - sh * 0.25, sz, {
-                cast: false
-            });
+            panelEntries.push(
+                { x: panelPos, y: sy + sh * 0.25, z: sz, sx: 0.012, sy: sh * 0.42, sz: span * 0.4 },
+                { x: panelPos, y: sy - sh * 0.25, z: sz, sx: 0.012, sy: sh * 0.42, sz: span * 0.4 }
+            );
         } else {
-            box(group, span * 0.4, sh * 0.42, 0.012, panelMat, sx, sy + sh * 0.25, panelPos, {
-                cast: false
-            });
-            box(group, span * 0.4, sh * 0.42, 0.012, panelMat, sx, sy - sh * 0.25, panelPos, {
-                cast: false
-            });
+            panelEntries.push(
+                { x: sx, y: sy + sh * 0.25, z: panelPos, sx: span * 0.4, sy: sh * 0.42, sz: 0.012 },
+                { x: sx, y: sy - sh * 0.25, z: panelPos, sx: span * 0.4, sy: sh * 0.42, sz: 0.012 }
+            );
         }
 
         // Picaporte (sobresale hacia la sala)
         const handleX = isX ? face + 0.01 * roomDir : sx + span * 0.34;
         const handleZ = isX ? sz + span * 0.34 : face + 0.01 * roomDir;
-        cylinder(group, 0.016, 0.016, 0.12, mats.steelDark, handleX, sy, handleZ, {
+        handleEntries.push({
+            x: handleX,
+            y: sy,
+            z: handleZ,
             rx: isX ? 0 : Math.PI / 2,
             rz: isX ? Math.PI / 2 : 0,
-            cast: false,
-            name: 'door-handle'
+            sx: 0.016,
+            sy: 0.12,
+            sz: 0.016
         });
 
         // Luz cálida bajo la puerta (sugiere habitaciones iluminadas)
         const glowY = 0.015;
         if (isX) {
-            plane(group, 0.05, span - 0.2, mats.doorGlow, face + 0.012 * roomDir, glowY, sz, {
+            glowEntries.push({
+                x: face + 0.012 * roomDir,
+                y: glowY,
+                z: sz,
                 rx: -Math.PI / 2,
-                name: 'door-glow'
+                sx: 0.05,
+                sy: span - 0.2,
+                sz: 1
             });
         } else {
-            plane(group, span - 0.2, 0.05, mats.doorGlow, sx, glowY, face + 0.012 * roomDir, {
+            glowEntries.push({
+                x: sx,
+                y: glowY,
+                z: face + 0.012 * roomDir,
                 rx: -Math.PI / 2,
-                name: 'door-glow'
+                sx: span - 0.2,
+                sy: 0.05,
+                sz: 1
             });
         }
 
@@ -744,11 +891,27 @@ function buildDoors(group, mats, B) {
             });
         }
     }
+
+    instancedGroup(group, pool.box(), mats.trim, jambEntries, {
+        cast: false,
+        name: 'door-jamb'
+    });
+    instancedGroup(group, pool.box(), mats.doorWood, panelEntries, { cast: false });
+    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, handleEntries, {
+        cast: false,
+        name: 'door-handle'
+    });
+    instancedGroup(group, pool.plane(), mats.doorGlow, glowEntries, {
+        cast: false,
+        receive: true,
+        name: 'door-glow'
+    });
 }
 
 // ── Cocina (pared este) ─────────────────────────────────────────────────
 
-function buildKitchen(group, mats) {
+function buildKitchen(group, mats, h) {
+    const { box, cylinder, plane, pool } = h;
     const c = APARTMENT.furniture.kitchenCounter.box;
     const cx = (c.minX + c.maxX) / 2;
     const zFrom = c.minZ,
@@ -762,19 +925,37 @@ function buildKitchen(group, mats) {
     });
 
     // Frontal de puertas de armario (4 puertas con tiradores)
+    const cabinetDoors = [];
+    const cabinetHandles = [];
     for (let i = 0; i < 4; i++) {
         const zSeg = zFrom + (zTo - zFrom) * (i / 4);
         const zC = zSeg + (zTo - zFrom) / 8;
-        box(group, 0.02, 0.72, (zTo - zFrom) / 4 - 0.03, mats.woodMid, c.minX + 0.015, 0.45, zC, {
-            cast: false,
-            name: 'cabinet-door'
+        cabinetDoors.push({
+            x: c.minX + 0.015,
+            y: 0.45,
+            z: zC,
+            sx: 0.02,
+            sy: 0.72,
+            sz: (zTo - zFrom) / 4 - 0.03
         });
-        cylinder(group, 0.012, 0.012, 0.16, mats.steelDark, c.minX + 0.01, 0.62, zC, {
+        cabinetHandles.push({
+            x: c.minX + 0.01,
+            y: 0.62,
+            z: zC,
             ry: Math.PI / 2,
-            cast: false,
-            name: 'cabinet-handle'
+            sx: 0.012,
+            sy: 0.16,
+            sz: 0.012
         });
     }
+    instancedGroup(group, pool.box(), mats.woodMid, cabinetDoors, {
+        cast: false,
+        name: 'cabinet-door'
+    });
+    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, cabinetHandles, {
+        cast: false,
+        name: 'cabinet-handle'
+    });
 
     // Salpicadero (pegado a la cara interior del muro este)
     box(group, 0.02, 0.5, zTo - zFrom, mats.ceramic, 5.85, 1.15, zMid, {
@@ -798,14 +979,23 @@ function buildKitchen(group, mats) {
     // Cocina / vitrocerámica + horno
     const stoveZ = -1.05;
     box(group, 0.6, 0.04, 0.9, mats.steelDark, cx, 0.9, stoveZ, { name: 'stove-top' });
+    const burners = [];
     for (const dz of [-0.28, 0.28]) {
         for (const dx of [-0.16, 0.16]) {
-            cylinder(group, 0.09, 0.09, 0.012, mats.plasticBlack, cx + dx, 0.925, stoveZ + dz, {
-                cast: false,
-                name: 'burner'
+            burners.push({
+                x: cx + dx,
+                y: 0.925,
+                z: stoveZ + dz,
+                sx: 0.09,
+                sy: 0.012,
+                sz: 0.09
             });
         }
     }
+    instancedGroup(group, pool.unitCylinder(24), mats.plasticBlack, burners, {
+        cast: false,
+        name: 'burner'
+    });
     box(group, 0.02, 0.55, 0.62, mats.steelDark, c.minX + 0.015, 0.4, stoveZ, {
         cast: false,
         name: 'oven-door'
@@ -815,7 +1005,7 @@ function buildKitchen(group, mats) {
         name: 'oven-handle'
     });
     // Campana extractora + luz de tarea hacia la vitrocerámica
-    const hoodEmissiveMat = mats.warmEmissive.clone();
+    const hoodEmissiveMat = createWarmEmissiveMaterial();
     box(group, 0.5, 0.28, 0.75, mats.steelDark, cx, 1.72, stoveZ, { name: 'range-hood' });
     const hoodLight = plane(group, 0.42, 0.6, hoodEmissiveMat, cx, 1.6, stoveZ, {
         rx: Math.PI / 2,
@@ -841,26 +1031,28 @@ function buildKitchen(group, mats) {
     box(group, f.maxX - f.minX, 2.05, f.maxZ - f.minZ, mats.steelLight, fx, 1.025, fz, {
         name: 'fridge'
     });
-    cylinder(
+    instancedGroup(
         group,
-        0.014,
-        0.014,
-        0.75,
+        pool.unitCylinder(24),
         mats.steelDark,
-        f.minX - 0.012,
-        1.05,
-        fz + (f.maxZ - f.minZ) * 0.32,
-        { cast: false, name: 'fridge-handle' }
-    );
-    cylinder(
-        group,
-        0.014,
-        0.014,
-        0.55,
-        mats.steelDark,
-        f.minX - 0.012,
-        0.32,
-        fz + (f.maxZ - f.minZ) * 0.32,
+        [
+            {
+                x: f.minX - 0.012,
+                y: 1.05,
+                z: fz + (f.maxZ - f.minZ) * 0.32,
+                sx: 0.014,
+                sy: 0.75,
+                sz: 0.014
+            },
+            {
+                x: f.minX - 0.012,
+                y: 0.32,
+                z: fz + (f.maxZ - f.minZ) * 0.32,
+                sx: 0.014,
+                sy: 0.55,
+                sz: 0.014
+            }
+        ],
         { cast: false, name: 'fridge-handle' }
     );
 
@@ -899,29 +1091,45 @@ function buildKitchen(group, mats) {
 
     // Frutero sobre la isla
     cylinder(group, 0.09, 0.05, 0.05, mats.ceramic, ix + 0.05, 0.94, iz, { name: 'fruit-bowl' });
-    for (const [dx, dz, r] of [
+    const orangeEntries = [
         [-0.02, -0.03, 0.032],
         [0.03, 0.02, 0.028],
         [0.0, 0.04, 0.026]
-    ]) {
-        const orange = new Mesh(new SphereGeometry(r, 12, 10), mats.terracotta);
-        orange.position.set(ix + 0.05 + dx, 0.97 + r * 0.7, iz + dz);
-        orange.castShadow = false;
-        orange.name = 'fruit-orange';
-        group.add(orange);
-    }
+    ].map(([dx, dz, r]) => ({
+        x: ix + 0.05 + dx,
+        y: 0.97 + r * 0.7,
+        z: iz + dz,
+        sx: r,
+        sy: r,
+        sz: r
+    }));
+    instancedGroup(group, pool.sphere(), mats.terracotta, orangeEntries, {
+        cast: false,
+        receive: false,
+        name: 'fruit-orange'
+    });
 
+    const stoolSeats = [];
+    const stoolPoles = [];
+    const stoolBases = [];
     for (const id of ['stoolA', 'stoolB']) {
         const st = APARTMENT.furniture[id].box;
         const sx = (st.minX + st.maxX) / 2,
             sz = (st.minZ + st.maxZ) / 2;
-        cylinder(group, 0.19, 0.19, 0.05, mats.woodDark, sx, 0.64, sz, { name: 'stool-seat' });
-        cylinder(group, 0.03, 0.03, 0.58, mats.steelDark, sx, 0.3, sz, { name: 'stool-pole' });
-        cylinder(group, 0.17, 0.17, 0.03, mats.steelDark, sx, 0.015, sz, { name: 'stool-base' });
+        stoolSeats.push({ x: sx, y: 0.64, z: sz, sx: 0.19, sy: 0.05, sz: 0.19 });
+        stoolPoles.push({ x: sx, y: 0.3, z: sz, sx: 0.03, sy: 0.58, sz: 0.03 });
+        stoolBases.push({ x: sx, y: 0.015, z: sz, sx: 0.17, sy: 0.03, sz: 0.17 });
     }
+    instancedGroup(group, pool.unitCylinder(24), mats.woodDark, stoolSeats, { name: 'stool-seat' });
+    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, stoolPoles, {
+        name: 'stool-pole'
+    });
+    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, stoolBases, {
+        name: 'stool-base'
+    });
 
     // Barra LED difusora y luz cálida bajo los armarios altos
-    const underCabinetBarMat = mats.warmEmissive.clone();
+    const underCabinetBarMat = createWarmEmissiveMaterial();
     const underCabinetBar = box(
         group,
         0.035,
@@ -967,17 +1175,15 @@ function buildKitchen(group, mats) {
             cast: false,
             name: `kitchen-pendant-collar-${idx + 1}`
         });
-        const shadeMesh = new Mesh(
-            new CylinderGeometry(0.06, 0.125, 0.13, 24, 1, true),
-            mats.glass
-        );
+        const shadeMesh = new Mesh(pool.customCylinder(0.06, 0.125, 0.13, 24, 1, true), mats.glass);
         shadeMesh.position.set(cfg.x, cfg.y + 0.03, cfg.z);
         shadeMesh.castShadow = false;
         shadeMesh.name = `kitchen-pendant-shade-${idx + 1}`;
         group.add(shadeMesh);
 
-        const bulbMat = mats.warmEmissive.clone();
-        const bulbMesh = new Mesh(new SphereGeometry(0.028, 12, 10), bulbMat);
+        const bulbMat = createWarmEmissiveMaterial();
+        const bulbMesh = new Mesh(pool.sphere(), bulbMat);
+        bulbMesh.scale.setScalar(0.028);
         bulbMesh.position.set(cfg.x, cfg.y + 0.03, cfg.z);
         bulbMesh.castShadow = false;
         bulbMesh.name = `kitchen-pendant-bulb-${idx + 1}`;
@@ -1007,22 +1213,23 @@ function buildKitchen(group, mats) {
 
 // ── Sala de estar ───────────────────────────────────────────────────────
 
-function buildLivingRoom(group, mats) {
-    buildCouch(group, mats);
-    buildArmchair(group, mats);
-    buildCoffeeTable(group, mats);
-    const tv = buildTv(group, mats);
-    buildBookshelf(group, mats);
-    buildSofaTable(group, mats);
-    buildDnaCorner(group, mats);
-    buildRug(group, mats);
-    const lamp = buildLamp(group, mats);
-    buildPlant(group, mats);
-    buildWallArt(group, mats);
+function buildLivingRoom(group, mats, h) {
+    buildCouch(group, mats, h);
+    buildArmchair(group, mats, h);
+    buildCoffeeTable(group, mats, h);
+    const tv = buildTv(group, mats, h);
+    buildBookshelf(group, mats, h);
+    buildSofaTable(group, mats, h);
+    buildDnaCorner(group, mats, h);
+    buildRug(group, mats, h);
+    const lamp = buildLamp(group, mats, h);
+    buildPlant(group, mats, h);
+    buildWallArt(group, mats, h);
     return { ...lamp, ...tv };
 }
 
-function buildCouch(group, mats) {
+function buildCouch(group, mats, h) {
+    const { box, pool } = h;
     const c = APARTMENT.furniture.couch.box;
     const cx = (c.minX + c.maxX) / 2; // 2.7
     const cz = (c.minZ + c.maxZ) / 2; // 0.25
@@ -1032,25 +1239,54 @@ function buildCouch(group, mats) {
     // Plataforma
     box(group, width, 0.3, length, mats.woodDark, cx, 0.15, cz, { name: 'couch-base' });
     // Cojines de asiento
-    for (const dz of [-0.45, 0.45]) {
-        box(group, width - 0.24, 0.16, 0.86, mats.fabricBrown, cx, 0.39, cz + dz, {
-            name: 'couch-seat'
-        });
-    }
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.fabricBrown,
+        [-0.45, 0.45].map((dz) => ({
+            x: cx,
+            y: 0.39,
+            z: cz + dz,
+            sx: width - 0.24,
+            sy: 0.16,
+            sz: 0.86
+        })),
+        { name: 'couch-seat' }
+    );
     // Respaldo (lado este)
     box(group, 0.24, 0.68, length, mats.fabricBrown, c.maxX - 0.12, 0.76, cz, {
         name: 'couch-back'
     });
-    for (const dz of [-0.45, 0.45]) {
-        box(group, 0.15, 0.58, 0.8, mats.fabricCushion, c.maxX - 0.17, 0.77, cz + dz, {
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.fabricCushion,
+        [-0.45, 0.45].map((dz) => ({
+            x: c.maxX - 0.17,
+            y: 0.77,
+            z: cz + dz,
             rz: -0.06,
-            name: 'couch-back-cushion'
-        });
-    }
+            sx: 0.15,
+            sy: 0.58,
+            sz: 0.8
+        })),
+        { name: 'couch-back-cushion' }
+    );
     // Reposabrazos
-    for (const dz of [-(length / 2 - 0.14), length / 2 - 0.14]) {
-        box(group, 0.26, 0.62, 0.28, mats.fabricBrown, cx, 0.62, cz + dz, { name: 'couch-arm' });
-    }
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.fabricBrown,
+        [-(length / 2 - 0.14), length / 2 - 0.14].map((dz) => ({
+            x: cx,
+            y: 0.62,
+            z: cz + dz,
+            sx: 0.26,
+            sy: 0.62,
+            sz: 0.28
+        })),
+        { name: 'couch-arm' }
+    );
     // Cojines decorativos
     box(group, 0.4, 0.12, 0.4, mats.fabricAccent, cx - 0.1, 0.56, cz + 0.42, {
         ry: 0.25,
@@ -1061,19 +1297,29 @@ function buildCouch(group, mats) {
         name: 'couch-pillow-2'
     });
     // Patas
-    for (const [dx, dz] of [
-        [-0.7, -0.75],
-        [0.7, -0.75],
-        [-0.7, 0.75],
-        [0.7, 0.75]
-    ]) {
-        cylinder(group, 0.028, 0.028, 0.12, mats.woodDark, cx + dx, 0.06, cz + dz, {
-            name: 'couch-leg'
-        });
-    }
+    instancedGroup(
+        group,
+        pool.unitCylinder(24),
+        mats.woodDark,
+        [
+            [-0.7, -0.75],
+            [0.7, -0.75],
+            [-0.7, 0.75],
+            [0.7, 0.75]
+        ].map(([dx, dz]) => ({
+            x: cx + dx,
+            y: 0.06,
+            z: cz + dz,
+            sx: 0.028,
+            sy: 0.12,
+            sz: 0.028
+        })),
+        { name: 'couch-leg' }
+    );
 }
 
-function buildArmchair(group, mats) {
+function buildArmchair(group, mats, h) {
+    const { box, pool } = h;
     const a = APARTMENT.furniture.armchair.box;
     const ax = (a.minX + a.maxX) / 2; // 3.35
     const az = (a.minZ + a.maxZ) / 2; // -2.35
@@ -1088,33 +1334,66 @@ function buildArmchair(group, mats) {
         rz: -0.12,
         name: 'chair-back-cushion'
     });
-    box(chair, 0.2, 0.5, 0.78, mats.fabricBrown, -0.33, 0.55, -0.02, { name: 'chair-arm' });
-    box(chair, 0.2, 0.5, 0.78, mats.fabricBrown, 0.33, 0.55, -0.02, { name: 'chair-arm' });
-    cylinder(chair, 0.026, 0.026, 0.1, mats.woodDark, -0.33, 0.05, -0.3, { name: 'chair-leg' });
-    cylinder(chair, 0.026, 0.026, 0.1, mats.woodDark, 0.33, 0.05, -0.3, { name: 'chair-leg' });
-    cylinder(chair, 0.026, 0.026, 0.1, mats.woodDark, -0.33, 0.05, 0.28, { name: 'chair-leg' });
-    cylinder(chair, 0.026, 0.026, 0.1, mats.woodDark, 0.33, 0.05, 0.28, { name: 'chair-leg' });
+    instancedGroup(
+        chair,
+        pool.box(),
+        mats.fabricBrown,
+        [
+            { x: -0.33, y: 0.55, z: -0.02, sx: 0.2, sy: 0.5, sz: 0.78 },
+            { x: 0.33, y: 0.55, z: -0.02, sx: 0.2, sy: 0.5, sz: 0.78 }
+        ],
+        { name: 'chair-arm' }
+    );
+    instancedGroup(
+        chair,
+        pool.unitCylinder(24),
+        mats.woodDark,
+        [
+            [-0.33, -0.3],
+            [0.33, -0.3],
+            [-0.33, 0.28],
+            [0.33, 0.28]
+        ].map(([lx, lz]) => ({
+            x: lx,
+            y: 0.05,
+            z: lz,
+            sx: 0.026,
+            sy: 0.1,
+            sz: 0.026
+        })),
+        { name: 'chair-leg' }
+    );
 
     group.add(chair);
 }
 
-function buildCoffeeTable(group, mats) {
+function buildCoffeeTable(group, mats, h) {
+    const { box, cylinder, plane, pool } = h;
     const t = APARTMENT.furniture.coffeeTable.box;
     const tx = (t.minX + t.maxX) / 2; // 1.05
     const tz = (t.minZ + t.maxZ) / 2; // 0.3
     box(group, t.maxX - t.minX, 0.05, t.maxZ - t.minZ, mats.woodDark, tx, 0.4, tz, {
         name: 'coffee-table-top'
     });
-    for (const [dx, dz] of [
-        [-0.4, -0.52],
-        [0.4, -0.52],
-        [-0.4, 0.52],
-        [0.4, 0.52]
-    ]) {
-        cylinder(group, 0.024, 0.024, 0.38, mats.woodDark, tx + dx, 0.19, tz + dz, {
-            name: 'table-leg'
-        });
-    }
+    instancedGroup(
+        group,
+        pool.unitCylinder(24),
+        mats.woodDark,
+        [
+            [-0.4, -0.52],
+            [0.4, -0.52],
+            [-0.4, 0.52],
+            [0.4, 0.52]
+        ].map(([dx, dz]) => ({
+            x: tx + dx,
+            y: 0.19,
+            z: tz + dz,
+            sx: 0.024,
+            sy: 0.38,
+            sz: 0.024
+        })),
+        { name: 'table-leg' }
+    );
 
     // Comida para llevar, cómics, portátil y mando
     box(group, 0.16, 0.16, 0.16, mats.takeout, tx - 0.22, 0.505, tz - 0.18, { name: 'takeout-1' });
@@ -1185,7 +1464,8 @@ function buildCoffeeTable(group, mats) {
     });
 }
 
-function buildTv(group, mats) {
+function buildTv(group, mats, h) {
+    const { box, cylinder, plane, pool } = h;
     const c = APARTMENT.furniture.tvConsole.box;
     const cx = (c.minX + c.maxX) / 2; // -5.65
     const cz = (c.minZ + c.maxZ) / 2; // 0
@@ -1198,13 +1478,21 @@ function buildTv(group, mats) {
         cast: false,
         name: 'tv-console-front'
     });
-    for (const dz of [-0.75, 0.75]) {
-        cylinder(group, 0.014, 0.014, 0.22, mats.steelDark, c.maxX - 0.06, 0.3, cz + dz, {
+    instancedGroup(
+        group,
+        pool.unitCylinder(24),
+        mats.steelDark,
+        [-0.75, 0.75].map((dz) => ({
+            x: c.maxX - 0.06,
+            y: 0.3,
+            z: cz + dz,
             ry: Math.PI / 2,
-            cast: false,
-            name: 'console-handle'
-        });
-    }
+            sx: 0.014,
+            sy: 0.22,
+            sz: 0.014
+        })),
+        { cast: false, name: 'console-handle' }
+    );
     // Consola de videojuegos y figuras
     box(group, 0.18, 0.05, 0.3, mats.plasticBlack, cx + 0.05, 0.575, cz - 0.55, {
         name: 'game-console'
@@ -1232,9 +1520,11 @@ function buildTv(group, mats) {
         cz,
         { name: 'tv-frame' }
     );
+    // Mantener PlaneGeometry(1.52, 0.86) explícita para inspección de geometry.parameters en tests
     const tvScreen = plane(group, tvW, tvH, tvScreenMat, tvX + 0.005, 0.55 + 0.03 + tvH / 2, cz, {
         ry: Math.PI / 2,
-        name: 'tv-screen'
+        name: 'tv-screen',
+        dedicatedGeometry: true
     });
     // Peana central
     box(group, 0.1, 0.12, 0.5, mats.plasticBlack, tvX - 0.02, 0.52, cz, { name: 'tv-stand' });
@@ -1257,7 +1547,8 @@ function buildTv(group, mats) {
     return { tvGlow, tvScreen, tvScreenMat };
 }
 
-function buildBookshelf(group, mats) {
+function buildBookshelf(group, mats, h) {
+    const { box, cylinder, pool } = h;
     const b = APARTMENT.furniture.bookshelf.box;
     const bx = (b.minX + b.maxX) / 2; // 3.25
     const bz = (b.minZ + b.maxZ) / 2; // -4.075
@@ -1266,12 +1557,16 @@ function buildBookshelf(group, mats) {
     const height = 2.3;
 
     // Estructura
-    box(group, 0.05, height, depth, mats.woodDark, b.minX + 0.025, height / 2, bz, {
-        name: 'shelf-side'
-    });
-    box(group, 0.05, height, depth, mats.woodDark, b.maxX - 0.025, height / 2, bz, {
-        name: 'shelf-side'
-    });
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.woodDark,
+        [
+            { x: b.minX + 0.025, y: height / 2, z: bz, sx: 0.05, sy: height, sz: depth },
+            { x: b.maxX - 0.025, y: height / 2, z: bz, sx: 0.05, sy: height, sz: depth }
+        ],
+        { name: 'shelf-side' }
+    );
     box(group, width, 0.05, depth, mats.woodDark, bx, height - 0.025, bz, { name: 'shelf-top' });
     box(group, width, 0.04, depth, mats.woodDark, bx, 0.02, bz, { name: 'shelf-bottom' });
     box(group, width - 0.1, height - 0.1, 0.015, mats.woodMid, bx, height / 2, b.minZ + 0.0075, {
@@ -1280,11 +1575,20 @@ function buildBookshelf(group, mats) {
     });
 
     const shelfYs = [0.42, 0.86, 1.3, 1.74, 2.18];
-    for (const y of shelfYs) {
-        box(group, width - 0.1, 0.04, depth - 0.04, mats.woodDark, bx, y, bz, {
-            name: 'shelf-board'
-        });
-    }
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.woodDark,
+        shelfYs.map((y) => ({
+            x: bx,
+            y,
+            z: bz,
+            sx: width - 0.1,
+            sy: 0.04,
+            sz: depth - 0.04
+        })),
+        { name: 'shelf-board' }
+    );
 
     // Libros instanciados (variedad de colores, alturas y huecos)
     const bookGeo = new BoxGeometry(0.032, 1, 0.19);
@@ -1330,6 +1634,8 @@ function buildBookshelf(group, mats) {
     }
     books.count = placed;
     books.instanceMatrix.needsUpdate = true;
+    books.computeBoundingBox();
+    books.computeBoundingSphere();
     books.castShadow = true;
     books.receiveShadow = true;
     group.add(books);
@@ -1339,37 +1645,40 @@ function buildBookshelf(group, mats) {
     rocket.position.set(bx + 0.55, shelfYs[1] + 0.02, bz);
     cylinder(rocket, 0.04, 0.04, 0.24, mats.paper, 0, 0.12, 0, { name: 'rocket-body' });
     cylinder(rocket, 0.0, 0.041, 0.1, mats.fabricAccent, 0, 0.29, 0, { name: 'rocket-nose' });
-    for (const rot of [0, 2.1, 4.2]) {
-        box(
-            rocket,
-            0.02,
-            0.08,
-            0.05,
-            mats.fabricAccent,
-            Math.cos(rot) * 0.05,
-            0.05,
-            Math.sin(rot) * 0.05,
-            { ry: -rot, name: 'rocket-fin' }
-        );
-    }
+    instancedGroup(
+        rocket,
+        pool.box(),
+        mats.fabricAccent,
+        [0, 2.1, 4.2].map((rot) => ({
+            x: Math.cos(rot) * 0.05,
+            y: 0.05,
+            z: Math.sin(rot) * 0.05,
+            ry: -rot,
+            sx: 0.02,
+            sy: 0.08,
+            sz: 0.05
+        })),
+        { name: 'rocket-fin' }
+    );
     group.add(rocket);
 }
 
-function buildSofaTable(group, mats) {
+function buildSofaTable(group, mats, h) {
+    const { box, cylinder, pool } = h;
     const t = APARTMENT.furniture.sofaTable.box;
     const tx = (t.minX + t.maxX) / 2; // 4.55
     const tz = (t.minZ + t.maxZ) / 2; // -0.6
     box(group, t.maxX - t.minX, 0.05, t.maxZ - t.minZ, mats.woodMid, tx, 0.66, tz, {
         name: 'sofa-table-top'
     });
+    const sofaTableLegs = [];
     for (const dz of [-0.22, 0.22]) {
-        box(group, 0.05, 0.64, 0.06, mats.woodDark, tx - 0.5, 0.32, tz + dz, {
-            name: 'sofa-table-leg'
-        });
-        box(group, 0.05, 0.64, 0.06, mats.woodDark, tx + 0.5, 0.32, tz + dz, {
-            name: 'sofa-table-leg'
-        });
+        sofaTableLegs.push(
+            { x: tx - 0.5, y: 0.32, z: tz + dz, sx: 0.05, sy: 0.64, sz: 0.06 },
+            { x: tx + 0.5, y: 0.32, z: tz + dz, sx: 0.05, sy: 0.64, sz: 0.06 }
+        );
     }
+    instancedGroup(group, pool.box(), mats.woodDark, sofaTableLegs, { name: 'sofa-table-leg' });
     // Tablero de ajedrez + libros
     box(group, 0.34, 0.025, 0.34, mats.chess, tx + 0.05, 0.695, tz - 0.08, { name: 'chess-board' });
     box(group, 0.2, 0.035, 0.28, mats.fabricOlive, tx - 0.3, 0.69, tz + 0.05, {
@@ -1383,7 +1692,8 @@ function buildSofaTable(group, mats) {
     cylinder(group, 0.032, 0.032, 0.08, mats.ceramic, tx + 0.42, 0.71, tz + 0.1, { name: 'mug-2' });
 }
 
-function buildDnaCorner(group, mats) {
+function buildDnaCorner(group, mats, h) {
+    const { cylinder, pool } = h;
     // Mesa auxiliar redonda
     const st = APARTMENT.furniture.sideTable.box;
     const sx = (st.minX + st.maxX) / 2; // 1.6
@@ -1398,16 +1708,16 @@ function buildDnaCorner(group, mats) {
     dna.rotation.y = 0.4;
     const turns = 1.6,
         r = 0.09,
-        h = 0.42,
+        dnaHeight = 0.42,
         steps = 60;
     const strandA = [],
         strandB = [];
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const angle = t * turns * Math.PI * 2;
-        strandA.push(new Vector3(Math.cos(angle) * r, t * h, Math.sin(angle) * r));
+        strandA.push(new Vector3(Math.cos(angle) * r, t * dnaHeight, Math.sin(angle) * r));
         strandB.push(
-            new Vector3(Math.cos(angle + Math.PI) * r, t * h, Math.sin(angle + Math.PI) * r)
+            new Vector3(Math.cos(angle + Math.PI) * r, t * dnaHeight, Math.sin(angle + Math.PI) * r)
         );
     }
     const curveA = new CatmullRomCurve3(strandA);
@@ -1417,17 +1727,39 @@ function buildDnaCorner(group, mats) {
     tubeA.castShadow = true;
     tubeB.castShadow = true;
     dna.add(tubeA, tubeB);
-    // Peldaños
+    // Peldaños instanciados
+    const up = new Vector3(0, 1, 0);
+    const dir = new Vector3();
+    const mid = new Vector3();
+    const rungEntries = [];
     for (let i = 0; i <= 24; i++) {
         const t = i / 24;
         const a = strandA[Math.round(t * steps)];
         const b = strandB[Math.round(t * steps)];
-        tubeBetween(dna, a, b, 0.008, mats.ivory);
+        dir.subVectors(b, a);
+        const length = dir.length();
+        mid.addVectors(a, b).multiplyScalar(0.5);
+        const quaternion = new Quaternion().setFromUnitVectors(up, dir.normalize());
+        rungEntries.push({
+            x: mid.x,
+            y: mid.y,
+            z: mid.z,
+            quaternion,
+            sx: 0.008,
+            sy: length,
+            sz: 0.008
+        });
     }
+    instancedGroup(dna, pool.unitCylinder(10), mats.ivory, rungEntries, {
+        cast: false,
+        receive: false,
+        name: 'dna-rung'
+    });
     group.add(dna);
 }
 
-function buildRug(group, mats) {
+function buildRug(group, mats, h) {
+    const { plane } = h;
     const r = APARTMENT.furniture.rug.box;
     const rx = (r.minX + r.maxX) / 2;
     const rz = (r.minZ + r.maxZ) / 2;
@@ -1437,15 +1769,16 @@ function buildRug(group, mats) {
     });
 }
 
-function buildLamp(group, mats) {
+function buildLamp(group, mats, h) {
+    const { cylinder, pool } = h;
     const l = APARTMENT.furniture.floorLamp.box;
     const lx = (l.minX + l.maxX) / 2; // -1.45
     const lz = (l.minZ + l.maxZ) / 2; // -2.9
     cylinder(group, 0.16, 0.17, 0.03, mats.steelDark, lx, 0.015, lz, { name: 'lamp-base' });
     cylinder(group, 0.014, 0.014, 1.5, mats.steelDark, lx, 0.75, lz, { name: 'lamp-pole' });
     // Pantalla troncocónica abierta con interior cálido
-    const lampShadeMat = mats.warmEmissive.clone();
-    const shade = new Mesh(new CylinderGeometry(0.14, 0.22, 0.3, 24, 1, true), lampShadeMat);
+    const lampShadeMat = createWarmEmissiveMaterial();
+    const shade = new Mesh(pool.customCylinder(0.14, 0.22, 0.3, 24, 1, true), lampShadeMat);
     shade.position.set(lx, 1.6, lz);
     shade.castShadow = true;
     shade.name = 'lamp-shade';
@@ -1459,27 +1792,39 @@ function buildLamp(group, mats) {
     return { floorLamp: lampLight, lampShade: shade, lampShadeMat };
 }
 
-function buildPlant(group, mats) {
+function buildPlant(group, mats, h) {
+    const { cylinder, pool } = h;
     const p = APARTMENT.furniture.plant.box;
     const px = (p.minX + p.maxX) / 2; // 5.35
     const pz = (p.minZ + p.maxZ) / 2; // 3.55
     cylinder(group, 0.2, 0.26, 0.34, mats.terracotta, px, 0.17, pz, { name: 'plant-pot' });
     cylinder(group, 0.03, 0.05, 0.95, mats.woodDark, px, 0.62, pz, { name: 'plant-trunk' });
+    const greenLeaves = [];
+    const darkLeaves = [];
     for (const [dx, dy, dz, r, mat] of [
         [0.12, 1.25, 0.05, 0.4, mats.green],
         [-0.14, 1.42, -0.06, 0.32, mats.greenDark],
         [0.05, 1.55, -0.12, 0.26, mats.green],
         [-0.02, 1.1, 0.14, 0.3, mats.greenDark]
     ]) {
-        const leaf = new Mesh(new IcosahedronGeometry(r, 1), mat);
-        leaf.position.set(px + dx, dy, pz + dz);
-        leaf.castShadow = true;
-        leaf.name = 'plant-leaf';
-        group.add(leaf);
+        const entry = { x: px + dx, y: dy, z: pz + dz, sx: r, sy: r, sz: r };
+        if (mat === mats.green) greenLeaves.push(entry);
+        else darkLeaves.push(entry);
     }
+    instancedGroup(group, pool.icosahedron(), mats.green, greenLeaves, {
+        cast: true,
+        receive: false,
+        name: 'plant-leaf'
+    });
+    instancedGroup(group, pool.icosahedron(), mats.greenDark, darkLeaves, {
+        cast: true,
+        receive: false,
+        name: 'plant-leaf'
+    });
 }
 
-function buildWallArt(group, mats) {
+function buildWallArt(group, mats, h) {
+    const { box, plane } = h;
     const B = APARTMENT.bounds;
     const t = B.wallThickness;
     // Dos cuadros en la pared sur (miran hacia la sala, es decir, hacia −z)
@@ -1506,7 +1851,8 @@ function buildWallArt(group, mats) {
 
 // ── Rincón de estudio: escritorio, silla y pizarra ──────────────────────
 
-function buildStudyCorner(group, mats) {
+function buildStudyCorner(group, mats, h) {
+    const { box, cylinder, plane, pool } = h;
     // Escritorio contra la pared norte
     const d = APARTMENT.furniture.desk.box;
     const dx = (d.minX + d.maxX) / 2; // -5.05
@@ -1514,19 +1860,27 @@ function buildStudyCorner(group, mats) {
     box(group, d.maxX - d.minX, 0.06, d.maxZ - d.minZ, mats.woodMid, dx, 0.71, dz, {
         name: 'desk-top'
     });
-    box(group, 0.05, 0.68, d.maxZ - d.minZ, mats.woodDark, d.minX + 0.03, 0.34, dz, {
-        name: 'desk-side'
-    });
-    box(group, 0.05, 0.68, d.maxZ - d.minZ, mats.woodDark, d.maxX - 0.03, 0.34, dz, {
-        name: 'desk-side'
-    });
+    instancedGroup(
+        group,
+        pool.box(),
+        mats.woodDark,
+        [
+            { x: d.minX + 0.03, y: 0.34, z: dz, sx: 0.05, sy: 0.68, sz: d.maxZ - d.minZ },
+            { x: d.maxX - 0.03, y: 0.34, z: dz, sx: 0.05, sy: 0.68, sz: d.maxZ - d.minZ }
+        ],
+        { name: 'desk-side' }
+    );
     box(group, d.maxX - d.minX, 0.68, 0.04, mats.woodDark, dx, 0.34, d.minZ + 0.02, {
         name: 'desk-back'
     });
 
     // Monitor (pantalla mirando al sur +Z) + teclado + taza + papeles
+    // Mantener BoxGeometry(0.56, 0.34, 0.02) explícita para inspección de geometry.parameters en tests
     const monitorScreenMat = mats.monitor.clone();
-    box(group, 0.56, 0.34, 0.02, mats.plasticBlack, -5.3, 0.9, -3.5, { name: 'monitor-frame' });
+    box(group, 0.56, 0.34, 0.02, mats.plasticBlack, -5.3, 0.9, -3.5, {
+        name: 'monitor-frame',
+        dedicatedGeometry: true
+    });
     const monitorScreen = plane(group, 0.52, 0.31, monitorScreenMat, -5.3, 0.9, -3.488, {
         name: 'monitor-screen'
     });
@@ -1598,29 +1952,41 @@ function buildStudyCorner(group, mats) {
     wbGroup.rotation.y = 0.3;
     box(wbGroup, 1.8, 1.1, 0.06, mats.trim, 0, 1.4, 0, { name: 'whiteboard-frame' });
     plane(wbGroup, 1.72, 1.02, mats.whiteboard, 0, 1.4, 0.035, { name: 'whiteboard-surface' });
-    for (const [lx, lz] of [
+    const wbCorners = [
         [-0.75, -0.4],
         [0.75, -0.4],
         [-0.75, 0.4],
         [0.75, 0.4]
-    ]) {
-        cylinder(wbGroup, 0.02, 0.02, 0.85, mats.steelDark, lx, 0.425, lz, {
-            name: 'whiteboard-leg'
-        });
-    }
-    for (const [lx, lz] of [
-        [-0.75, -0.4],
-        [0.75, -0.4],
-        [-0.75, 0.4],
-        [0.75, 0.4]
-    ]) {
-        const wheel = new Mesh(new CylinderGeometry(0.035, 0.035, 0.02, 12), mats.plasticBlack);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(lx, 0.04, lz);
-        wheel.castShadow = false;
-        wheel.name = 'whiteboard-wheel';
-        wbGroup.add(wheel);
-    }
+    ];
+    instancedGroup(
+        wbGroup,
+        pool.unitCylinder(24),
+        mats.steelDark,
+        wbCorners.map(([lx, lz]) => ({
+            x: lx,
+            y: 0.425,
+            z: lz,
+            sx: 0.02,
+            sy: 0.85,
+            sz: 0.02
+        })),
+        { name: 'whiteboard-leg' }
+    );
+    instancedGroup(
+        wbGroup,
+        pool.unitCylinder(12),
+        mats.plasticBlack,
+        wbCorners.map(([lx, lz]) => ({
+            x: lx,
+            y: 0.04,
+            z: lz,
+            rz: Math.PI / 2,
+            sx: 0.035,
+            sy: 0.02,
+            sz: 0.035
+        })),
+        { cast: false, receive: false, name: 'whiteboard-wheel' }
+    );
     group.add(wbGroup);
 
     // Foco de riel dirigido a la pizarra (APARTMENT.lights.studySpot)
@@ -1638,7 +2004,7 @@ function buildStudyCorner(group, mats) {
         cast: false,
         name: 'study-spot-housing'
     });
-    const studySpotLensMat = mats.warmEmissive.clone();
+    const studySpotLensMat = createWarmEmissiveMaterial();
     const studySpotLens = cylinder(
         group,
         0.038,
@@ -1676,7 +2042,8 @@ function buildStudyCorner(group, mats) {
 
 // ── Iluminación base ────────────────────────────────────────────────────
 
-function buildLights(group, mats, B) {
+function buildLights(group, mats, B, h) {
+    const { cylinder } = h;
     const hemi = new HemisphereLight(0x33406b, 0x191410, 0.4);
     hemi.name = 'hemisphere';
     group.add(hemi);
@@ -1702,10 +2069,7 @@ function buildLights(group, mats, B) {
     moon.shadow.normalBias = 0.03;
     moon.name = 'moon-light';
     group.add(moon);
-    const target = new Mesh(
-        new BoxGeometry(0.01, 0.01, 0.01),
-        new MeshBasicMaterial({ visible: false })
-    );
+    const target = new Object3D();
     target.position.set(...APARTMENT.lights.moon.target);
     group.add(target);
     moon.target = target;
@@ -1729,6 +2093,7 @@ function buildLights(group, mats, B) {
     };
 
     const trimGeo = new TorusGeometry(0.132, 0.014, 8, 24);
+    const trimEntries = [];
     for (const can of APARTMENT.lights.cans) {
         const zoneId = can.zone && cansByZone[can.zone] ? can.zone : 'living';
         const mesh = cylinder(
@@ -1745,12 +2110,12 @@ function buildLights(group, mats, B) {
                 name: `ceiling-can-${zoneId}`
             }
         );
-        const trimRing = new Mesh(trimGeo, mats.steelLight);
-        trimRing.rotation.x = Math.PI / 2;
-        trimRing.position.set(can.x, B.height - 0.012, can.z);
-        trimRing.castShadow = false;
-        trimRing.name = `ceiling-can-trim-${zoneId}`;
-        group.add(trimRing);
+        trimEntries.push({
+            x: can.x,
+            y: B.height - 0.012,
+            z: can.z,
+            rx: Math.PI / 2
+        });
 
         const light = new PointLight(0xffd9a8, 10, 9.5, 2);
         light.position.set(can.x, B.height - 0.3, can.z);
@@ -1759,13 +2124,19 @@ function buildLights(group, mats, B) {
         cansByZone[zoneId].meshes.push(mesh);
         cansByZone[zoneId].lights.push(light);
     }
+    instancedGroup(group, trimGeo, mats.steelLight, trimEntries, {
+        cast: false,
+        receive: false,
+        name: 'ceiling-can-trim'
+    });
 
     return { hemi, ambient, moon, cansByZone, canMatByZone };
 }
 
 // ── Interruptores físicos 3D en pared (living, study, kitchen) ──────────
 
-function buildWallSwitches(group, mats, zones) {
+function buildWallSwitches(group, mats, zones, h) {
+    const { box, pool } = h;
     const switches = {};
     const hitMat = new MeshBasicMaterial({ visible: false });
 
@@ -1802,7 +2173,8 @@ function buildWallSwitches(group, mats, zones) {
             name: `switch-led-${zoneId}`
         });
 
-        const hitTarget = new Mesh(new BoxGeometry(0.28, 0.34, 0.16), hitMat);
+        const hitTarget = new Mesh(pool.box(), hitMat);
+        hitTarget.scale.set(0.28, 0.34, 0.16);
         hitTarget.position.set(0, 0, 0.04);
         hitTarget.name = `switch-hit-${zoneId}`;
         hitTarget.userData.zoneSwitch = zoneId;

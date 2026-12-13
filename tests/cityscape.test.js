@@ -180,4 +180,35 @@ describe('createCityscape (exterior bounds, shadow hygiene, determinism & sky PB
         expect(sky.material.map).not.toBe(placeholderMap);
         expect(onTextureReady).toHaveBeenCalledTimes(1);
     });
+
+    it('shares a single hoisted unit BoxGeometry(1, 1, 1) across building rows and computes finite boundingSpheres', () => {
+        const scene = new THREE.Scene();
+        const group = createCityscape(scene);
+
+        const buildingRows = group.children.filter(
+            (child) => child.isInstancedMesh && child.name === 'buildings'
+        );
+        expect(buildingRows).toHaveLength(2);
+        expect(buildingRows[0].geometry).toBe(buildingRows[1].geometry);
+        expect(buildingRows[0].geometry.parameters).toMatchObject({
+            width: 1,
+            height: 1,
+            depth: 1
+        });
+
+        for (const row of buildingRows) {
+            expect(row.boundingSphere).toBeTruthy();
+            expect(Number.isFinite(row.boundingSphere.radius)).toBe(true);
+            expect(row.boundingSphere.radius).toBeGreaterThan(0);
+            expect(Number.isFinite(row.boundingSphere.center.x)).toBe(true);
+            expect(Number.isFinite(row.boundingSphere.center.y)).toBe(true);
+            expect(Number.isFinite(row.boundingSphere.center.z)).toBe(true);
+        }
+
+        const uniqueGeometries = new Set();
+        group.traverse((obj) => {
+            if (obj.isMesh && obj.geometry) uniqueGeometries.add(obj.geometry);
+        });
+        expect(uniqueGeometries.size).toBe(6);
+    });
 });
