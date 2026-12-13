@@ -121,19 +121,21 @@ describe('apartment.html security, PWA & semantic A11y', () => {
         mountApartmentDom();
     });
 
-    it('includes strict CSP and no-referrer meta tags and removes duplicate manifest link', () => {
+    it('includes strict CSP (allowing wasm-unsafe-eval only) and no-referrer meta tags and removes duplicate manifest link', () => {
         const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
         expect(csp).not.toBeNull();
         const content = csp.getAttribute('content') || '';
         expect(content).toContain("default-src 'self'");
-        expect(content).toContain("script-src 'self'");
+        expect(content).toContain("script-src 'self' 'wasm-unsafe-eval'");
         expect(content).toContain("connect-src 'self'");
         expect(content).toContain("object-src 'none'");
         expect(content).toContain("base-uri 'self'");
         expect(content).toContain("form-action 'self'");
         const scriptSrc = content.match(/script-src\s+[^;]+/)?.[0] || '';
-        expect(scriptSrc).not.toContain('unsafe-inline');
-        expect(scriptSrc).not.toContain('unsafe-eval');
+        expect(scriptSrc).toContain("'self'");
+        expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+        expect(scriptSrc).not.toContain("'unsafe-inline'");
+        expect(scriptSrc).not.toMatch(/(?:^|\s)'unsafe-eval'(?:\s|$)/);
 
         const referrer = document.querySelector('meta[name="referrer"]');
         expect(referrer?.getAttribute('content')).toBe('no-referrer');

@@ -88,12 +88,12 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
         parsedDoc = new DOMParser().parseFromString(indexHtml, 'text/html');
     });
 
-    it('defines strict CSP without unsafe-inline/unsafe-eval in script-src and no-referrer policy', () => {
+    it('defines strict CSP with wasm-unsafe-eval only (no bare unsafe-eval or unsafe-inline) in script-src and no-referrer policy', () => {
         const csp = parsedDoc.querySelector('meta[http-equiv="Content-Security-Policy"]');
         expect(csp).not.toBeNull();
         const content = csp.getAttribute('content') || '';
         expect(content).toContain("default-src 'self'");
-        expect(content).toContain("script-src 'self'");
+        expect(content).toContain("script-src 'self' 'wasm-unsafe-eval'");
         expect(content).toContain("object-src 'none'");
         expect(content).toContain("base-uri 'self'");
         expect(content).toContain("form-action 'self'");
@@ -101,8 +101,11 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
 
         const scriptSrcMatch = content.match(/script-src[^;]*/);
         expect(scriptSrcMatch).not.toBeNull();
-        expect(scriptSrcMatch[0]).not.toContain('unsafe-inline');
-        expect(scriptSrcMatch[0]).not.toContain('unsafe-eval');
+        const scriptSrc = scriptSrcMatch[0];
+        expect(scriptSrc).toContain("'self'");
+        expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+        expect(scriptSrc).not.toContain("'unsafe-inline'");
+        expect(scriptSrc).not.toMatch(/(?:^|\s)'unsafe-eval'(?:\s|$)/);
 
         const referrer = parsedDoc.querySelector('meta[name="referrer"]');
         expect(referrer?.getAttribute('content')).toBe('no-referrer');
@@ -210,6 +213,16 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
             expect(svg.getAttribute('stroke-width')).toBe('1.75');
             expect(svg.getAttribute('fill')).toBe('none');
             expect(svg.getAttribute('aria-hidden')).toBe('true');
+        }
+
+        const tutorPaths = parsedDoc.querySelectorAll('#btn-tutor svg path');
+        expect(tutorPaths.length).toBeGreaterThanOrEqual(2);
+        for (const pathEl of tutorPaths) {
+            const d = pathEl.getAttribute('d') || '';
+            const coords = (d.match(/-?\d*\.?\d+/g) || []).map(Number);
+            for (const n of coords) {
+                expect(Math.abs(n)).toBeLessThanOrEqual(24);
+            }
         }
     });
 });
