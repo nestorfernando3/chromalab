@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { JSDOM } from 'jsdom';
 import * as THREE from 'three';
 
 import {
@@ -11,6 +12,8 @@ import {
 } from '../src/model.js';
 import { LightingSystem } from '../src/lighting.js';
 import { formatPracticeLightRows, buildPracticeSheetMetadata } from '../src/ui/PracticeExporter.js';
+import { LightControls } from '../src/ui/LightControls.js';
+import { SandboxManager } from '../src/ui/SandboxManager.js';
 
 const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = resolve(ROOT_DIR, 'public');
@@ -448,4 +451,228 @@ describe('R1 Universal Non-Exclusivity Check (Studio & Root)', () => {
             expect(content).not.toMatch(/upca|pca\.edu\.co|politécnico|politecnico/i);
         }
     );
+});
+
+describe('W4-08 LightControls & SandboxManager Studio Instruments Ergonomics', () => {
+    let dom;
+    let origWindow;
+    let origDocument;
+    let origNode;
+    let origEvent;
+
+    function createStudioPreset() {
+        return {
+            id: 'complementary',
+            isSandbox: false,
+            lights: [
+                {
+                    id: 'key-1',
+                    name: { es: 'Luz Principal', en: 'Key Light' },
+                    role: { es: 'Principal', en: 'Key' },
+                    type: 'key',
+                    color: '#ffaa66',
+                    intensity: 2.5,
+                    position: { x: 2, y: 3, z: 2 }
+                },
+                {
+                    id: 'fill-1',
+                    name: { es: 'Luz de Relleno', en: 'Fill Light' },
+                    role: { es: 'Relleno', en: 'Fill' },
+                    type: 'fill',
+                    color: '#66aaff',
+                    intensity: 1.0,
+                    position: { x: -2, y: 2, z: 2 }
+                }
+            ]
+        };
+    }
+
+    function createMockLighting() {
+        return {
+            lightObjects: new Map(),
+            highlightLight: vi.fn(),
+            updateLightIntensity: vi.fn(),
+            updateLightPosition: vi.fn(),
+            updateLightColor: vi.fn(),
+            resetLightPosition: vi.fn(),
+            duplicateLight: vi.fn(),
+            addFreeLight: vi.fn(),
+            removeLight: vi.fn(() => true)
+        };
+    }
+
+    beforeEach(() => {
+        origWindow = globalThis.window;
+        origDocument = globalThis.document;
+        origNode = globalThis.Node;
+        origEvent = globalThis.Event;
+
+        dom = new JSDOM(
+            `
+            <!doctype html>
+            <html>
+                <body>
+                    <div id="teach-panel">
+                        <div id="lights-overview-list"></div>
+                    </div>
+                    <div id="controls-panel">
+                        <button id="controls-toggle" aria-expanded="true"></button>
+                        <div id="drag-indicator" class="hidden"></div>
+                        <div id="light-selector"></div>
+                        <div id="light-controls"></div>
+                    </div>
+                </body>
+            </html>
+        `,
+            { url: 'http://localhost/' }
+        );
+        globalThis.window = dom.window;
+        globalThis.document = dom.window.document;
+        globalThis.Node = dom.window.Node;
+        globalThis.Event = dom.window.Event;
+    });
+
+    afterEach(() => {
+        dom?.window?.close();
+        globalThis.window = origWindow;
+        globalThis.document = origDocument;
+        globalThis.Node = origNode;
+        globalThis.Event = origEvent;
+    });
+
+    it('updates cfg.intensity fallback and invokes onDiagramUpdate when dragging #ctrl-intensity', () => {
+        const preset = createStudioPreset();
+        const lighting = createMockLighting();
+        const onDiagramUpdate = vi.fn();
+
+        const lc = new LightControls(
+            lighting,
+            () => preset,
+            () => 'es',
+            onDiagramUpdate
+        );
+        lc.selectLight(preset.lights[0], { openMobileDrawer: false });
+        onDiagramUpdate.mockClear();
+
+        const intensitySlider = document.getElementById('ctrl-intensity');
+        expect(intensitySlider).not.toBeNull();
+        intensitySlider.value = '3.8';
+        intensitySlider.dispatchEvent(new Event('input', { bubbles: true }));
+
+        expect(lighting.updateLightIntensity).toHaveBeenCalledWith('key-1', 3.8);
+        expect(preset.lights[0].intensity).toBeCloseTo(3.8, 4);
+        expect(onDiagramUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders #val-color tabular-nums HEX readout in 3rd column and live-syncs #val-color, selector dot, and overview dot on #ctrl-color input', () => {
+        const preset = createStudioPreset();
+        const lighting = createMockLighting();
+        const onDiagramUpdate = vi.fn();
+
+        const sm = new SandboxManager(
+            lighting,
+            () => preset,
+            () => 'en',
+            vi.fn()
+        );
+        const lc = new LightControls(
+            lighting,
+            () => preset,
+            () => 'en',
+            onDiagramUpdate
+        );
+
+        sm.renderLightsOverview(
+            (l) => lc.selectLight(l, { openMobileDrawer: false }),
+            false,
+            'key-1'
+        );
+        lc.selectLight(preset.lights[0], { openMobileDrawer: false });
+
+        const valColor = document.getElementById('val-color');
+        expect(valColor).not.toBeNull();
+        expect(valColor.textContent).toBe('#FFAA66');
+        expect(valColor.style.fontVariantNumeric).toBe('tabular-nums');
+        expect(valColor.parentElement.children).toHaveLength(3);
+        expect(valColor.parentElement.children[2]).toBe(valColor);
+
+        const colorInput = document.getElementById('ctrl-color');
+        colorInput.value = '#22cc88';
+        colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+        expect(valColor.textContent).toBe('#22CC88');
+        expect(lighting.updateLightColor).toHaveBeenCalledWith('key-1', '#22cc88');
+        expect(preset.lights[0].color).toBe('#22cc88');
+
+        const selectorDot = document.querySelector(
+            '#light-selector .light-select-btn[data-light-id="key-1"] .light-select-dot'
+        );
+        const overviewDot = document.querySelector(
+            '#lights-overview-list .light-item[data-light-id="key-1"] .light-dot'
+        );
+        expect(selectorDot.style.backgroundColor).toBe('rgb(34, 204, 136)');
+        expect(overviewDot.style.backgroundColor).toBe('rgb(34, 204, 136)');
+    });
+
+    it('preserves focus on #btn-reset-light after resetting light position (no focus drop to document.body)', () => {
+        const preset = createStudioPreset();
+        const lighting = createMockLighting();
+        const onDiagramUpdate = vi.fn();
+
+        const lc = new LightControls(
+            lighting,
+            () => preset,
+            () => 'en',
+            onDiagramUpdate
+        );
+        lc.selectLight(preset.lights[0], { openMobileDrawer: false });
+
+        const resetBtn = document.getElementById('btn-reset-light');
+        expect(resetBtn).not.toBeNull();
+        resetBtn.focus();
+        expect(document.activeElement).toBe(resetBtn);
+
+        resetBtn.click();
+
+        expect(lighting.resetLightPosition).toHaveBeenCalledWith('key-1');
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement?.id).toBe('btn-reset-light');
+    });
+
+    it('SandboxManager.renderLightsOverview preserves .selected and aria-pressed="true" when passed optional selectedLightId', () => {
+        const preset = createStudioPreset();
+        const lighting = createMockLighting();
+        const sm = new SandboxManager(
+            lighting,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+
+        // With selectedLightId -> active row keeps .selected and aria-pressed="true" across re-renders
+        sm.renderLightsOverview(vi.fn(), false, 'fill-1');
+
+        const keyItem = document.querySelector('.light-item[data-light-id="key-1"]');
+        const fillItem = document.querySelector('.light-item[data-light-id="fill-1"]');
+
+        expect(keyItem.classList.contains('selected')).toBe(false);
+        expect(keyItem.querySelector('.light-item-select').getAttribute('aria-pressed')).toBe(
+            'false'
+        );
+
+        expect(fillItem.classList.contains('selected')).toBe(true);
+        expect(fillItem.querySelector('.light-item-select').getAttribute('aria-pressed')).toBe(
+            'true'
+        );
+
+        // Backward-compatible when selectedLightId is omitted
+        sm.renderLightsOverview(vi.fn(), false);
+        const allItems = document.querySelectorAll('.light-item');
+        allItems.forEach((item) => {
+            expect(item.classList.contains('selected')).toBe(false);
+            expect(item.querySelector('.light-item-select').getAttribute('aria-pressed')).toBe(
+                'false'
+            );
+        });
+    });
 });

@@ -653,7 +653,8 @@ describe('ColorWheelInstrument & renderDiagram — Analogous drag, caching, typo
             const now = Number(r.getAttribute('aria-valuenow'));
             expect(now).toBeGreaterThanOrEqual(0);
             expect(now).toBeLessThanOrEqual(359);
-            expect(r.getAttribute('aria-valuetext')).toMatch(/· \d+°, r=\d+%/);
+            expect(r.getAttribute('aria-valuetext')).toMatch(/· \d+°, distancia \d+%/);
+            expect(r.getAttribute('aria-valuetext')).not.toContain('r=');
         });
     });
 
@@ -829,7 +830,7 @@ describe('HarmonyControls OKLCH Hue Track Gradient, Gamut-Clipping Badge & ARIA'
         expect(oklchBrightGrad).not.toBe(oklchGrad);
     });
 
-    it('renders visible .swatch-gamut-badge with localized aria-label on clipped OKLCH swatches and omits it when in gamut', () => {
+    it('renders visible .swatch-gamut-badge (aria-hidden) + sibling .sr-only label on clipped OKLCH swatches and omits both when in gamut', () => {
         const preset = makePreset({ harmonyType: 'monochromatic', baseHue: 195 });
         const controls = new HarmonyControls(
             { updateLightColor: vi.fn() },
@@ -848,12 +849,39 @@ describe('HarmonyControls OKLCH Hue Track Gradient, Gamut-Clipping Badge & ARIA'
         const clippedBadge = document.querySelector('.swatch-gamut-badge');
         expect(clippedBadge).not.toBeNull();
         expect(clippedBadge.textContent).toMatch(/^sRGB · C \d\.\d{2}$/);
-        expect(clippedBadge.getAttribute('aria-label')).toMatch(/sRGB gamut clipped/i);
+        expect(clippedBadge.getAttribute('aria-label')).toBeNull();
+        expect(clippedBadge.getAttribute('aria-hidden')).toBe('true');
 
-        // In-gamut chroma should not render badge
+        const srBadge = clippedBadge.parentNode.querySelector('.sr-only');
+        expect(srBadge).not.toBeNull();
+        expect(srBadge.textContent).toMatch(/sRGB gamut clipped/i);
+
+        // In-gamut chroma should not render badge or sr-only label
         controls.chroma = 0.08;
         controls.render();
         expect(document.querySelector('.swatch-gamut-badge')).toBeNull();
+        expect(document.querySelector('.harmony-swatch-chip .sr-only')).toBeNull();
+
+        // Spanish localized .sr-only label when clipped
+        const controlsEs = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+        controlsEs.syncFromPreset(preset);
+        controlsEs.colorSpace = 'oklch';
+        controlsEs.oklchLightness = 0.68;
+        controlsEs.chroma = 0.34;
+        controlsEs.render();
+        const badgeEs = document.querySelector('.swatch-gamut-badge');
+        expect(badgeEs?.getAttribute('aria-label')).toBeNull();
+        expect(badgeEs?.getAttribute('aria-hidden')).toBe('true');
+        expect(badgeEs?.parentNode.querySelector('.sr-only')?.textContent).toMatch(
+            /Recortado a gamut sRGB/i
+        );
     });
 
     it('synchronizes aria-pressed on .harmony-btn and formatted aria-valuetext on all harmony sliders', () => {
@@ -1004,5 +1032,334 @@ describe('ColorWheelInstrument lifecycle — destroy(), lostpointercapture & non
         hueHandles.forEach((h) => {
             expect(h.getAttribute('aria-valuenow')).toBe('0');
         });
+    });
+});
+
+describe('W4-08 HarmonyControls Ergonomics — syncFromPreset, re-lock sync, focus preservation & max 359', () => {
+    beforeEach(() => {
+        const root = document.createElement('div');
+        root.id = 'harmony-controls-content';
+        document.body.appendChild(root);
+    });
+
+    it('syncFromPreset switches colorSpace when defaultColorSpace is oklch/hsl, syncs chroma/oklchLightness, and preserves manual choice when omitted', () => {
+        const presetOklch = makePreset({
+            id: 'perceptual',
+            defaultColorSpace: 'oklch',
+            harmonyType: 'split',
+            baseHue: 105,
+            chroma: 0.22,
+            oklchLightness: 0.74
+        });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => presetOklch,
+            () => 'es',
+            vi.fn()
+        );
+
+        controls.syncFromPreset(presetOklch);
+        expect(controls.colorSpace).toBe('oklch');
+        expect(controls.chroma).toBeCloseTo(0.22, 4);
+        expect(controls.oklchLightness).toBeCloseTo(0.74, 4);
+
+        // Lesson without defaultColorSpace preserves current manual colorSpace ('oklch')
+        const presetNoDefault = makePreset({ id: 'rembrandt', baseHue: 40 });
+        controls.syncFromPreset(presetNoDefault);
+        expect(controls.colorSpace).toBe('oklch');
+
+        // Explicit defaultColorSpace: 'hsl' switches back to 'hsl'
+        const presetHsl = makePreset({
+            id: 'hsl-explicit',
+            defaultColorSpace: 'hsl',
+            baseHue: 200
+        });
+        controls.syncFromPreset(presetHsl);
+        expect(controls.colorSpace).toBe('hsl');
+    });
+
+    it('immediately applies locked harmony colors to 3D lights when re-locking after custom hue edits', () => {
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const lightingSystem = { updateLightColor: vi.fn() };
+        const onHarmonyApplied = vi.fn();
+
+        const controls = new HarmonyControls(
+            lightingSystem,
+            null,
+            null,
+            () => preset,
+            () => 'en',
+            onHarmonyApplied
+        );
+        controls.syncFromPreset(preset);
+        controls.setAngleLocked(false);
+        controls.setCustomHues([200, 95], { apply: true });
+
+        lightingSystem.updateLightColor.mockClear();
+        onHarmonyApplied.mockClear();
+
+        // Re-lock via button click -> must sync 3D lights immediately to locked complementary [200, 20]
+        const lockBtn = document.querySelector('.lock-toggle-btn');
+        lockBtn.click();
+
+        const expectedKey = hslToHex(200, 0.75, 0.5);
+        const expectedFill = hslToHex(20, 0.75, 0.5);
+        expect(controls.angleLocked).toBe(true);
+        expect(controls.customHues).toBeNull();
+        expect(lightingSystem.updateLightColor).toHaveBeenCalledWith('key-light', expectedKey);
+        expect(lightingSystem.updateLightColor).toHaveBeenCalledWith('fill-light', expectedFill);
+        expect(preset.lights[1].color).toBe(expectedFill);
+        expect(onHarmonyApplied).toHaveBeenCalledTimes(1);
+
+        // Direct setAngleLocked(true) (as called by #diagram-lock-btn) also syncs 3D scene
+        controls.setAngleLocked(false);
+        controls.setCustomHues([200, 110], { apply: true });
+        lightingSystem.updateLightColor.mockClear();
+        controls.setAngleLocked(true);
+        expect(lightingSystem.updateLightColor).toHaveBeenCalledWith('fill-light', expectedFill);
+    });
+
+    it('preserves keyboard focus across render() for color space, lock toggle, and harmony type buttons', () => {
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+        controls.syncFromPreset(preset);
+
+        // 1) Color space button (OKLCH)
+        const oklchBtn = document.querySelector('[data-space="oklch"]');
+        expect(oklchBtn).not.toBeNull();
+        oklchBtn.focus();
+        oklchBtn.click();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement.getAttribute('data-space')).toBe('oklch');
+
+        // 2) Lock toggle button
+        const lockBtn = document.querySelector('.lock-toggle-btn');
+        lockBtn.focus();
+        lockBtn.click();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement.classList.contains('lock-toggle-btn')).toBe(true);
+
+        // 3) Harmony type button (triadic)
+        const triadicBtn = document.querySelector('[data-harmony-type="triadic"]');
+        expect(triadicBtn).not.toBeNull();
+        triadicBtn.focus();
+        triadicBtn.click();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement.getAttribute('data-harmony-type')).toBe('triadic');
+    });
+
+    it('sets #harmony-hue max to 359 matching diagram.js so dragging to max never snaps to 0°', () => {
+        const preset = makePreset({ baseHue: 200 });
+        const controls = new HarmonyControls(
+            { updateLightColor: vi.fn() },
+            null,
+            null,
+            () => preset,
+            () => 'es',
+            vi.fn()
+        );
+        controls.syncFromPreset(preset);
+
+        const hueSlider = document.getElementById('harmony-hue');
+        expect(hueSlider.getAttribute('max') ?? hueSlider.max).toBe('359');
+
+        hueSlider.value = '359';
+        hueSlider.dispatchEvent({ type: 'input', bubbles: true, target: hueSlider });
+        expect(controls.baseHue).toBe(359);
+        expect(hueSlider.value).toBe('359');
+        expect(document.getElementById('harmony-hue-val').textContent).toBe('359°');
+    });
+});
+
+describe('W4-08 diagram.js Ergonomics — hue label bounds, selected rig brass ring, drag cursor, a11y & in-place stepping', () => {
+    it('keeps every hue label <text> bounding box within [0, 200] at 0°–359° in ES & EN (including 90° Verde lima & 270° Violeta)', () => {
+        const svg = makeSvg();
+
+        for (const lang of ['es', 'en']) {
+            for (const colorSpace of ['hsl', 'oklch']) {
+                for (let deg = 0; deg < 360; deg += 1) {
+                    const preset = makePreset({
+                        harmonyType: 'monochromatic',
+                        baseHue: deg
+                    });
+                    renderDiagram(preset, svg, lang, { colorSpace, locked: true });
+                    expect(svg.getAttribute('viewBox')).toBe('0 0 200 200');
+
+                    const hueLabels = svg.querySelectorAll('.diagram-hue-label');
+                    expect(hueLabels.length).toBeGreaterThan(0);
+
+                    for (const labelEl of hueLabels) {
+                        const x = parseFloat(labelEl.getAttribute('x'));
+                        const y = parseFloat(labelEl.getAttribute('y'));
+                        const anchor = labelEl.getAttribute('text-anchor') || 'middle';
+                        const estW = Math.max(20, (labelEl.textContent || '').length * 5.8);
+
+                        let left = x - estW / 2;
+                        let right = x + estW / 2;
+                        if (anchor === 'start') {
+                            left = x;
+                            right = x + estW;
+                        } else if (anchor === 'end') {
+                            left = x - estW;
+                            right = x;
+                        }
+
+                        expect(
+                            left,
+                            `${lang}/${colorSpace} @ ${deg}° "${labelEl.textContent}"`
+                        ).toBeGreaterThanOrEqual(0);
+                        expect(
+                            right,
+                            `${lang}/${colorSpace} @ ${deg}° "${labelEl.textContent}"`
+                        ).toBeLessThanOrEqual(200);
+                        expect(y).toBeGreaterThanOrEqual(9);
+                        expect(y).toBeLessThanOrEqual(198);
+                    }
+                }
+            }
+        }
+
+        // Explicit spot check at 90° (Verde lima) and 270° (Violeta) in ES HSL
+        renderDiagram(makePreset({ harmonyType: 'complementary', baseHue: 90 }), svg, 'es', {
+            colorSpace: 'hsl'
+        });
+        const labels90 = svg.querySelectorAll('.diagram-hue-label');
+        const verdeLima = labels90.find((el) => el.textContent === 'Verde lima');
+        const violeta = labels90.find((el) => el.textContent === 'Violeta');
+        expect(verdeLima).toBeDefined();
+        expect(violeta).toBeDefined();
+        expect(verdeLima.getAttribute('text-anchor')).toBe('end');
+        expect(violeta.getAttribute('text-anchor')).toBe('start');
+    });
+
+    it('highlights selectedLightId rig handle with a brass ring (#e5b978) and toggles .is-dragging / grabbing cursor while dragging', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const wheel = new ColorWheelInstrument(svg, {
+            onHueChange: vi.fn(),
+            onRigPositionChange: vi.fn()
+        });
+        wheel.setState({
+            preset,
+            lang: 'en',
+            colorSpace: 'hsl',
+            locked: true,
+            selectedLightId: 'fill-light'
+        });
+
+        const keyHandle = svg.querySelector('[data-rig-light-id="key-light"]');
+        const fillHandle = svg.querySelector('[data-rig-light-id="fill-light"]');
+
+        expect(fillHandle.classList.contains('is-selected')).toBe(true);
+        const brassRing = fillHandle.querySelector('.rig-selection-ring');
+        expect(brassRing).not.toBeNull();
+        expect(brassRing.getAttribute('stroke')).toBe('#e5b978');
+        expect(keyHandle.querySelector('.rig-selection-ring')).toBeNull();
+
+        // Switching selectedLightId in place moves the brass ring cleanly without replacing handle nodes
+        wheel.setState({ selectedLightId: 'key-light' });
+        expect(svg.querySelector('[data-rig-light-id="key-light"]')).toBe(keyHandle);
+        expect(keyHandle.classList.contains('is-selected')).toBe(true);
+        expect(keyHandle.querySelector('.rig-selection-ring')?.getAttribute('stroke')).toBe(
+            '#e5b978'
+        );
+        expect(fillHandle.classList.contains('is-selected')).toBe(false);
+        expect(fillHandle.querySelector('.rig-selection-ring')).toBeNull();
+
+        wheel.setState({ selectedLightId: null });
+        expect(keyHandle.querySelector('.rig-selection-ring')).toBeNull();
+
+        // Dragging toggles .is-dragging and grabbing cursor, then clears on pointerup
+        const pStart = angleToClient(200);
+        const pMove = angleToClient(220);
+        const hue0 = svg.querySelector('[data-hue-index="0"]');
+        dispatchPointer(hue0, 'pointerdown', pStart.clientX, pStart.clientY);
+        expect(svg.classList.contains('is-dragging')).toBe(true);
+        expect(svg.style.cursor).toBe('grabbing');
+
+        dispatchPointer(svg, 'pointermove', pMove.clientX, pMove.clientY);
+        expect(svg.classList.contains('is-dragging')).toBe(true);
+        expect(svg.querySelector('[data-hue-index="0"]').getAttribute('style')).toContain(
+            'grabbing'
+        );
+
+        dispatchPointer(svg, 'pointerup', pMove.clientX, pMove.clientY);
+        expect(svg.classList.contains('is-dragging')).toBe(false);
+        expect(svg.style.cursor).toBe('');
+    });
+
+    it('localizes rig distance in ES/EN, bumps rig hit circle to r=13, exposes aria-describedby keyboard hints, and updates handles in place during keyboard stepping', () => {
+        const svg = makeSvg();
+        const preset = makePreset({ harmonyType: 'complementary', baseHue: 200 });
+        const wheel = new ColorWheelInstrument(svg, {
+            onHueChange: vi.fn(),
+            onRigPositionChange: vi.fn()
+        });
+
+        // Spanish check
+        wheel.setState({ preset, lang: 'es', colorSpace: 'hsl', locked: true });
+        const rigEs = svg.querySelector('[data-rig-light-id="key-light"]');
+        expect(rigEs.getAttribute('aria-valuetext')).toMatch(/distancia \d+%/);
+        expect(rigEs.getAttribute('aria-valuetext')).not.toContain('r=');
+
+        const hitCircle = rigEs
+            .querySelectorAll('circle')
+            .find((c) => c.getAttribute('fill') === 'transparent');
+        expect(hitCircle?.getAttribute('r')).toBe('13');
+
+        const rigDescId = rigEs.getAttribute('aria-describedby');
+        expect(rigDescId).toBeTruthy();
+        const rigDescEs = svg.querySelector(`#${rigDescId}`);
+        expect(rigDescEs?.textContent).toMatch(/flechas/i);
+
+        const hueEs = svg.querySelector('[data-hue-index="0"]');
+        const hueDescId = hueEs.getAttribute('aria-describedby');
+        expect(hueDescId).toBeTruthy();
+        expect(svg.querySelector(`#${hueDescId}`)?.textContent).toMatch(/flechas/i);
+
+        // English check
+        wheel.setState({ lang: 'en' });
+        const rigEn = svg.querySelector('[data-rig-light-id="key-light"]');
+        expect(rigEn.getAttribute('aria-valuetext')).toMatch(/distance \d+%/);
+        expect(svg.querySelector(`#${rigDescId}`)?.textContent).toMatch(/arrow/i);
+        expect(svg.querySelector(`#${hueDescId}`)?.textContent).toMatch(/arrow/i);
+
+        // In-place updates during keyboard stepping (same DOM node stays mounted & focused!)
+        const sendKey = (target, key, opts = {}) => {
+            target.dispatchEvent({
+                type: 'keydown',
+                bubbles: true,
+                key,
+                shiftKey: Boolean(opts.shiftKey),
+                altKey: Boolean(opts.altKey),
+                target,
+                preventDefault: vi.fn(),
+                stopPropagation: vi.fn()
+            });
+        };
+
+        const initialHueHandle = svg.querySelector('[data-hue-index="0"]');
+        initialHueHandle.focus();
+        sendKey(initialHueHandle, 'ArrowRight');
+        expect(document.activeElement).toBe(initialHueHandle);
+        expect(initialHueHandle.getAttribute('aria-valuenow')).toBe('205');
+
+        const initialRigHandle = svg.querySelector('[data-rig-light-id="key-light"]');
+        const beforeAngle = Number(initialRigHandle.getAttribute('aria-valuenow'));
+        initialRigHandle.focus();
+        sendKey(initialRigHandle, 'ArrowRight');
+        expect(document.activeElement).toBe(initialRigHandle);
+        expect(Number(initialRigHandle.getAttribute('aria-valuenow'))).toBe(
+            (beforeAngle + 5) % 360
+        );
     });
 });

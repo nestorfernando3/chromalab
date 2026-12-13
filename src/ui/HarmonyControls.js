@@ -13,6 +13,15 @@ import { getAppCopy } from '../localization.js';
 const HARMONY_IDS = ['complementary', 'analogous', 'triadic', 'split', 'tetradic', 'monochromatic'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+function isDescendantOf(node, ancestor) {
+    let cur = node;
+    while (cur) {
+        if (cur === ancestor) return true;
+        cur = cur.parentNode;
+    }
+    return false;
+}
+
 function createLockIcon(locked) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('width', '16');
@@ -68,6 +77,15 @@ export class HarmonyControls {
         this.baseHue = typeof preset.baseHue === 'number' ? preset.baseHue : 200;
         this.saturation = typeof preset.saturation === 'number' ? preset.saturation : 0.7;
         this.lightness = typeof preset.lightness === 'number' ? preset.lightness : 0.5;
+        if (preset.defaultColorSpace === 'oklch' || preset.defaultColorSpace === 'hsl') {
+            this.colorSpace = preset.defaultColorSpace;
+        }
+        if (typeof preset.chroma === 'number' && Number.isFinite(preset.chroma)) {
+            this.chroma = preset.chroma;
+        }
+        if (typeof preset.oklchLightness === 'number' && Number.isFinite(preset.oklchLightness)) {
+            this.oklchLightness = preset.oklchLightness;
+        }
         this.customHues = null;
         this.render();
     }
@@ -95,11 +113,16 @@ export class HarmonyControls {
     }
 
     setAngleLocked(locked) {
-        this.angleLocked = Boolean(locked);
+        const nextLocked = Boolean(locked);
+        const hadCustomHues = Array.isArray(this.customHues) && this.customHues.length > 0;
+        this.angleLocked = nextLocked;
         if (this.angleLocked) {
             this.customHues = null;
         }
         this.render();
+        if (this.angleLocked && hadCustomHues) {
+            this.applyHarmonyToScene({ rebuildControls: false });
+        }
     }
 
     setBaseHue(hue, { apply = false } = {}) {
@@ -300,13 +323,60 @@ export class HarmonyControls {
             if (clipped && achievedC !== null) {
                 const badge = document.createElement('span');
                 badge.className = 'swatch-gamut-badge';
+                badge.setAttribute('aria-hidden', 'true');
                 badge.textContent = `sRGB · C ${achievedC.toFixed(2)}`;
-                badge.setAttribute('aria-label', clipLabel);
                 chip.appendChild(badge);
+
+                const srBadge = document.createElement('span');
+                srBadge.className = 'sr-only';
+                srBadge.textContent = clipLabel;
+                chip.appendChild(srBadge);
             }
 
             preview.appendChild(chip);
         });
+    }
+
+    _captureFocusedControl(container) {
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        if (!activeEl || !isDescendantOf(activeEl, container)) return null;
+
+        const space = activeEl.getAttribute?.('data-space');
+        if (space) return { kind: 'space', value: space };
+
+        if (
+            activeEl.getAttribute?.('data-harmony-control') === 'lock' ||
+            activeEl.classList?.contains('lock-toggle-btn')
+        ) {
+            return { kind: 'lock' };
+        }
+
+        const harmonyType = activeEl.getAttribute?.('data-harmony-type');
+        if (harmonyType) return { kind: 'harmony', value: harmonyType };
+
+        if (activeEl.id) return { kind: 'id', value: activeEl.id };
+        return null;
+    }
+
+    _restoreFocusedControl(container, focusTarget) {
+        if (!focusTarget || !container) return;
+        let nextEl = null;
+        if (focusTarget.kind === 'space') {
+            nextEl = container.querySelector(`[data-space="${focusTarget.value}"]`);
+        } else if (focusTarget.kind === 'lock') {
+            nextEl = container.querySelector('.lock-toggle-btn');
+        } else if (focusTarget.kind === 'harmony') {
+            nextEl = container.querySelector(`[data-harmony-type="${focusTarget.value}"]`);
+        } else if (focusTarget.kind === 'id') {
+            nextEl = container.querySelector(`#${focusTarget.value}`);
+        }
+        if (nextEl && typeof nextEl.focus === 'function') {
+            try {
+                nextEl.focus({ preventScroll: true });
+            } catch {
+                nextEl.focus();
+            }
+        }
     }
 
     render() {
@@ -316,6 +386,7 @@ export class HarmonyControls {
                 : null;
         if (!container) return;
 
+        const focusTarget = this._captureFocusedControl(container);
         clearChildren(container);
         const lang = this.getLang?.() || 'es';
         const copy = getAppCopy(lang);
@@ -336,6 +407,7 @@ export class HarmonyControls {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'pill-btn' + (this.colorSpace === space ? ' active' : '');
+            btn.dataset.space = space;
             btn.textContent = space.toUpperCase();
             btn.setAttribute('aria-pressed', this.colorSpace === space ? 'true' : 'false');
             btn.addEventListener('click', () => {
@@ -349,6 +421,7 @@ export class HarmonyControls {
         lockBtn.type = 'button';
         lockBtn.className =
             'lock-toggle-btn' + (this.angleLocked ? ' active is-locked' : ' is-unlocked');
+        lockBtn.dataset.harmonyControl = 'lock';
         lockBtn.dataset.locked = this.angleLocked ? 'true' : 'false';
         lockBtn.setAttribute('aria-pressed', this.angleLocked ? 'true' : 'false');
         const lockLabelText = this.angleLocked ? copy.diagram.lockTitle : copy.diagram.unlockTitle;
@@ -360,14 +433,18 @@ export class HarmonyControls {
         lockTextSpan.textContent = this.angleLocked ? copy.diagram.locked : copy.diagram.unlocked;
         lockBtn.appendChild(lockTextSpan);
         lockBtn.addEventListener('click', () => {
+            const willRelockWithCustomHues =
+                !this.angleLocked && Array.isArray(this.customHues) && this.customHues.length > 0;
             this.setAngleLocked(!this.angleLocked);
-            this.onHarmonyApplied?.({
-                colors: this.getColors(),
-                hues: this.getHues(),
-                colorSpace: this.colorSpace,
-                angleLocked: this.angleLocked,
-                syncBackdrop: this.syncBackdrop
-            });
+            if (!willRelockWithCustomHues) {
+                this.onHarmonyApplied?.({
+                    colors: this.getColors(),
+                    hues: this.getHues(),
+                    colorSpace: this.colorSpace,
+                    angleLocked: this.angleLocked,
+                    syncBackdrop: this.syncBackdrop
+                });
+            }
         });
 
         toolbar.appendChild(spaceToggle);
@@ -389,6 +466,7 @@ export class HarmonyControls {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'harmony-btn' + (this.harmonyType === ht ? ' active' : '');
+            btn.dataset.harmonyType = ht;
             btn.setAttribute('aria-pressed', this.harmonyType === ht ? 'true' : 'false');
             btn.textContent = copy.harmony.types[ht] || ht;
             btn.addEventListener('click', () => {
@@ -408,7 +486,7 @@ export class HarmonyControls {
             id: 'harmony-hue',
             label: copy.harmony.hue,
             min: 0,
-            max: 360,
+            max: 359,
             step: 1,
             value: Math.round(this.baseHue),
             format: (v) => `${Math.round(v)}°`,
@@ -521,6 +599,8 @@ export class HarmonyControls {
         preview.className = 'harmony-swatch-strip';
         container.appendChild(preview);
         this._renderSwatchesOnly();
+
+        this._restoreFocusedControl(container, focusTarget);
     }
 
     _buildSlider({

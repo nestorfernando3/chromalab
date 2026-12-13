@@ -85,8 +85,9 @@ export class SandboxManager {
      * Render the lights list inside the panel.
      * @param {Function} onSelectLight - called with a light config when clicked
      * @param {boolean} isSandbox
+     * @param {string|null} [selectedLightId=null] - optional ID of currently selected light
      */
-    renderLightsOverview(onSelectLight, isSandbox) {
+    renderLightsOverview(onSelectLight, isSandbox, selectedLightId = null) {
         const container = document.getElementById('lights-overview-list');
         if (!container) return;
 
@@ -95,6 +96,7 @@ export class SandboxManager {
         const copy = getAppCopy(this.getLanguage());
 
         preset.lights.forEach((light) => {
+            const isSelected = Boolean(selectedLightId && light.id === selectedLightId);
             const name = localizeValue(light.name, this.getLanguage());
             const role = localizeValue(light.role, this.getLanguage());
 
@@ -116,7 +118,7 @@ export class SandboxManager {
                 {
                     type: 'button',
                     className: 'light-item-select',
-                    'aria-pressed': 'false'
+                    'aria-pressed': isSelected ? 'true' : 'false'
                 },
                 [dotEl, infoEl]
             );
@@ -150,7 +152,7 @@ export class SandboxManager {
             const item = createElement(
                 'div',
                 {
-                    className: 'light-item',
+                    className: isSelected ? 'light-item selected' : 'light-item',
                     'data-light-id': light.id
                 },
                 children

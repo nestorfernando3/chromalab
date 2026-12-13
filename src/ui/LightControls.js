@@ -129,6 +129,7 @@ export class LightControls {
 
         this.renderLightControls(light);
         this.renderLightSelector(preset, light.id);
+        this.onDiagramUpdate?.();
 
         if (shouldSwitchToMobileControls) {
             if (teachPanel?.contains(document.activeElement)) {
@@ -176,7 +177,7 @@ export class LightControls {
             if (position.y != null) lightConfig.position.y = position.y;
             lightConfig.position.z = position.z;
         }
-        this.onDiagramUpdate();
+        this.onDiagramUpdate?.();
     }
 
     /** Render the light-type pill selector */
@@ -313,6 +314,8 @@ export class LightControls {
     /** Build a labelled color-picker row */
     _makeColorRow(label, prop, initialColor) {
         const id = `ctrl-${prop}`;
+        const valId = `val-${prop}`;
+        const hexText = String(initialColor || '#ffffff').toUpperCase();
         const labelEl = createElement('label', { className: 'control-label', for: id }, [label]);
         const picker = createElement('input', {
             type: 'color',
@@ -320,7 +323,16 @@ export class LightControls {
             id,
             value: initialColor
         });
-        return createElement('div', { className: 'control-row' }, [labelEl, picker]);
+        const valueSpan = createElement(
+            'span',
+            {
+                className: 'control-value control-color-hex',
+                id: valId,
+                style: { fontVariantNumeric: 'tabular-nums' }
+            },
+            [hexText]
+        );
+        return createElement('div', { className: 'control-row' }, [labelEl, picker, valueSpan]);
     }
 
     /** Attach reactive input events to all controls */
@@ -343,22 +355,47 @@ export class LightControls {
             this.lightingSystem.updateLightPosition(lightId, axis, val);
             const cfg = preset.lights.find((l) => l.id === lightId);
             if (cfg) cfg.position[axis] = val;
-            this.onDiagramUpdate();
+            this.onDiagramUpdate?.();
         };
 
-        bindWithValueText('ctrl-intensity', 'intensity', (val) =>
-            this.lightingSystem.updateLightIntensity(lightId, val)
-        );
+        bindWithValueText('ctrl-intensity', 'intensity', (val) => {
+            this.lightingSystem.updateLightIntensity(lightId, val);
+            const cfg = preset.lights.find((l) => l.id === lightId);
+            if (cfg) cfg.intensity = val;
+            this.onDiagramUpdate?.();
+        });
         bindWithValueText('ctrl-x', 'x', updatePos('x'));
         bindWithValueText('ctrl-y', 'y', updatePos('y'));
         bindWithValueText('ctrl-z', 'z', updatePos('z'));
 
         // Color picker
         document.getElementById('ctrl-color')?.addEventListener('input', (e) => {
-            this.lightingSystem.updateLightColor(lightId, e.target.value);
+            const nextColor = e.target.value;
+            this.lightingSystem.updateLightColor(lightId, nextColor);
             const cfg = preset.lights.find((l) => l.id === lightId);
-            if (cfg) cfg.color = e.target.value;
-            this.onDiagramUpdate();
+            if (cfg) cfg.color = nextColor;
+
+            const valColor = document.getElementById('val-color');
+            if (valColor) valColor.textContent = String(nextColor).toUpperCase();
+
+            document.querySelectorAll('#light-selector .light-select-btn').forEach((btn) => {
+                if (btn.dataset.lightId === lightId) {
+                    const dot = btn.querySelector('.light-select-dot');
+                    if (dot) dot.style.backgroundColor = nextColor;
+                }
+            });
+
+            document.querySelectorAll('#lights-overview-list .light-item').forEach((item) => {
+                if (item.dataset.lightId === lightId) {
+                    const dot = item.querySelector('.light-dot');
+                    if (dot) {
+                        dot.style.backgroundColor = nextColor;
+                        dot.style.color = nextColor;
+                    }
+                }
+            });
+
+            this.onDiagramUpdate?.();
         });
 
         // Spot cone angle
@@ -400,7 +437,15 @@ export class LightControls {
             const cfg = preset.lights.find((l) => l.id === lightId);
             if (cfg) {
                 this.renderLightControls(cfg);
-                this.onDiagramUpdate();
+                const nextResetBtn = document.getElementById('btn-reset-light');
+                if (nextResetBtn && typeof nextResetBtn.focus === 'function') {
+                    try {
+                        nextResetBtn.focus({ preventScroll: true });
+                    } catch {
+                        nextResetBtn.focus();
+                    }
+                }
+                this.onDiagramUpdate?.();
             }
         });
 
