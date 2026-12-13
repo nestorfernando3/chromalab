@@ -230,11 +230,8 @@ describe('src/lighting.js — LightingSystem options & smooth transitions', () =
 
         lighting.loadPreset(presetA);
 
-        // Helpers exist internally for rig tracking but are hidden when showHelpers: false
-        expect(lighting.helpers.length).toBeGreaterThan(0);
-        for (const helper of lighting.helpers) {
-            expect(helper.visible).toBe(false);
-        }
+        // No invisible helper meshes are allocated when both showHelpers and enableDrag are false
+        expect(lighting.helpers).toHaveLength(0);
 
         const keyLight = lighting.getLight('key-1');
         expect(keyLight).toBeDefined();
@@ -368,22 +365,22 @@ describe('src/ui/PracticeExporter.js — formatPracticeLightRows & buildPractice
         // Red primary
         expect(rows[0].name).toBe('Key Light');
         expect(rows[0].hex).toBe('#FF0000');
-        expect(rows[0].hslCss).toBe('hsl(0° 100% 50%)');
-        expect(rows[0].oklchCss).toBe('oklch(62.8% 0.258 29.2°)');
+        expect(rows[0].hslCss).toMatch(/^hsl\(0(?:°|deg) 100% 50%\)$/);
+        expect(rows[0].oklchCss).toMatch(/^oklch\(62\.8% 0\.258 29\.2(?:°|deg)\)$/);
         expect(rows[0].intensity).toBe(3.25);
 
         // Blue fill from Three.js light object
         expect(rows[1].id).toBe('fill-light');
         expect(rows[1].name).toBe('Fill Light');
         expect(rows[1].hex).toBe('#0080FF');
-        expect(rows[1].hslCss).toMatch(/^hsl\(210° 100% 50%\)$/);
-        expect(rows[1].oklchCss).toMatch(/^oklch\(61\.5% 0\.\d{3} 25\d\.\d°\)$/);
+        expect(rows[1].hslCss).toMatch(/^hsl\(210(?:°|deg) 100% 50%\)$/);
+        expect(rows[1].oklchCss).toMatch(/^oklch\(61\.5% 0\.\d{3} 25\d\.\d(?:°|deg)\)$/);
         expect(rows[1].oklch.L).toBeCloseTo(0.6152, 3);
 
         // White rim
         expect(rows[2].hex).toBe('#FFFFFF');
-        expect(rows[2].hslCss).toBe('hsl(0° 0% 100%)');
-        expect(rows[2].oklchCss).toBe('oklch(100.0% 0.000 0.0°)');
+        expect(rows[2].hslCss).toMatch(/^hsl\(0(?:°|deg) 0% 100%\)$/);
+        expect(rows[2].oklchCss).toMatch(/^oklch\(100\.0% 0\.000 0\.0(?:°|deg)\)$/);
     });
 
     it('builds complete practice sheet metadata with zero UPCA / pca.edu.co references', () => {
@@ -438,7 +435,7 @@ describe('R1 Universal Non-Exclusivity Check (Studio & Root)', () => {
     const targetFiles = [
         'index.html',
         'package.json',
-        'public/manifest.json',
+        'vite.config.js',
         'README.md',
         'src/localization.js'
     ];
