@@ -24,6 +24,7 @@ const APARTMENT_COPY = {
                 'Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)'
         },
         hud: {
+            skipToMain: 'Saltar al espacio 3D',
             canvasLabel: 'Vista 3D interactiva del Apartamento 4A',
             prompt: 'Haz clic para explorar en primera persona',
             move: 'moverse',
@@ -32,7 +33,8 @@ const APARTMENT_COPY = {
             toggleSwitch: 'alternar luz',
             release: 'soltar cursor',
             loading: 'Construyendo el apartamento...',
-            switchPrompt: 'Pulsa E o haz clic para alternar {zone}'
+            switchPrompt: 'Pulsa E o haz clic para alternar {zone}',
+            switchPromptTouch: 'Toca para alternar {zone}'
         },
         touch: {
             moveLabel: 'Mover',
@@ -51,6 +53,7 @@ const APARTMENT_COPY = {
         },
         teach: {
             lessonLabel: 'Lección',
+            lessonNavAria: 'Navegación de lecciones',
             prev: 'Anterior',
             next: 'Siguiente',
             goal: 'Objetivo',
@@ -85,6 +88,19 @@ const APARTMENT_COPY = {
                 warm_cool_split: 'Contraste cálido y frío'
             },
             kelvinLabel: 'Temperatura de color (K)',
+            visionHeading: 'Simulación visual (CVD / Mono)',
+            vision: {
+                normal: 'Normal',
+                protanopia: 'Protanopia',
+                deuteranopia: 'Deuteranopia',
+                tritanopia: 'Tritanopia',
+                monochrome: 'Mono'
+            },
+            abHeading: 'Comparar iluminación (A ↔ B)',
+            abStore: 'Guardar A',
+            abUpdate: 'Actualizar A',
+            abCompare: 'Comparar A↔B',
+            abViewingA: 'Viendo A (volver a B)',
             viewpointsHeading: 'Puntos de vista',
             viewpoints: {
                 spawn: 'Entrada',
@@ -97,6 +113,19 @@ const APARTMENT_COPY = {
                 'Descarga un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para abrirlo en el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
             unityExportBtn: 'Exportar preset JSON',
             unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.'
+        },
+        announcer: {
+            lessonChanged: 'Lección {index} / {total}: {name}',
+            moodChanged: 'Ambiente aplicado: {mood}',
+            warmReset: 'Luz cálida hogar restaurada (2700K)',
+            viewpointChanged: 'Punto de vista: {viewpoint}',
+            cvdChanged: 'Simulación visual: {mode}',
+            abStored: 'Referencia de iluminación A guardada',
+            abShowingA: 'Mostrando referencia A',
+            abShowingB: 'Mostrando estado actual B',
+            zoneToggle: '{zone}: {state}',
+            zoneOn: 'encendida',
+            zoneOff: 'apagada'
         },
         zones: {
             living: {
@@ -136,6 +165,7 @@ const APARTMENT_COPY = {
                 'Export the current lighting and camera as a Unity JSON preset (optional)'
         },
         hud: {
+            skipToMain: 'Skip to 3D space',
             canvasLabel: 'Interactive 3D view of Apartment 4A',
             prompt: 'Click to explore in first person',
             move: 'move',
@@ -144,7 +174,8 @@ const APARTMENT_COPY = {
             toggleSwitch: 'toggle light',
             release: 'release cursor',
             loading: 'Building the apartment...',
-            switchPrompt: 'Press E or click to toggle {zone}'
+            switchPrompt: 'Press E or click to toggle {zone}',
+            switchPromptTouch: 'Tap to toggle {zone}'
         },
         touch: {
             moveLabel: 'Move',
@@ -163,6 +194,7 @@ const APARTMENT_COPY = {
         },
         teach: {
             lessonLabel: 'Lesson',
+            lessonNavAria: 'Lesson navigation',
             prev: 'Previous',
             next: 'Next',
             goal: 'Goal',
@@ -197,6 +229,19 @@ const APARTMENT_COPY = {
                 warm_cool_split: 'Warm-Cool Split'
             },
             kelvinLabel: 'Color temperature (K)',
+            visionHeading: 'Vision Simulation (CVD / Mono)',
+            vision: {
+                normal: 'Normal',
+                protanopia: 'Protanopia',
+                deuteranopia: 'Deuteranopia',
+                tritanopia: 'Tritanopia',
+                monochrome: 'Mono'
+            },
+            abHeading: 'Compare Lighting (A ↔ B)',
+            abStore: 'Store A',
+            abUpdate: 'Update A',
+            abCompare: 'Compare A↔B',
+            abViewingA: 'Viewing A (switch to B)',
             viewpointsHeading: 'Viewpoints',
             viewpoints: {
                 spawn: 'Entrance',
@@ -209,6 +254,19 @@ const APARTMENT_COPY = {
                 'Download a JSON preset with the rig, zones, Kelvin values, and camera pose for the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
             unityExportBtn: 'Export JSON preset',
             unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.'
+        },
+        announcer: {
+            lessonChanged: 'Lesson {index} / {total}: {name}',
+            moodChanged: 'Lighting mood applied: {mood}',
+            warmReset: 'Warm home lighting restored (2700K)',
+            viewpointChanged: 'Viewpoint: {viewpoint}',
+            cvdChanged: 'Vision simulation: {mode}',
+            abStored: 'Lighting snapshot A stored',
+            abShowingA: 'Showing snapshot A',
+            abShowingB: 'Showing current state B',
+            zoneToggle: '{zone}: {state}',
+            zoneOn: 'on',
+            zoneOff: 'off'
         },
         zones: {
             living: {

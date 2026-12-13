@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <meta name="referrer" content="no-referrer" />
     <meta
@@ -21,32 +21,68 @@
     <meta name="color-scheme" content="dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="%BASE_URL%icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <title>Apartamento 4A — Laboratorio Virtual de Color e Iluminación | ChromaLab</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="/src/apartment/apartment.css" />
   </head>
 
   <body class="apartment-mode">
-    <canvas
-      id="apartment-canvas"
-      role="img"
-      data-i18n-aria="hud.canvasLabel"
-      aria-label="Vista 3D interactiva del Apartamento 4A"
-    ></canvas>
+    <a class="apt-skip-link" href="#apt-main" data-i18n="hud.skipToMain">Saltar al espacio 3D</a>
+
+    <!-- Visually hidden linearRGB SVG filter definitions (never display:none) -->
+    <svg id="apt-cvd-filter-defs" class="apt-svg-filter-defs" aria-hidden="true">
+      <defs>
+        <filter id="cvd-protanopia" color-interpolation-filters="linearRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.152286 1.052583 -0.204868 0 0 0.114503 0.786281 0.099216 0 0 -0.003882 -0.048116 1.051998 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-deuteranopia" color-interpolation-filters="linearRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.367322 0.860646 -0.227968 0 0 0.280085 0.672501 0.047413 0 0 -0.01182 0.04294 0.968881 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-tritanopia" color-interpolation-filters="linearRGB">
+          <feColorMatrix
+            type="matrix"
+            values="1.255528 -0.076749 -0.178779 0 0 -0.078411 0.930809 0.147602 0 0 0.004733 0.691367 0.3039 0 0 0 0 0 1 0"
+          />
+        </filter>
+        <filter id="cvd-monochrome" color-interpolation-filters="linearRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"
+          />
+        </filter>
+      </defs>
+    </svg>
+
+    <div
+      id="apt-sr-announcer"
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
+
+    <main id="apt-main" class="apt-main" tabindex="-1">
+      <canvas
+        id="apartment-canvas"
+        role="img"
+        data-i18n-aria="hud.canvasLabel"
+        aria-label="Vista 3D interactiva del Apartamento 4A"
+      ></canvas>
+    </main>
 
     <div id="apt-hud">
       <!-- Top Bar -->
       <header class="apt-topbar">
         <a
           class="apt-back"
-          href="./"
+          href="%BASE_URL%"
           data-i18n-aria="header.back"
           aria-label="Volver al laboratorio"
         >
@@ -77,12 +113,7 @@
         </div>
 
         <div class="apt-topbar-actions">
-          <span
-            class="apt-render-status"
-            id="apt-render-status"
-            data-state="active"
-            aria-live="polite"
-          >
+          <span class="apt-render-status" id="apt-render-status" data-state="active">
             <span class="apt-status-dot" aria-hidden="true"></span>
             <span class="apt-status-text" data-i18n="header.renderActive">Render activo</span>
           </span>
@@ -188,7 +219,7 @@
 
       <div class="apt-crosshair" id="apt-crosshair" hidden></div>
 
-      <div class="apt-switch-prompt" id="apt-switch-prompt" hidden aria-live="polite"></div>
+      <button type="button" class="apt-switch-prompt" id="apt-switch-prompt" hidden></button>
 
       <button type="button" class="apt-prompt" id="apt-prompt" data-i18n="hud.prompt">
         Haz clic para explorar en primera persona
@@ -206,7 +237,7 @@
         <div
           class="apt-joy-pad"
           id="apt-joy-move"
-          role="application"
+          role="group"
           data-i18n-aria="touch.moveLabel"
           aria-label="Mover"
         >
@@ -219,14 +250,14 @@
         <div
           class="apt-look-pad"
           id="apt-touch-look"
-          role="application"
+          role="group"
           data-i18n-aria="touch.lookLabel"
           aria-label="Mirar"
         >
           <svg
             class="apt-look-icon"
-            width="22"
-            height="22"
+            width="20"
+            height="20"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -252,12 +283,16 @@
         id="teach-panel"
         data-snap="collapsed"
         data-active="true"
+        data-i18n-aria="panels.teachTitle"
+        aria-label="Lecciones de Color"
       >
         <div
           class="apt-sheet-handle"
           data-sheet-handle="teach-panel"
           role="button"
           tabindex="0"
+          aria-expanded="false"
+          aria-controls="apt-teach-body"
           data-i18n-aria="panels.expandAria"
           aria-label="Cambiar altura del panel"
         >
@@ -284,16 +319,18 @@
               class="apt-panel-btn"
               id="apt-teach-snap-btn"
               aria-expanded="false"
+              aria-controls="apt-teach-body"
               data-i18n-aria="panels.teachToggleAria"
+              aria-label="Colapsar o expandir panel de lecciones"
             >
               <svg
                 class="apt-chevron-icon"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.75"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
@@ -305,16 +342,20 @@
         </div>
 
         <div class="apt-panel-body" id="apt-teach-body">
-          <div class="apt-lesson-stepper">
+          <nav
+            class="apt-lesson-stepper"
+            data-i18n-aria="teach.lessonNavAria"
+            aria-label="Navegación de lecciones"
+          >
             <button type="button" class="apt-step-btn" id="apt-lesson-prev">
               <svg
                 class="apt-svg-icon"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.75"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
@@ -328,12 +369,12 @@
               <span data-i18n="teach.next">Siguiente</span>
               <svg
                 class="apt-svg-icon"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.75"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
@@ -341,7 +382,7 @@
                 <path d="m9 18 6-6-6-6" />
               </svg>
             </button>
-          </div>
+          </nav>
 
           <div class="apt-lesson-meta-row">
             <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
@@ -378,8 +419,8 @@
             <summary class="apt-capsule-summary">
               <svg
                 class="apt-svg-icon"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -396,12 +437,12 @@
               <span data-i18n="teach.capsuleHeading">Referentes y cápsula</span>
               <svg
                 class="apt-chevron-icon apt-capsule-chevron"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.75"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
@@ -436,12 +477,16 @@
         id="controls-panel"
         data-snap="collapsed"
         data-active="false"
+        data-i18n-aria="panels.controlsTitle"
+        aria-label="Zonas y Luces"
       >
         <div
           class="apt-sheet-handle"
           data-sheet-handle="controls-panel"
           role="button"
           tabindex="0"
+          aria-expanded="false"
+          aria-controls="apt-controls-body"
           data-i18n-aria="panels.expandAria"
           aria-label="Cambiar altura del panel"
         >
@@ -468,16 +513,18 @@
               class="apt-panel-btn"
               id="apt-controls-snap-btn"
               aria-expanded="false"
+              aria-controls="apt-controls-body"
               data-i18n-aria="panels.controlsToggleAria"
+              aria-label="Colapsar o expandir panel de luces"
             >
               <svg
                 class="apt-chevron-icon"
-                width="14"
-                height="14"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2"
+                stroke-width="1.75"
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
@@ -491,7 +538,13 @@
         <div class="apt-panel-body" id="apt-controls-body">
           <section class="apt-card">
             <h3 class="apt-card-label" data-i18n="controls.viewpointsHeading">Puntos de vista</h3>
-            <div class="apt-pill-grid" id="apt-viewpoints-grid">
+            <div
+              class="apt-pill-grid"
+              id="apt-viewpoints-grid"
+              role="group"
+              data-i18n-aria="controls.viewpointsHeading"
+              aria-label="Puntos de vista"
+            >
               <button
                 type="button"
                 class="apt-pill-btn active"
@@ -533,7 +586,13 @@
 
           <section class="apt-card">
             <h3 class="apt-card-label" data-i18n="controls.moodHeading">Ambientes de luz</h3>
-            <div class="apt-pill-grid" id="apt-moods-grid">
+            <div
+              class="apt-pill-grid"
+              id="apt-moods-grid"
+              role="group"
+              data-i18n-aria="controls.moodHeading"
+              aria-label="Ambientes de luz"
+            >
               <button
                 type="button"
                 class="apt-pill-btn"
@@ -574,6 +633,91 @@
           </section>
 
           <section class="apt-card">
+            <h3 class="apt-card-label" data-i18n="controls.visionHeading">
+              Simulación visual (CVD / Mono)
+            </h3>
+            <div
+              class="apt-pill-grid apt-vision-grid"
+              id="apt-vision-grid"
+              role="group"
+              data-i18n-aria="controls.visionHeading"
+              aria-label="Simulación visual (CVD / Mono)"
+            >
+              <button
+                type="button"
+                class="apt-pill-btn active"
+                data-cvd="normal"
+                aria-pressed="true"
+                data-i18n="controls.vision.normal"
+              >
+                Normal
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-cvd="monochrome"
+                aria-pressed="false"
+                data-i18n="controls.vision.monochrome"
+              >
+                Mono
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-cvd="protanopia"
+                aria-pressed="false"
+                data-i18n="controls.vision.protanopia"
+              >
+                Protanopia
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-cvd="deuteranopia"
+                aria-pressed="false"
+                data-i18n="controls.vision.deuteranopia"
+              >
+                Deuteranopia
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn apt-pill-span"
+                data-cvd="tritanopia"
+                aria-pressed="false"
+                data-i18n="controls.vision.tritanopia"
+              >
+                Tritanopia
+              </button>
+            </div>
+          </section>
+
+          <section class="apt-card">
+            <h3 class="apt-card-label" data-i18n="controls.abHeading">
+              Comparar iluminación (A ↔ B)
+            </h3>
+            <div class="apt-ab-row">
+              <button
+                type="button"
+                class="apt-secondary-btn apt-ab-store-btn"
+                id="apt-ab-store"
+                data-i18n="controls.abStore"
+              >
+                Guardar A
+              </button>
+              <button
+                type="button"
+                class="apt-secondary-btn apt-ab-compare-btn"
+                id="apt-ab-compare"
+                aria-pressed="false"
+                disabled
+                data-i18n="controls.abCompare"
+              >
+                Comparar A↔B
+              </button>
+            </div>
+          </section>
+
+          <section class="apt-card">
             <div class="apt-section-top">
               <h3 class="apt-card-label" data-i18n="controls.rigHeading">Rig de Estudio (Sala)</h3>
               <label class="apt-switch-label">
@@ -584,6 +728,7 @@
                   checked
                   role="switch"
                   data-i18n-aria="controls.rigToggle"
+                  aria-label="Activar luces de lección"
                 />
               </label>
             </div>
