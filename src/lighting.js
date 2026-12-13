@@ -7,22 +7,17 @@ import {
     Raycaster,
     Vector2,
     MathUtils,
-    SpotLight,
-    PointLight,
-    DirectionalLight,
     RectAreaLight,
-    Object3D,
     MeshBasicMaterial,
     Mesh,
     Group,
     DoubleSide,
     BufferGeometry,
     LineDashedMaterial,
-    Line,
-    Color
+    Line
 } from 'three';
+import { LightingCore } from './lighting-core.js';
 import { localizeValue } from './runtime.js';
-import { easeOutCubic } from './utils/math.js';
 
 let rectAreaSupportPromise = null;
 let rectAreaInitialized = false;
@@ -51,14 +46,27 @@ function ensureRectAreaLightSupport() {
     return rectAreaSupportPromise;
 }
 
-const MAX_SHADOW_CASTING_LIGHTS = 2;
-
 const sharedGeometries = {
     sphere: new SphereGeometry(0.15, 16, 16),
     ring: new RingGeometry(0.22, 0.26, 32),
     arrow: new ConeGeometry(0.05, 0.12, 4),
     hitbox: new SphereGeometry(0.5, 12, 12)
 };
+
+const sharedGeometrySet = new Set(Object.values(sharedGeometries));
+
+const sharedMaterials = {
+    hitbox: new MeshBasicMaterial({ visible: false }),
+    arrow: new MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.6
+    })
+};
+
+const sharedMaterialSet = new Set(Object.values(sharedMaterials));
+
+const UP_VECTOR = new Vector3(0, 1, 0);
 
 const DRAG_CLAMP_XZ = 4;
 const DRAG_MAX_DISTANCE = 5;
@@ -68,31 +76,19 @@ function makeBilingualLabel(esText, enText) {
     return { es: esText, en: enText };
 }
 
-export class LightingSystem {
+export class LightingSystem extends LightingCore {
     constructor(scene, camera, renderer, options = {}) {
-        this.scene = scene;
-        this.camera = camera;
-        this.renderer = renderer;
-        this.target = options.target
-            ? new Vector3(options.target.x, options.target.y, options.target.z)
-            : new Vector3(0, 1.6, 0);
+        super(scene, camera, renderer, options);
+
         this.enableDrag = options.enableDrag !== false;
         this.showHelpers = options.showHelpers !== false;
-        this.shadowSize = typeof options.shadowSize === 'number' ? options.shadowSize : null;
-        this.maxShadowLights =
-            typeof options.maxShadowLights === 'number'
-                ? options.maxShadowLights
-                : MAX_SHADOW_CASTING_LIGHTS;
 
-        this.lights = [];
-        this.helpers = [];
-        this.lightObjects = new Map();
         this.helperMap = new Map();
-        this.ambientLight = null;
-
-        // Transition state
-        this.isTransitioning = false;
-        this._transitionState = null;
+        this._hitboxMeshes = [];
+        this._visibleHitboxes = [];
+        this._raycastResults = [];
+        this._cachedRect = null;
+        this._isHoveringHelper = false;
 
         // Drag state
         this.isDragging = false;
@@ -111,11 +107,14 @@ export class LightingSystem {
         this.onLightDragStart = null;
         this.onLightDrag = null;
         this.onLightDragEnd = null;
-        this.onChange = null;
 
         if (this.enableDrag && this.renderer?.domElement) {
             this.setupDragControls();
         }
+    }
+
+    invalidateCanvasRect() {
+        this._cachedRect = null;
     }
 
     setupDragControls() {
@@ -131,18 +130,26 @@ export class LightingSystem {
         const onPointerMove = (e) => this.onPointerMove(e);
         const onPointerUp = (e) => this.onPointerUp(e);
         const onPointerCancel = (e) => this.onPointerCancel(e);
+        const onPointerEnter = () => this.invalidateCanvasRect();
+        const onWindowResize = () => this.invalidateCanvasRect();
 
         this._dragBoundHandlers = {
             onPointerDown,
             onPointerMove,
             onPointerUp,
-            onPointerCancel
+            onPointerCancel,
+            onPointerEnter,
+            onWindowResize
         };
 
         canvas.addEventListener('pointerdown', onPointerDown, { capture: true, signal });
         canvas.addEventListener('pointermove', onPointerMove, { signal });
         canvas.addEventListener('pointerup', onPointerUp, { signal });
         canvas.addEventListener('pointercancel', onPointerCancel, { signal });
+        canvas.addEventListener('pointerenter', onPointerEnter, { signal });
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', onWindowResize, { signal });
+        }
     }
 
     _teardownDragControls() {
@@ -156,13 +163,26 @@ export class LightingSystem {
             canvas.removeEventListener('pointermove', this._dragBoundHandlers.onPointerMove);
             canvas.removeEventListener('pointerup', this._dragBoundHandlers.onPointerUp);
             canvas.removeEventListener('pointercancel', this._dragBoundHandlers.onPointerCancel);
+            canvas.removeEventListener('pointerenter', this._dragBoundHandlers.onPointerEnter);
             canvas.classList?.remove('light-draggable');
         }
+        if (
+            this._dragBoundHandlers?.onWindowResize &&
+            typeof window !== 'undefined' &&
+            typeof window.removeEventListener === 'function'
+        ) {
+            window.removeEventListener('resize', this._dragBoundHandlers.onWindowResize);
+        }
+        this._isHoveringHelper = false;
+        this._cachedRect = null;
         this._dragBoundHandlers = null;
     }
 
     updateMouse(e) {
-        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (!this._cachedRect || !this._cachedRect.width || !this._cachedRect.height) {
+            this._cachedRect = this.renderer.domElement.getBoundingClientRect();
+        }
+        const rect = this._cachedRect;
         this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     }
@@ -170,11 +190,22 @@ export class LightingSystem {
     getHelpersUnderMouse() {
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
-        const helperMeshes = this.helpers
-            .filter((h) => h.userData.type === 'helper' && h.visible)
-            .flatMap((h) => h.children);
+        const visibleHitboxes = this._visibleHitboxes;
+        visibleHitboxes.length = 0;
+        for (let i = 0; i < this._hitboxMeshes.length; i++) {
+            const hitbox = this._hitboxMeshes[i];
+            if (hitbox.parent?.visible && hitbox.visible) {
+                visibleHitboxes.push(hitbox);
+            }
+        }
 
-        return this.raycaster.intersectObjects(helperMeshes, true);
+        const results = this._raycastResults;
+        results.length = 0;
+        if (visibleHitboxes.length === 0) {
+            return results;
+        }
+
+        return this.raycaster.intersectObjects(visibleHitboxes, false, results);
     }
 
     onPointerDown(e) {
@@ -219,7 +250,7 @@ export class LightingSystem {
         this.draggedLight = light;
         this._dragOriginalPosition = light.position.clone();
 
-        this.dragPlane.setFromNormalAndCoplanarPoint(new Vector3(0, 1, 0), light.position);
+        this.dragPlane.setFromNormalAndCoplanarPoint(UP_VECTOR, light.position);
 
         if (typeof document !== 'undefined') {
             document.body.classList.add('dragging-light');
@@ -256,11 +287,15 @@ export class LightingSystem {
 
             this.updateMouse(e);
             const intersects = this.getHelpersUnderMouse();
-            const canvas = this.renderer?.domElement;
-            if (intersects.length > 0) {
-                canvas?.classList?.add('light-draggable');
-            } else {
-                canvas?.classList?.remove('light-draggable');
+            const isHovering = intersects.length > 0;
+            if (isHovering !== this._isHoveringHelper) {
+                this._isHoveringHelper = isHovering;
+                const canvas = this.renderer?.domElement;
+                if (isHovering) {
+                    canvas?.classList?.add('light-draggable');
+                } else {
+                    canvas?.classList?.remove('light-draggable');
+                }
             }
         }
     }
@@ -473,14 +508,17 @@ export class LightingSystem {
 
     disposeNode(node) {
         if (!node) return;
-        const isSharedGeometry = Object.values(sharedGeometries).includes(node.geometry);
-        if (node.geometry && !isSharedGeometry) {
+        if (node.geometry && !sharedGeometrySet.has(node.geometry)) {
             node.geometry.dispose();
         }
         if (node.material) {
             if (Array.isArray(node.material)) {
-                node.material.forEach((m) => m.dispose());
-            } else {
+                node.material.forEach((m) => {
+                    if (m && !sharedMaterialSet.has(m)) {
+                        m.dispose();
+                    }
+                });
+            } else if (!sharedMaterialSet.has(node.material)) {
                 node.material.dispose();
             }
         }
@@ -492,17 +530,29 @@ export class LightingSystem {
         }
     }
 
-    removeLight(name) {
-        const light = this.lightObjects.get(name);
-        if (!light) return false;
+    _createLightObject(type, config) {
+        if (type === 'rect') {
+            const rectWidth = typeof config.width === 'number' ? config.width : 2;
+            const rectHeight = typeof config.height === 'number' ? config.height : 1.5;
+            return new RectAreaLight(config.color, config.intensity, rectWidth, rectHeight);
+        }
+        return super._createLightObject(type, config);
+    }
 
+    _onLightCreated(light, type, color) {
+        if (this.showHelpers || this.enableDrag) {
+            this.createLightHelper(light, type, color);
+        }
+
+        if (light.isRectAreaLight) {
+            this._initRectAreaSupportForLight(light);
+        }
+    }
+
+    _onBeforeRemoveLight(name, light) {
         if (this.isDragging && this.draggedLight === light) {
             this.endDrag();
         }
-
-        if (light.target) this.scene.remove(light.target);
-        this.scene.remove(light);
-        if (typeof light.dispose === 'function') light.dispose();
 
         const helperData = this.helperMap.get(name);
         if (helperData) {
@@ -513,48 +563,40 @@ export class LightingSystem {
             this.helpers = this.helpers.filter(
                 (h) => h !== helperData.group && h !== helperData.line
             );
+            if (helperData.hitbox) {
+                const idx = this._hitboxMeshes.indexOf(helperData.hitbox);
+                if (idx !== -1) this._hitboxMeshes.splice(idx, 1);
+            }
             this.helperMap.delete(name);
         }
-
-        this.lights = this.lights.filter((l) => l !== light);
-        this.lightObjects.delete(name);
-        if (this.onChange) this.onChange();
-        return true;
     }
 
-    clearLights() {
+    _onClearLights() {
         if (this.isDragging) {
             this.endDrag();
         }
-        this.isTransitioning = false;
-        this._transitionState = null;
 
-        this.lights.forEach((light) => {
-            if (light.target) this.scene.remove(light.target);
-            this.scene.remove(light);
-            if (typeof light.dispose === 'function') light.dispose();
-        });
         this.helpers.forEach((helper) => {
             this.scene.remove(helper);
             this.disposeNode(helper);
         });
-        this.lights = [];
         this.helpers = [];
-        this.lightObjects.clear();
         this.helperMap.clear();
-        if (this.onChange) this.onChange();
-    }
-
-    _countShadowCastingLights() {
-        let count = 0;
-        for (const l of this.lights) {
-            if (l.castShadow) count++;
+        this._hitboxMeshes.length = 0;
+        this._visibleHitboxes.length = 0;
+        this._raycastResults.length = 0;
+        if (this._isHoveringHelper) {
+            this._isHoveringHelper = false;
+            this.renderer?.domElement?.classList?.remove('light-draggable');
         }
-        return count;
     }
 
-    _canCastShadow() {
-        return this._countShadowCastingLights() < this.maxShadowLights;
+    _onRekeyLight(oldKey, newKey) {
+        const helperData = this.helperMap.get(oldKey);
+        if (helperData) {
+            this.helperMap.delete(oldKey);
+            this.helperMap.set(newKey, helperData);
+        }
     }
 
     _initRectAreaSupportForLight(light) {
@@ -576,116 +618,6 @@ export class LightingSystem {
         return promise;
     }
 
-    createLight(config) {
-        const { type, name, position, intensity, color, enabled } = config;
-        const key = config.id || (typeof name === 'string' ? name : localizeValue(name, 'es'));
-
-        let light;
-
-        switch (type) {
-            case 'key': {
-                const coneAngleDeg = typeof config.coneAngle === 'number' ? config.coneAngle : 45;
-                light = new SpotLight(
-                    color,
-                    intensity,
-                    0,
-                    (coneAngleDeg * Math.PI) / 180,
-                    0.5,
-                    1.5
-                );
-                const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
-                light.castShadow = shouldCastShadow;
-                if (shouldCastShadow) {
-                    const shadowSize =
-                        this.shadowSize ??
-                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
-                    light.shadow.mapSize.width = shadowSize;
-                    light.shadow.mapSize.height = shadowSize;
-                    light.shadow.camera.near = 0.5;
-                    light.shadow.camera.far = 20;
-                    light.shadow.bias = -0.0001;
-                    light.shadow.radius = 4;
-                }
-                break;
-            }
-
-            case 'directional': {
-                light = new DirectionalLight(color, intensity);
-                const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
-                light.castShadow = shouldCastShadow;
-                if (shouldCastShadow) {
-                    const shadowSize =
-                        this.shadowSize ??
-                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
-                    light.shadow.mapSize.width = shadowSize;
-                    light.shadow.mapSize.height = shadowSize;
-                    light.shadow.camera.near = 0.5;
-                    light.shadow.camera.far = 20;
-                    light.shadow.camera.left = -4;
-                    light.shadow.camera.right = 4;
-                    light.shadow.camera.top = 4;
-                    light.shadow.camera.bottom = -4;
-                    light.shadow.bias = -0.0005;
-                }
-                break;
-            }
-
-            case 'fill':
-                light = new PointLight(color, intensity, 0, 1.8);
-                light.castShadow = false;
-                break;
-
-            case 'rim':
-            case 'back':
-                light = new SpotLight(color, intensity, 0, Math.PI / 3, 0.3, 1.5);
-                light.castShadow = false;
-                break;
-
-            case 'rect': {
-                const rectWidth = typeof config.width === 'number' ? config.width : 2;
-                const rectHeight = typeof config.height === 'number' ? config.height : 1.5;
-                light = new RectAreaLight(color, intensity, rectWidth, rectHeight);
-                break;
-            }
-
-            default:
-                light = new PointLight(color, intensity, 0, 2);
-        }
-
-        light.position.set(position.x, position.y, position.z);
-        light.name = key;
-        light.userData.type = type;
-        light.userData.config = config;
-        light.userData.key = key;
-        light.userData.displayName = name;
-        light.userData.originalPosition = { x: position.x, y: position.y, z: position.z };
-        light.userData.enabled = enabled !== false;
-        light.visible = enabled !== false;
-
-        if (light.target) {
-            const target = new Object3D();
-            target.position.copy(this.target);
-            this.scene.add(target);
-            light.target = target;
-        }
-
-        this.scene.add(light);
-        this.lights.push(light);
-        this.lightObjects.set(key, light);
-
-        if (this.showHelpers || this.enableDrag) {
-            this.createLightHelper(light, type, color);
-        }
-
-        if (light.isRectAreaLight) {
-            this._initRectAreaSupportForLight(light);
-        }
-
-        if (this.onChange) this.onChange();
-
-        return light;
-    }
-
     createLightHelper(light, type, color) {
         const helperGroup = new Group();
 
@@ -697,8 +629,7 @@ export class LightingSystem {
         const sphere = new Mesh(sharedGeometries.sphere, sphereMat);
         helperGroup.add(sphere);
 
-        const hitboxMat = new MeshBasicMaterial({ visible: false });
-        const hitbox = new Mesh(sharedGeometries.hitbox, hitboxMat);
+        const hitbox = new Mesh(sharedGeometries.hitbox, sharedMaterials.hitbox);
         helperGroup.add(hitbox);
 
         const ringMat = new MeshBasicMaterial({
@@ -711,12 +642,6 @@ export class LightingSystem {
         helperGroup.add(ring);
 
         const arrowsGroup = new Group();
-        const arrowMat = new MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.6
-        });
-
         const directions = [
             { pos: [0.35, 0, 0], rot: [0, 0, -Math.PI / 2] },
             { pos: [-0.35, 0, 0], rot: [0, 0, Math.PI / 2] },
@@ -725,7 +650,7 @@ export class LightingSystem {
         ];
 
         directions.forEach((d) => {
-            const arrow = new Mesh(sharedGeometries.arrow, arrowMat);
+            const arrow = new Mesh(sharedGeometries.arrow, sharedMaterials.arrow);
             arrow.position.set(...d.pos);
             arrow.rotation.set(...d.rot);
             arrowsGroup.add(arrow);
@@ -758,7 +683,8 @@ export class LightingSystem {
         this.scene.add(helperGroup);
         this.scene.add(line);
         this.helpers.push(helperGroup, line);
-        this.helperMap.set(light.name, { group: helperGroup, line });
+        this._hitboxMeshes.push(hitbox);
+        this.helperMap.set(light.name, { group: helperGroup, line, hitbox });
     }
 
     _syncHelperColor(light, color) {
@@ -855,6 +781,9 @@ export class LightingSystem {
                     }
                 }
             });
+        } else if (this._isHoveringHelper) {
+            this._isHoveringHelper = false;
+            this.renderer?.domElement?.classList?.remove('light-draggable');
         }
         this.helpers.forEach((helper) => {
             if (helper.userData.light) {
@@ -864,241 +793,6 @@ export class LightingSystem {
         if (this.onChange) this.onChange();
     }
 
-    loadPreset(preset) {
-        this.clearLights();
-        (preset.lights || []).forEach((lightConfig) => {
-            this.createLight(lightConfig);
-        });
-        if (this.onChange) this.onChange();
-    }
-
-    _rekeyLight(oldKey, newKey, config) {
-        const light = this.lightObjects.get(oldKey);
-        if (!light) return;
-        this.lightObjects.delete(oldKey);
-        light.name = newKey;
-        light.userData.key = newKey;
-        light.userData.config = config;
-        light.userData.displayName = config.name;
-        light.userData.originalPosition = {
-            x: config.position.x,
-            y: config.position.y,
-            z: config.position.z
-        };
-        light.userData.enabled = config.enabled !== false;
-        light.visible = config.enabled !== false;
-        this.lightObjects.set(newKey, light);
-
-        const helperData = this.helperMap.get(oldKey);
-        if (helperData) {
-            this.helperMap.delete(oldKey);
-            this.helperMap.set(newKey, helperData);
-        }
-    }
-
-    /**
-     * Smoothly transition lights to a new preset over durationMs.
-     * Falls back to synchronous loadPreset when durationMs <= 0 or no active lights exist.
-     */
-    transitionToPreset(preset, durationMs = 450) {
-        const targetConfigs = preset?.lights || [];
-        if (durationMs <= 0 || this.lights.length === 0 || targetConfigs.length === 0) {
-            this.loadPreset(preset);
-            return;
-        }
-
-        const compatibleBucket = (type) => {
-            if (type === 'rim' || type === 'back') return 'rim_back';
-            return type;
-        };
-
-        const available = [...this.lights];
-        const matchedEntries = [];
-
-        // Pass 1: exact ID match; Pass 2: compatible type match
-        const targetToOld = new Map();
-        targetConfigs.forEach((cfg, idx) => {
-            const key =
-                cfg.id || (typeof cfg.name === 'string' ? cfg.name : localizeValue(cfg.name, 'es'));
-            const exactIdx = available.findIndex((l) => l.name === key);
-            if (exactIdx !== -1) {
-                targetToOld.set(idx, available.splice(exactIdx, 1)[0]);
-            }
-        });
-        targetConfigs.forEach((cfg, idx) => {
-            if (targetToOld.has(idx)) return;
-            const bucket = compatibleBucket(cfg.type);
-            const typeIdx = available.findIndex(
-                (l) => compatibleBucket(l.userData.type) === bucket
-            );
-            if (typeIdx !== -1) {
-                targetToOld.set(idx, available.splice(typeIdx, 1)[0]);
-            }
-        });
-
-        // Remove unmatched leftover lights
-        available.forEach((leftover) => {
-            this.removeLight(leftover.name);
-        });
-
-        targetConfigs.forEach((cfg, idx) => {
-            const key =
-                cfg.id || (typeof cfg.name === 'string' ? cfg.name : localizeValue(cfg.name, 'es'));
-            const existing = targetToOld.get(idx);
-
-            if (existing) {
-                if (existing.name !== key) {
-                    this._rekeyLight(existing.name, key, cfg);
-                } else {
-                    existing.userData.config = cfg;
-                    existing.userData.displayName = cfg.name;
-                    existing.userData.originalPosition = { ...cfg.position };
-                    existing.userData.enabled = cfg.enabled !== false;
-                    existing.visible = cfg.enabled !== false;
-                }
-
-                matchedEntries.push({
-                    light: existing,
-                    fromColor: existing.color.clone(),
-                    toColor: new Color(cfg.color),
-                    fromIntensity: existing.intensity,
-                    toIntensity: cfg.intensity,
-                    fromPosition: existing.position.clone(),
-                    toPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
-                    targetConfig: cfg
-                });
-            } else {
-                const created = this.createLight({ ...cfg, intensity: 0 });
-                created.userData.config = cfg;
-                matchedEntries.push({
-                    light: created,
-                    fromColor: new Color(cfg.color),
-                    toColor: new Color(cfg.color),
-                    fromIntensity: 0,
-                    toIntensity: cfg.intensity,
-                    fromPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
-                    toPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
-                    targetConfig: cfg
-                });
-            }
-        });
-
-        this._transitionState = {
-            elapsedMs: 0,
-            durationMs,
-            entries: matchedEntries
-        };
-        this.isTransitioning = true;
-        if (this.onChange) this.onChange();
-    }
-
-    /**
-     * Advance active light transition by dt seconds.
-     * @param {number} dt Delta time in seconds
-     * @returns {boolean} True if still transitioning
-     */
-    updateTransition(dt) {
-        if (!this.isTransitioning || !this._transitionState) return false;
-        const safeDt = Math.max(Number(dt) || 0, 0);
-        this._transitionState.elapsedMs += safeDt * 1000;
-
-        const rawT = Math.min(
-            1,
-            this._transitionState.elapsedMs / this._transitionState.durationMs
-        );
-        const eased = easeOutCubic(rawT);
-
-        for (const entry of this._transitionState.entries) {
-            const {
-                light,
-                fromColor,
-                toColor,
-                fromIntensity,
-                toIntensity,
-                fromPosition,
-                toPosition
-            } = entry;
-            light.color.copy(fromColor).lerp(toColor, eased);
-            light.intensity = MathUtils.lerp(fromIntensity, toIntensity, eased);
-            light.position.copy(fromPosition).lerp(toPosition, eased);
-            this._syncHelperColor(light, light.color);
-        }
-
-        this.updateHelpers();
-
-        if (rawT >= 1) {
-            this.isTransitioning = false;
-            this._transitionState = null;
-            return false;
-        }
-        return true;
-    }
-
-    update(dt) {
-        return this.updateTransition(dt);
-    }
-
-    getLight(name) {
-        return this.lightObjects.get(name);
-    }
-
-    updateLightIntensity(name, intensity) {
-        const light = this.getLight(name);
-        if (light) {
-            light.intensity = intensity;
-            if (light.userData.config) {
-                light.userData.config.intensity = intensity;
-            }
-            if (this.onChange) this.onChange();
-        }
-    }
-
-    updateLightColor(name, color) {
-        const light = this.getLight(name);
-        if (light) {
-            light.color.set(color);
-            if (light.userData.config) {
-                light.userData.config.color = color;
-            }
-            this._syncHelperColor(light, color);
-            if (this.onChange) this.onChange();
-        }
-    }
-
-    updateLightPosition(name, axis, value) {
-        const light = this.getLight(name);
-        if (light) {
-            light.position[axis] = value;
-            if (light.userData.config?.position) {
-                light.userData.config.position[axis] = value;
-            }
-            this.updateHelpers();
-            if (this.onChange) this.onChange();
-        }
-    }
-
-    toggleLight(name, enabled) {
-        const light = this.getLight(name);
-        if (light) {
-            light.visible = enabled;
-            light.userData.enabled = enabled;
-            if (light.userData.config) {
-                light.userData.config.enabled = enabled;
-            }
-            this.updateHelpers();
-            if (this.onChange) this.onChange();
-        }
-    }
-
-    setAmbientLight(light) {
-        this.ambientLight = light;
-        if (this.onChange) this.onChange();
-    }
-
-    getLights() {
-        return this.lights;
-    }
-
     dispose() {
         this.endDrag();
         if (this._dragTimeout) {
@@ -1106,6 +800,6 @@ export class LightingSystem {
             this._dragTimeout = null;
         }
         this._teardownDragControls();
-        this.clearLights();
+        super.dispose();
     }
 }

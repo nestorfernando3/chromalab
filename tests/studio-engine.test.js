@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 
+import { LightingCore } from '../src/lighting-core.js';
 import { LightingSystem } from '../src/lighting.js';
 import {
     ModelManager,
@@ -11,11 +12,12 @@ import {
     disposeMaterial,
     disposeObject3D,
     setBackdropColor,
-    resolveAssetUrl
+    resolveAssetUrl,
+    createPortraitModel
 } from '../src/model.js';
 import * as modelModule from '../src/model.js';
 import { appEvents } from '../src/utils/events.js';
-import { createStudioRenderController } from '../main.js';
+import { createStudioRenderController, wireStudioPwa } from '../main.js';
 
 const ROOT_DIR = process.cwd();
 
@@ -1299,5 +1301,549 @@ describe('Wave 3 Deep Coverage — Render Controller Zombie-rAF Guard & Lighting
         expect(dup.name).toEqual({ es: 'Principal Copia', en: 'Key Copy' });
 
         lighting.dispose();
+    });
+});
+
+describe('Wave 4 W4-02 — LightingCore Split, Zero-Alloc Hover Raycast, Studio On-Demand Shadows, Lazy PWA & ModelManager Fixes', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it('splits LightingCore without drag, helpers, sandbox, sharedGeometries, or RectAreaLight and extends it in LightingSystem', () => {
+        const coreSrc = readFileSync(resolve(ROOT_DIR, 'src/lighting-core.js'), 'utf8');
+        expect(coreSrc).not.toMatch(/\bsetupDragControls\b/);
+        expect(coreSrc).not.toMatch(/\bcreateLightHelper\b/);
+        expect(coreSrc).not.toMatch(/\bduplicateLight\b/);
+        expect(coreSrc).not.toMatch(/\baddFreeLight\b/);
+        expect(coreSrc).not.toMatch(/\bsharedGeometries\b/);
+        expect(coreSrc).not.toMatch(/\bRectAreaLight\b/);
+        expect(coreSrc).not.toMatch(/\bRaycaster\b/);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = createMockRenderer();
+
+        const core = new LightingCore(scene, camera, renderer, { shadowSize: 1024 });
+        expect(core.enableDrag).toBe(false);
+        expect(core.showHelpers).toBe(false);
+        expect(core.helpers).toEqual([]);
+        expect(core.shadowSize).toBe(1024);
+
+        const onChange = vi.fn();
+        core.onChange = onChange;
+
+        core.loadPreset({
+            id: 'core-test',
+            lights: [
+                {
+                    id: 'k1',
+                    name: 'Key',
+                    type: 'key',
+                    position: { x: 2, y: 3, z: 2 },
+                    intensity: 2,
+                    color: '#ffaa88'
+                },
+                {
+                    id: 'f1',
+                    name: 'Fill',
+                    type: 'fill',
+                    position: { x: -2, y: 2, z: 2 },
+                    intensity: 1,
+                    color: '#88aaff'
+                }
+            ]
+        });
+
+        expect(core.getLights()).toHaveLength(2);
+        expect(core.getLight('k1')).toBeInstanceOf(THREE.SpotLight);
+        expect(core.getLight('f1')).toBeInstanceOf(THREE.PointLight);
+
+        core.updateLightIntensity('k1', 3.5);
+        expect(core.getLight('k1').intensity).toBe(3.5);
+        core.updateLightColor('k1', '#00ff00');
+        expect(core.getLight('k1').color.getHexString()).toBe('00ff00');
+        core.updateLightPosition('k1', 'x', -1.5);
+        expect(core.getLight('k1').position.x).toBe(-1.5);
+        core.toggleLight('f1', false);
+        expect(core.getLight('f1').visible).toBe(false);
+
+        core.transitionToPreset(
+            {
+                id: 'core-test-2',
+                lights: [
+                    {
+                        id: 'k1',
+                        name: 'Key',
+                        type: 'key',
+                        position: { x: 0, y: 3, z: 2 },
+                        intensity: 1,
+                        color: '#ffffff'
+                    }
+                ]
+            },
+            200
+        );
+        expect(core.isTransitioning).toBe(true);
+        core.updateTransition(0.25);
+        expect(core.isTransitioning).toBe(false);
+        expect(core.getLights()).toHaveLength(1);
+
+        core.dispose();
+        expect(core.getLights()).toHaveLength(0);
+
+        const full = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+        expect(full).toBeInstanceOf(LightingCore);
+        full.dispose();
+    });
+
+    it('optimizes hover raycast: hitbox-only non-recursive raycast, cached rect, transition-only classList toggle & shared immutable materials', () => {
+        const lightingSrc = readFileSync(resolve(ROOT_DIR, 'src/lighting.js'), 'utf8');
+        expect(lightingSrc).not.toMatch(/\.flatMap\(/);
+        expect(lightingSrc).not.toMatch(/setFromNormalAndCoplanarPoint\(\s*new Vector3/);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 800 / 600, 0.1, 100);
+        camera.position.set(0, 2, 6);
+        camera.lookAt(0, 1.6, 0);
+        camera.updateMatrixWorld();
+
+        const canvas = createMockCanvas();
+        const rectSpy = vi.fn(() => ({ left: 0, top: 0, width: 800, height: 600 }));
+        canvas.getBoundingClientRect = rectSpy;
+        const renderer = createMockRenderer(canvas);
+
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: true,
+            showHelpers: true
+        });
+
+        lighting.loadPreset({
+            id: 'triadic',
+            lights: [
+                {
+                    id: 'l1',
+                    name: 'L1',
+                    type: 'key',
+                    position: { x: 2, y: 3, z: 2 },
+                    intensity: 2,
+                    color: '#ff0000'
+                },
+                {
+                    id: 'l2',
+                    name: 'L2',
+                    type: 'fill',
+                    position: { x: -2, y: 2, z: 2 },
+                    intensity: 1,
+                    color: '#00ff00'
+                },
+                {
+                    id: 'l3',
+                    name: 'L3',
+                    type: 'rim',
+                    position: { x: 0, y: 3, z: -2 },
+                    intensity: 1.5,
+                    color: '#0000ff'
+                }
+            ]
+        });
+
+        // Shared immutable hitboxMat and arrowMat across helpers, protected from disposeNode
+        const h1 = lighting.helperMap.get('l1').group;
+        const h2 = lighting.helperMap.get('l2').group;
+        const hitbox1 = h1.children[1];
+        const hitbox2 = h2.children[1];
+        expect(hitbox1.material).toBe(hitbox2.material);
+
+        const arrowMat1 = h1.userData.arrows.children[0].material;
+        const arrowMat2 = h2.userData.arrows.children[0].material;
+        expect(arrowMat1).toBe(arrowMat2);
+
+        const hitboxMatDispose = vi.spyOn(hitbox1.material, 'dispose');
+        const arrowMatDispose = vi.spyOn(arrowMat1, 'dispose');
+
+        // Hitbox-only non-recursive raycasting into reusable results buffer
+        const intersectSpy = vi.spyOn(lighting.raycaster, 'intersectObjects');
+        const firstResults = lighting.getHelpersUnderMouse();
+        expect(intersectSpy).toHaveBeenCalledTimes(1);
+        const [targets, recursive, targetBuf] = intersectSpy.mock.calls[0];
+        expect(recursive).toBe(false);
+        expect(targets).toHaveLength(3);
+        expect(targetBuf).toBe(firstResults);
+
+        // Hiding a light excludes its hitbox from raycasting
+        lighting.toggleLight('l2', false);
+        const secondResults = lighting.getHelpersUnderMouse();
+        expect(secondResults).toBe(firstResults);
+        expect(intersectSpy.mock.calls[1][0]).toHaveLength(2);
+        lighting.toggleLight('l2', true);
+
+        // Cached canvas rect across repeated pointermoves, invalidated on pointerenter
+        rectSpy.mockClear();
+        const hitHelper = [{ object: hitbox1 }];
+        const helpersSpy = vi.spyOn(lighting, 'getHelpersUnderMouse').mockReturnValue(hitHelper);
+        canvas.classList.add.mockClear();
+        canvas.classList.remove.mockClear();
+
+        for (let i = 0; i < 5; i++) {
+            canvas.dispatch('pointermove', {
+                pointerType: 'mouse',
+                buttons: 0,
+                clientX: 400 + i,
+                clientY: 300
+            });
+        }
+        expect(rectSpy).toHaveBeenCalledTimes(1);
+        expect(canvas.classList.add).toHaveBeenCalledTimes(1);
+        expect(canvas.classList.remove).not.toHaveBeenCalled();
+
+        // Transition out of hover -> removes class exactly once across repeated moves
+        helpersSpy.mockReturnValue([]);
+        for (let i = 0; i < 5; i++) {
+            canvas.dispatch('pointermove', {
+                pointerType: 'mouse',
+                buttons: 0,
+                clientX: 10 + i,
+                clientY: 10
+            });
+        }
+        expect(canvas.classList.remove).toHaveBeenCalledTimes(1);
+
+        // pointerenter invalidates cached rect
+        canvas.dispatch('pointerenter', {});
+        canvas.dispatch('pointermove', {
+            pointerType: 'mouse',
+            buttons: 0,
+            clientX: 20,
+            clientY: 20
+        });
+        expect(rectSpy).toHaveBeenCalledTimes(2);
+
+        // Removing a light & disposing preserves shared hitbox/arrow materials
+        lighting.removeLight('l3');
+        expect(hitboxMatDispose).not.toHaveBeenCalled();
+        expect(arrowMatDispose).not.toHaveBeenCalled();
+
+        lighting.dispose();
+        expect(hitboxMatDispose).not.toHaveBeenCalled();
+        expect(arrowMatDispose).not.toHaveBeenCalled();
+    });
+
+    it('enables on-demand shadows in Studio render controller and lazy-loads PWA outside embed mode', async () => {
+        const mainSrc = readFileSync(resolve(ROOT_DIR, 'main.js'), 'utf8');
+        expect(mainSrc).toMatch(/shadowMap\.autoUpdate\s*=\s*false/);
+        expect(mainSrc).toMatch(/preserveDrawingBuffer:\s*true/);
+        expect(mainSrc).not.toMatch(/^import\s+.*from\s+['"]\.\/src\/pwa\.js['"]/m);
+        expect(mainSrc).toMatch(/import\(['"]\.\/src\/pwa\.js['"]\)/);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const canvas = createMockCanvas();
+        const renderer = createMockRenderer(canvas);
+        renderer.shadowMap.autoUpdate = true;
+        renderer.shadowMap.needsUpdate = false;
+
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+        lighting.loadPreset({
+            id: 'p1',
+            lights: [
+                {
+                    id: 'k1',
+                    name: 'Key',
+                    type: 'key',
+                    position: { x: 2, y: 3, z: 2 },
+                    intensity: 2,
+                    color: '#ffffff'
+                }
+            ]
+        });
+
+        const controlListeners = new Map();
+        const controls = {
+            enabled: true,
+            addEventListener: vi.fn((type, fn) => {
+                if (!controlListeners.has(type)) controlListeners.set(type, new Set());
+                controlListeners.get(type).add(fn);
+            }),
+            removeEventListener: vi.fn((type, fn) => {
+                controlListeners.get(type)?.delete(fn);
+            }),
+            emit(type) {
+                for (const fn of controlListeners.get(type) || []) fn();
+            },
+            update: vi.fn()
+        };
+
+        const rafQueue = new Map();
+        let nextId = 1;
+        const winTarget = Object.assign(createMockCanvas(), {
+            innerWidth: 1024,
+            innerHeight: 768,
+            devicePixelRatio: 1
+        });
+        const docTarget = Object.assign(createMockCanvas(), { hidden: false });
+
+        const controller = createStudioRenderController({
+            scene,
+            camera,
+            renderer,
+            controls,
+            lightingSystem: lighting,
+            canvas,
+            win: winTarget,
+            doc: docTarget,
+            requestFrame: (cb) => {
+                const id = nextId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame: (id) => rafQueue.delete(id)
+        });
+
+        expect(renderer.shadowMap.autoUpdate).toBe(false);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+
+        // Simulate Three.js clearing needsUpdate after initial shadow pass
+        renderer.shadowMap.needsUpdate = false;
+
+        // Pure OrbitControls change renders WITHOUT invalidating shadows
+        controls.emit('change');
+        expect(rafQueue.size).toBe(1);
+        for (const [id, cb] of [...rafQueue.entries()]) {
+            rafQueue.delete(id);
+            cb(100);
+        }
+        expect(renderer.render).toHaveBeenCalledTimes(1);
+        expect(renderer.shadowMap.needsUpdate).toBe(false);
+
+        // Lighting edit invalidates shadows
+        lighting.updateLightIntensity('k1', 4);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        renderer.shadowMap.needsUpdate = false;
+
+        // Model load event invalidates shadows
+        appEvents.emit('modelLoaded', { modelId: 'duck' });
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        renderer.shadowMap.needsUpdate = false;
+
+        // Transition tick invalidates shadows
+        lighting.transitionToPreset(
+            {
+                id: 'p2',
+                lights: [
+                    {
+                        id: 'k1',
+                        name: 'Key',
+                        type: 'key',
+                        position: { x: -2, y: 3, z: 2 },
+                        intensity: 1,
+                        color: '#ffaa00'
+                    }
+                ]
+            },
+            200
+        );
+        renderer.shadowMap.needsUpdate = false;
+        controller.render(150);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        renderer.shadowMap.needsUpdate = false;
+
+        // Resize invalidates shadows
+        controller.applyResize();
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+
+        controller.dispose();
+        lighting.dispose();
+
+        // Lazy PWA wiring: skipped in embed mode, loaded in standard mode
+        const loadPwaEmbed = vi.fn();
+        const embedHandle = wireStudioPwa({
+            runtime: { embed: true, language: 'en' },
+            loadPwa: loadPwaEmbed
+        });
+        await embedHandle.promise;
+        expect(loadPwaEmbed).not.toHaveBeenCalled();
+
+        const destroyPwa = vi.fn();
+        const initPwaMock = vi.fn(() => ({ destroy: destroyPwa }));
+        const loadPwaStd = vi.fn(async () => ({ initPwa: initPwaMock }));
+        const stdHandle = wireStudioPwa({
+            runtime: { embed: false, language: 'en' },
+            loadPwa: loadPwaStd
+        });
+        await stdHandle.promise;
+        expect(loadPwaStd).toHaveBeenCalledTimes(1);
+        expect(initPwaMock).toHaveBeenCalledWith(expect.objectContaining({ embed: false }));
+        stdHandle.dispose();
+        expect(destroyPwa).toHaveBeenCalledTimes(1);
+    });
+
+    it('fixes ORM double-dispose in disposeMaterial, shared-material replacement/boost compounding, and adds ModelManager.dispose()', () => {
+        // 1) Packed ORM texture (roughnessMap === metalnessMap === aoMap) disposes strictly once
+        const ormTex = { dispose: vi.fn() };
+        const ormMat = {
+            roughnessMap: ormTex,
+            metalnessMap: ormTex,
+            aoMap: ormTex,
+            dispose: vi.fn()
+        };
+        disposeMaterial([ormMat, ormMat]);
+        expect(ormTex.dispose).toHaveBeenCalledTimes(1);
+        expect(ormMat.dispose).toHaveBeenCalledTimes(1);
+
+        // 2) Shared material under !preserveMaterial ('head') disposes once and shares replacement
+        const scene = new THREE.Scene();
+        const pending = [];
+        const manager = new ModelManager(scene, { autoLoad: false });
+        manager.loader = {
+            load: vi.fn((url, onLoad, _onProgress, onError) => {
+                pending.push({ url, onLoad, onError });
+            })
+        };
+
+        const sharedMap = { dispose: vi.fn() };
+        const sharedOrm = { dispose: vi.fn() };
+        const sharedOrigMat = {
+            map: sharedMap,
+            roughnessMap: sharedOrm,
+            metalnessMap: sharedOrm,
+            dispose: vi.fn()
+        };
+        const headGroup = new THREE.Group();
+        const m1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedOrigMat);
+        const m2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedOrigMat);
+        headGroup.add(m1, m2);
+
+        const modelLoadedSpy = vi.fn();
+        appEvents.on('modelLoaded', modelLoadedSpy);
+
+        manager.loadModel('head');
+        pending[0].onLoad({ scene: headGroup });
+
+        expect(sharedOrigMat.dispose).toHaveBeenCalledTimes(1);
+        expect(sharedOrm.dispose).toHaveBeenCalledTimes(1);
+        expect(sharedMap.dispose).not.toHaveBeenCalled();
+        expect(m1.material).toBe(m2.material);
+        expect(modelLoadedSpy).toHaveBeenCalledWith({ modelId: 'head' });
+
+        // 3) Shared material under materialBoost ('nefertiti') multiplies color once (1.4x, NOT 1.4^2)
+        const baseColor = new THREE.Color(0x404040);
+        const sharedBoostMat = new THREE.MeshStandardMaterial({
+            color: baseColor.clone(),
+            roughness: 0.8
+        });
+        const nefGroup = new THREE.Group();
+        const n1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedBoostMat);
+        const n2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedBoostMat);
+        nefGroup.add(n1, n2);
+
+        manager.loadModel('nefertiti');
+        pending[1].onLoad({ scene: nefGroup });
+        expect(sharedBoostMat.color.r).toBeCloseTo(baseColor.r * 1.4, 4);
+
+        // 4) ModelManager.dispose() cleans up baseDisk, bustCylinder, currentHead, and removes modelGroup from scene
+        const baseGeoSpy = vi.spyOn(manager.baseDisk.geometry, 'dispose');
+        const bustGeoSpy = vi.spyOn(manager.bustCylinder.geometry, 'dispose');
+        const nefGeoSpy = vi.spyOn(n1.geometry, 'dispose');
+
+        manager.dispose();
+        expect(baseGeoSpy).toHaveBeenCalledTimes(1);
+        expect(bustGeoSpy).toHaveBeenCalledTimes(1);
+        expect(nefGeoSpy).toHaveBeenCalledTimes(1);
+        expect(manager.currentHead).toBeNull();
+        expect(manager.baseDisk).toBeNull();
+        expect(manager.bustCylinder).toBeNull();
+        expect(scene.children).not.toContain(manager.modelGroup);
+
+        appEvents.off('modelLoaded', modelLoadedSpy);
+
+        // 5) createPortraitModel cleans up previous singleton before creating a new one
+        const singletonScene = new THREE.Scene();
+        const firstGroup = createPortraitModel(singletonScene, { autoLoad: false });
+        expect(singletonScene.children).toContain(firstGroup);
+        const secondGroup = createPortraitModel(singletonScene, { autoLoad: false });
+        expect(singletonScene.children).not.toContain(firstGroup);
+        expect(singletonScene.children).toContain(secondGroup);
+    });
+
+    it('caches raw GLB ArrayBuffers (bounded LRU), supports preloadModel, and still disposes outgoing GPU meshes on switch', async () => {
+        const scene = new THREE.Scene();
+        const fetchedUrls = [];
+        const mockFetch = vi.fn(async (url) => {
+            fetchedUrls.push(url);
+            const buf = new Uint8Array([1, 2, 3, 4]).buffer;
+            return {
+                ok: true,
+                status: 200,
+                arrayBuffer: async () => buf
+            };
+        });
+
+        const manager = new ModelManager(scene, {
+            autoLoad: false,
+            fetch: mockFetch,
+            maxCacheEntries: 2
+        });
+
+        const createdGroups = [];
+        manager.loader = {
+            load: vi.fn(),
+            parse: vi.fn((buffer, _path, onLoad) => {
+                expect(buffer).toBeInstanceOf(ArrayBuffer);
+                const grp = new THREE.Group();
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1, 1, 1),
+                    new THREE.MeshStandardMaterial()
+                );
+                grp.add(mesh);
+                createdGroups.push({ grp, mesh });
+                onLoad({ scene: grp });
+            })
+        };
+
+        // Load 'head' -> 1 fetch, 1 parse
+        manager.loadModel('head');
+        await vi.waitFor(() => expect(manager.currentModelId).toBe('head'));
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(manager.loader.parse).toHaveBeenCalledTimes(1);
+        expect(manager.loader.load).not.toHaveBeenCalled();
+
+        const headDisposeSpy = vi.spyOn(createdGroups[0].mesh.geometry, 'dispose');
+
+        // Preload 'duck' -> fetches into cache before loadModel('duck')
+        await manager.preloadModel('duck');
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+
+        // Switch to 'duck' -> 0 extra fetches, disposes outgoing 'head' GPU geometry
+        manager.loadModel('duck');
+        await vi.waitFor(() => expect(manager.currentModelId).toBe('duck'));
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(headDisposeSpy).toHaveBeenCalledTimes(1);
+
+        const duckDisposeSpy = vi.spyOn(createdGroups[1].mesh.geometry, 'dispose');
+
+        // Switch back to 'head' -> 0 extra fetches (still cached!), disposes outgoing 'duck' GPU geometry
+        manager.loadModel('head');
+        await vi.waitFor(() => expect(manager.currentModelId).toBe('head'));
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(duckDisposeSpy).toHaveBeenCalledTimes(1);
+
+        // Bounded LRU eviction (maxCacheEntries = 2): loading 'croissant' evicts 'duck' (LRU), keeping 'head' & 'croissant'
+        manager.loadModel('croissant');
+        await vi.waitFor(() => expect(manager.currentModelId).toBe('croissant'));
+        expect(mockFetch).toHaveBeenCalledTimes(3);
+        expect(manager._bufferCache.size).toBe(2);
+        expect(manager._bufferCache.has('head')).toBe(true);
+        expect(manager._bufferCache.has('croissant')).toBe(true);
+        expect(manager._bufferCache.has('duck')).toBe(false);
+
+        manager.dispose();
+        expect(manager._bufferCache.size).toBe(0);
     });
 });

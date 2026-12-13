@@ -38,18 +38,28 @@ export const TEXTURE_MAP_KEYS = [
 export function disposeMaterial(material, retainTextures = new Set()) {
     if (!material) return;
     const mats = Array.isArray(material) ? material : [material];
-    mats.forEach((mat) => {
-        if (!mat) return;
+    const disposedMaterials = new Set();
+    const disposedTextures = new Set();
+
+    for (const mat of mats) {
+        if (!mat || disposedMaterials.has(mat)) continue;
+        disposedMaterials.add(mat);
         for (const key of TEXTURE_MAP_KEYS) {
             const tex = mat[key];
-            if (tex && typeof tex.dispose === 'function' && !retainTextures.has(tex)) {
+            if (
+                tex &&
+                typeof tex.dispose === 'function' &&
+                !retainTextures.has(tex) &&
+                !disposedTextures.has(tex)
+            ) {
+                disposedTextures.add(tex);
                 tex.dispose();
             }
         }
         if (typeof mat.dispose === 'function') {
             mat.dispose();
         }
-    });
+    }
 }
 
 export function disposeObject3D(
@@ -224,6 +234,13 @@ export const MODEL_REGISTRY = [
 ];
 
 const matNormalScale = new Vector2(0.8, 0.8);
+const MAX_BUFFER_CACHE_ENTRIES = 7;
+
+function extractBasePath(url) {
+    if (typeof url !== 'string') return '';
+    const lastSlash = url.lastIndexOf('/');
+    return lastSlash === -1 ? '' : url.slice(0, lastSlash + 1);
+}
 
 function localizeModelEntry(model, lang) {
     return {
@@ -251,12 +268,93 @@ export class ModelManager {
         this.pendingRequestId = 0;
         this.baseDisk = null;
         this.bustCylinder = null;
+        this._bufferCache = new Map();
+        this._inflightFetches = new Map();
+        this._maxCacheEntries =
+            typeof options.maxCacheEntries === 'number' && options.maxCacheEntries > 0
+                ? Math.floor(options.maxCacheEntries)
+                : MAX_BUFFER_CACHE_ENTRIES;
+        this._fetch =
+            typeof options.fetch === 'function'
+                ? options.fetch
+                : typeof fetch === 'function'
+                  ? (...args) => fetch(...args)
+                  : null;
 
         this.scene.add(this.modelGroup);
         this.createBase();
         if (options.autoLoad !== false) {
             this.loadModel('head');
         }
+    }
+
+    _canUseBufferCache() {
+        return typeof this.loader?.parse === 'function' && typeof this._fetch === 'function';
+    }
+
+    _getCachedBuffer(modelId) {
+        if (!this._bufferCache.has(modelId)) return null;
+        const buf = this._bufferCache.get(modelId);
+        // Refresh LRU order
+        this._bufferCache.delete(modelId);
+        this._bufferCache.set(modelId, buf);
+        return buf;
+    }
+
+    _putBufferCache(modelId, arrayBuffer) {
+        if (!arrayBuffer) return;
+        if (this._bufferCache.has(modelId)) {
+            this._bufferCache.delete(modelId);
+        } else {
+            while (this._bufferCache.size >= this._maxCacheEntries) {
+                const oldestKey = this._bufferCache.keys().next().value;
+                this._bufferCache.delete(oldestKey);
+            }
+        }
+        this._bufferCache.set(modelId, arrayBuffer);
+    }
+
+    _fetchModelBuffer(modelId, config) {
+        const cached = this._getCachedBuffer(modelId);
+        if (cached) {
+            return Promise.resolve(cached);
+        }
+        const inflight = this._inflightFetches.get(modelId);
+        if (inflight) {
+            return inflight;
+        }
+        if (MeshoptDecoder?.ready && typeof MeshoptDecoder.ready.catch === 'function') {
+            MeshoptDecoder.ready.catch(() => {});
+        }
+        const url = resolveAssetUrl(config.path);
+        const promise = Promise.resolve()
+            .then(() => this._fetch(url))
+            .then((res) => {
+                if (!res || !res.ok) {
+                    throw new Error(`HTTP ${res?.status ?? 'error'} loading ${url}`);
+                }
+                return res.arrayBuffer();
+            })
+            .then((buf) => {
+                this._inflightFetches.delete(modelId);
+                this._putBufferCache(modelId, buf);
+                return buf;
+            })
+            .catch((err) => {
+                this._inflightFetches.delete(modelId);
+                throw err;
+            });
+
+        this._inflightFetches.set(modelId, promise);
+        return promise;
+    }
+
+    preloadModel(modelId) {
+        const config = MODEL_REGISTRY.find((m) => m.id === modelId);
+        if (!config || !this._canUseBufferCache()) {
+            return Promise.resolve(null);
+        }
+        return this._fetchModelBuffer(modelId, config).catch(() => null);
     }
 
     createBase() {
@@ -312,7 +410,12 @@ export class ModelManager {
         const requestId = ++this.pendingRequestId;
         this.isLoading = true;
 
-        if (loading) loading.classList.remove('hidden');
+        const useCache = this._canUseBufferCache();
+        const cachedBuffer = useCache ? this._getCachedBuffer(modelId) : null;
+
+        if (loading && !cachedBuffer) {
+            loading.classList.remove('hidden');
+        }
 
         // Keep currentHead intact while replacement loads; only show wireframe placeholder when stage is empty
         if (!this.currentHead) {
@@ -330,46 +433,51 @@ export class ModelManager {
             appEvents.emit('requestRender');
         }
 
-        this.loader.load(
-            resolveAssetUrl(config.path),
-            (gltf) => {
-                // Abort and dispose stale async loads when user switched quickly
-                if (requestId !== this.pendingRequestId) {
-                    disposeObject3D(gltf.scene);
-                    return;
-                }
+        const onLoadSuccess = (gltf) => {
+            // Abort and dispose stale async loads when user switched quickly
+            if (requestId !== this.pendingRequestId) {
+                disposeObject3D(gltf.scene);
+                return;
+            }
 
-                const head = gltf.scene;
-                this._removePlaceholder();
+            const head = gltf.scene;
+            this._removePlaceholder();
 
-                if (this.currentHead) {
-                    this.modelGroup.remove(this.currentHead);
-                    disposeObject3D(this.currentHead);
-                    this.currentHead = null;
-                }
+            if (this.currentHead) {
+                this.modelGroup.remove(this.currentHead);
+                disposeObject3D(this.currentHead);
+                this.currentHead = null;
+            }
 
-                if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
-                if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
+            if (this.bustCylinder) this.bustCylinder.visible = !config.hideBase;
+            if (this.baseDisk) this.baseDisk.visible = !config.hideBase;
 
-                head.scale.set(config.scale, config.scale, config.scale);
-                head.position.set(0, config.positionY, 0);
-                head.rotation.y = 0;
+            head.scale.set(config.scale, config.scale, config.scale);
+            head.position.set(0, config.positionY, 0);
+            head.rotation.y = 0;
 
-                head.traverse((child) => {
-                    if (child.isMesh) {
-                        child.castShadow = true;
-                        child.receiveShadow = true;
+            const replacedMaterials = new Map();
+            const boostedMaterials = new Set();
+            const materialsToDispose = [];
+            const retainedTextures = new Set();
 
-                        if (!config.preserveMaterial) {
-                            const orig = child.material;
-                            const firstOrig = Array.isArray(orig) ? orig[0] : orig;
+            head.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+
+                    if (!config.preserveMaterial) {
+                        const orig = child.material;
+                        const firstOrig = Array.isArray(orig) ? orig[0] : orig;
+                        if (firstOrig && replacedMaterials.has(firstOrig)) {
+                            child.material = replacedMaterials.get(firstOrig);
+                        } else {
                             const retainedMap = firstOrig?.map || null;
                             const retainedNormal = firstOrig?.normalMap || null;
-                            const retainSet = new Set();
-                            if (retainedMap) retainSet.add(retainedMap);
-                            if (retainedNormal) retainSet.add(retainedNormal);
+                            if (retainedMap) retainedTextures.add(retainedMap);
+                            if (retainedNormal) retainedTextures.add(retainedNormal);
 
-                            child.material = new MeshStandardMaterial({
+                            const replacement = new MeshStandardMaterial({
                                 color: config.skinColor,
                                 roughness: 0.5,
                                 metalness: 0.0,
@@ -377,68 +485,140 @@ export class ModelManager {
                                 normalMap: retainedNormal,
                                 normalScale: matNormalScale
                             });
-
-                            disposeMaterial(orig, retainSet);
-                        } else if (config.materialBoost) {
-                            const mats = Array.isArray(child.material)
-                                ? child.material
-                                : [child.material];
-                            mats.forEach((mat) => {
-                                if (!mat) return;
-                                if ('roughness' in mat) mat.roughness = 0.25;
-                                if ('emissive' in mat) {
-                                    mat.emissive = new Color(0x261808);
-                                    mat.emissiveIntensity = 0.6;
-                                }
-                                if ('color' in mat && mat.color) {
-                                    mat.color.multiplyScalar(1.4);
-                                }
-                                mat.needsUpdate = true;
-                            });
+                            if (firstOrig) {
+                                replacedMaterials.set(firstOrig, replacement);
+                            }
+                            child.material = replacement;
                         }
+
+                        if (Array.isArray(orig)) {
+                            for (const m of orig) {
+                                if (m) materialsToDispose.push(m);
+                            }
+                        } else if (orig) {
+                            materialsToDispose.push(orig);
+                        }
+                    } else if (config.materialBoost) {
+                        const mats = Array.isArray(child.material)
+                            ? child.material
+                            : [child.material];
+                        mats.forEach((mat) => {
+                            if (!mat || boostedMaterials.has(mat)) return;
+                            boostedMaterials.add(mat);
+                            if ('roughness' in mat) mat.roughness = 0.25;
+                            if ('emissive' in mat) {
+                                mat.emissive = new Color(0x261808);
+                                mat.emissiveIntensity = 0.6;
+                            }
+                            if ('color' in mat && mat.color) {
+                                mat.color.multiplyScalar(1.4);
+                            }
+                            mat.needsUpdate = true;
+                        });
                     }
-                });
+                }
+            });
 
-                this.modelGroup.add(head);
-                this.currentHead = head;
-                this.currentModelId = modelId;
-                this.isLoading = false;
-
-                if (loading) loading.classList.add('hidden');
-                appEvents.emit('requestRender');
-            },
-            null,
-            (error) => {
-                if (requestId !== this.pendingRequestId) return;
-                console.error('Error loading model:', error);
-                this.isLoading = false;
-                this._removePlaceholder();
-                if (loading) loading.classList.add('hidden');
-                appEvents.emit('requestRender');
-                appEvents.emit('modelLoadError', {
-                    modelId,
-                    previousModelId: this.currentModelId,
-                    error
-                });
+            if (materialsToDispose.length > 0) {
+                disposeMaterial(materialsToDispose, retainedTextures);
             }
-        );
+
+            this.modelGroup.add(head);
+            this.currentHead = head;
+            this.currentModelId = modelId;
+            this.isLoading = false;
+
+            if (loading) loading.classList.add('hidden');
+            appEvents.emit('modelLoaded', { modelId });
+            appEvents.emit('requestRender');
+        };
+
+        const onLoadError = (error) => {
+            if (requestId !== this.pendingRequestId) return;
+            console.error('Error loading model:', error);
+            this.isLoading = false;
+            this._removePlaceholder();
+            if (loading) loading.classList.add('hidden');
+            appEvents.emit('requestRender');
+            appEvents.emit('modelLoadError', {
+                modelId,
+                previousModelId: this.currentModelId,
+                error
+            });
+        };
+
+        const url = resolveAssetUrl(config.path);
+        const basePath = extractBasePath(url);
+
+        const parseBuffer = (buf) => {
+            if (requestId !== this.pendingRequestId) return;
+            try {
+                this.loader.parse(buf.slice(0), basePath, onLoadSuccess, onLoadError);
+            } catch (error) {
+                onLoadError(error);
+            }
+        };
+
+        if (cachedBuffer) {
+            parseBuffer(cachedBuffer);
+        } else if (useCache) {
+            this._fetchModelBuffer(modelId, config).then(parseBuffer, onLoadError);
+        } else {
+            this.loader.load(url, onLoadSuccess, null, onLoadError);
+        }
     }
 
     getModelGroup() {
         return this.modelGroup;
+    }
+
+    dispose() {
+        ++this.pendingRequestId;
+        this.isLoading = false;
+        this._removePlaceholder();
+
+        if (this.currentHead) {
+            this.modelGroup.remove(this.currentHead);
+            disposeObject3D(this.currentHead);
+            this.currentHead = null;
+        }
+        if (this.baseDisk) {
+            this.modelGroup.remove(this.baseDisk);
+            disposeObject3D(this.baseDisk);
+            this.baseDisk = null;
+        }
+        if (this.bustCylinder) {
+            this.modelGroup.remove(this.bustCylinder);
+            disposeObject3D(this.bustCylinder);
+            this.bustCylinder = null;
+        }
+        if (this.modelGroup && this.scene) {
+            this.scene.remove(this.modelGroup);
+        }
+
+        this._bufferCache.clear();
+        this._inflightFetches.clear();
+        this.currentModelId = null;
     }
 }
 
 // Singleton
 let modelManager = null;
 
-export function createPortraitModel(scene) {
-    modelManager = new ModelManager(scene);
+export function createPortraitModel(scene, options = {}) {
+    if (modelManager) {
+        modelManager.dispose();
+    }
+    modelManager = new ModelManager(scene, options);
     return modelManager.getModelGroup();
 }
 
 export function switchModel(modelId) {
     if (modelManager) modelManager.loadModel(modelId);
+}
+
+export function preloadModel(modelId) {
+    return modelManager ? modelManager.preloadModel(modelId) : Promise.resolve(null);
 }
 
 export function createEnvironment(scene) {

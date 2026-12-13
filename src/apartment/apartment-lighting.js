@@ -1,7 +1,7 @@
 import { Color, Vector3 } from 'three';
-import { LightingSystem } from '../lighting.js';
+import { LightingCore } from '../lighting-core.js';
 import { getPreset, getPresetNames } from '../presets.js';
-import { getHarmonyColors, kelvinToHex } from '../utils/color.js';
+import { getHarmonyColors, kelvinToHex } from '../utils/color-core.js';
 import { clamp, easeOutCubic } from '../utils/math.js';
 import { APARTMENT } from './config.js';
 
@@ -216,7 +216,7 @@ export function createRenderScheduler({
 
 /**
  * Coordinates Apartment 4A practical lighting zones (living, study, kitchen)
- * with ChromaLab's 8 studio presets via LightingSystem.
+ * with ChromaLab's 9 studio presets via LightingCore.
  */
 export class ApartmentLightingController {
     constructor({
@@ -244,10 +244,8 @@ export class ApartmentLightingController {
         this.lightingSystem =
             lightingSystem ||
             (scene
-                ? new LightingSystem(scene, camera, renderer, {
+                ? new LightingCore(scene, camera, renderer, {
                       target: this.studioTarget,
-                      enableDrag: false,
-                      showHelpers: false,
                       shadowSize: 1024
                   })
                 : null);

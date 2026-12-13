@@ -14,7 +14,52 @@ import { LightingSystem } from './src/lighting.js';
 import { UI } from './src/ui.js';
 import { appEvents } from './src/utils/events.js';
 import { parseRuntimeConfig } from './src/runtime.js';
-import { initPwa } from './src/pwa.js';
+
+export function wireStudioPwa({ runtime = {}, loadPwa = () => import('./src/pwa.js') } = {}) {
+    if (runtime?.embed) {
+        return {
+            promise: Promise.resolve(null),
+            getController: () => null,
+            dispose() {}
+        };
+    }
+
+    let controller = null;
+    let disposed = false;
+
+    const promise = Promise.resolve()
+        .then(() => (disposed ? null : loadPwa()))
+        .then((mod) => {
+            if (disposed || typeof mod?.initPwa !== 'function') return null;
+            const pwa = mod.initPwa({
+                lang:
+                    (typeof document !== 'undefined' && document.documentElement?.lang) ||
+                    runtime?.language ||
+                    'es',
+                embed: false
+            });
+            if (disposed) {
+                pwa?.destroy?.();
+                return null;
+            }
+            controller = pwa;
+            return controller;
+        })
+        .catch(() => null);
+
+    return {
+        promise,
+        getController: () => controller,
+        dispose() {
+            if (disposed) return;
+            disposed = true;
+            if (controller) {
+                controller.destroy?.();
+                controller = null;
+            }
+        }
+    };
+}
 
 export function createStudioRenderController({
     scene,
@@ -38,6 +83,17 @@ export function createStudioRenderController({
     let needsRenderOnResume = false;
     let resizeTimeout = null;
     let disposed = false;
+
+    function invalidateShadows() {
+        if (renderer?.shadowMap) {
+            renderer.shadowMap.needsUpdate = true;
+        }
+    }
+
+    if (renderer?.shadowMap) {
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = true;
+    }
 
     function requestRenderIfNotRequested() {
         if (disposed) return;
@@ -67,6 +123,7 @@ export function createStudioRenderController({
 
         if (lightingSystem.isTransitioning) {
             lightingSystem.updateTransition(dt);
+            invalidateShadows();
         }
 
         controls.update();
@@ -82,6 +139,7 @@ export function createStudioRenderController({
         if (disposed || isContextLost) return;
         if (lightingSystem.isTransitioning) {
             lightingSystem.updateTransition(0.5);
+            invalidateShadows();
         }
         lightingSystem.updateHelpers();
         renderer.render(scene, camera);
@@ -103,6 +161,7 @@ export function createStudioRenderController({
         camera.updateProjectionMatrix();
         renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2));
         renderer.setSize(width, height);
+        invalidateShadows();
         requestRenderIfNotRequested();
     }
 
@@ -147,9 +206,7 @@ export function createStudioRenderController({
     function handleContextRestored() {
         isContextLost = false;
         lastFrameTime = nowFn();
-        if (renderer.shadowMap) {
-            renderer.shadowMap.needsUpdate = true;
-        }
+        invalidateShadows();
         needsRenderOnResume = false;
         requestRenderIfNotRequested();
     }
@@ -159,9 +216,20 @@ export function createStudioRenderController({
         requestRenderIfNotRequested();
     };
 
+    const handleLightingChange = () => {
+        invalidateShadows();
+        requestRenderIfNotRequested();
+    };
+
+    const handleModelLoaded = () => {
+        invalidateShadows();
+        requestRenderIfNotRequested();
+    };
+
     events.on('requestRender', requestRenderIfNotRequested);
     events.on('forceRenderSync', forceRenderSync);
     events.on('resetControls', handleResetControls);
+    events.on('modelLoaded', handleModelLoaded);
     controls.addEventListener('change', requestRenderIfNotRequested);
 
     const onLightDragStart = () => {
@@ -176,7 +244,7 @@ export function createStudioRenderController({
 
     lightingSystem.onLightDragStart = onLightDragStart;
     lightingSystem.onLightDragEnd = onLightDragEnd;
-    lightingSystem.onChange = requestRenderIfNotRequested;
+    lightingSystem.onChange = handleLightingChange;
 
     win?.addEventListener?.('resize', handleResize);
     doc?.addEventListener?.('visibilitychange', handleVisibilityChange);
@@ -198,12 +266,13 @@ export function createStudioRenderController({
         if (lightingSystem.onLightDragEnd === onLightDragEnd) {
             lightingSystem.onLightDragEnd = null;
         }
-        if (lightingSystem.onChange === requestRenderIfNotRequested) {
+        if (lightingSystem.onChange === handleLightingChange) {
             lightingSystem.onChange = null;
         }
         events.off('requestRender', requestRenderIfNotRequested);
         events.off('forceRenderSync', forceRenderSync);
         events.off('resetControls', handleResetControls);
+        events.off('modelLoaded', handleModelLoaded);
         controls.removeEventListener?.('change', requestRenderIfNotRequested);
         win?.removeEventListener?.('resize', handleResize);
         doc?.removeEventListener?.('visibilitychange', handleVisibilityChange);
@@ -214,6 +283,7 @@ export function createStudioRenderController({
     return {
         render,
         requestRender: requestRenderIfNotRequested,
+        invalidateShadows,
         forceRenderSync,
         applyResize,
         dispose,
@@ -253,6 +323,8 @@ function initStudioApp() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.5;
     renderer.outputColorSpace = SRGBColorSpace;
@@ -291,13 +363,11 @@ function initStudioApp() {
 
     lightingSystem.onLightDrag = (lightName, position) => {
         ui.onLightDragged(lightName, position);
+        renderController.invalidateShadows();
         renderController.requestRender();
     };
 
-    const pwa = initPwa({
-        lang: runtimeConfig.language,
-        embed: runtimeConfig.embed
-    });
+    const pwaHandle = wireStudioPwa({ runtime: runtimeConfig });
 
     renderController.requestRender();
 
@@ -307,7 +377,9 @@ function initStudioApp() {
         window.lightingSystem = lightingSystem;
         window.renderer = renderer;
         window.ui = ui;
-        window.pwa = pwa;
+        pwaHandle.promise.then((pwa) => {
+            if (pwa) window.pwa = pwa;
+        });
     }
 }
 

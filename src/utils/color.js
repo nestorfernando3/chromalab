@@ -1,112 +1,45 @@
 // color.js — Utilities for color conversion (HSL, OKLab, OKLCH), harmonies, contrast, Kelvin ramp, and rig geometry
 // Synchronous, pure functions. No Three.js or DOM dependency.
 
-import { clamp } from './math.js';
 import { normalizeLanguage } from '../runtime.js';
+import {
+    clamp01,
+    clamp255,
+    normalizeHue,
+    KELVIN_STOPS,
+    kelvinToHex,
+    hslToRgb,
+    rgbToHex,
+    hslToHex,
+    complementaryHue,
+    analogousHues,
+    triadicHues,
+    splitComplementaryHues,
+    tetradicHues,
+    getHarmonyHues,
+    getHarmonyColors
+} from './color-core.js';
+
+export {
+    clamp01,
+    clamp255,
+    normalizeHue,
+    KELVIN_STOPS,
+    kelvinToHex,
+    hslToRgb,
+    rgbToHex,
+    hslToHex,
+    complementaryHue,
+    analogousHues,
+    triadicHues,
+    splitComplementaryHues,
+    tetradicHues,
+    getHarmonyHues,
+    getHarmonyColors
+};
 
 function finiteOrZero(v) {
     return Number.isFinite(v) ? v : 0;
-}
-
-export function clamp01(v) {
-    if (!Number.isFinite(v)) return 0;
-    return Math.max(0, Math.min(1, v));
-}
-
-export function clamp255(v) {
-    if (!Number.isFinite(v)) return 0;
-    return Math.max(0, Math.min(255, Math.round(v)));
-}
-
-export function normalizeHue(h) {
-    if (!Number.isFinite(h)) return 0;
-    return ((h % 360) + 360) % 360;
-}
-
-/**
- * Canonical 5-stop Kelvin-to-sRGB anchor ramp [1800K..10000K] shared by
- * Apartment lighting and Unity Bridge exports.
- * @type {Array<[number, [number, number, number]]>}
- */
-export const KELVIN_STOPS = [
-    [1800, [255, 158, 66]],
-    [2700, [255, 201, 138]],
-    [4000, [255, 241, 224]],
-    [6500, [201, 224, 255]],
-    [10000, [166, 200, 255]]
-];
-
-/**
- * Convert correlated color temperature in Kelvin to a 6-digit hex color string,
- * clamping inputs to [1800, 10000] (non-finite defaults to 4000K).
- * @param {number} kelvin
- * @returns {string}
- */
-export function kelvinToHex(kelvin) {
-    const num = Number(kelvin);
-    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
-
-    for (let i = 0; i < KELVIN_STOPS.length - 1; i++) {
-        const [k0, c0] = KELVIN_STOPS[i];
-        const [k1, c1] = KELVIN_STOPS[i + 1];
-        if (k <= k1) {
-            const t = (k - k0) / (k1 - k0);
-            const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
-            const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
-            const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
-            return rgbToHex(r, g, b);
-        }
-    }
-    return '#a6c8ff';
-}
-
-/**
- * Convert HSL to RGB
- * @param {number} h Hue 0-360
- * @param {number} s Saturation 0-1
- * @param {number} l Lightness 0-1
- * @returns {{r:number,g:number,b:number}} 0-255
- */
-export function hslToRgb(h, s, l) {
-    const hh = normalizeHue(h);
-    const ss = finiteOrZero(s);
-    const ll = finiteOrZero(l);
-    const c = (1 - Math.abs(2 * ll - 1)) * ss;
-    const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
-    const m = ll - c / 2;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (hh < 60) {
-        r = c;
-        g = x;
-        b = 0;
-    } else if (hh < 120) {
-        r = x;
-        g = c;
-        b = 0;
-    } else if (hh < 180) {
-        r = 0;
-        g = c;
-        b = x;
-    } else if (hh < 240) {
-        r = 0;
-        g = x;
-        b = c;
-    } else if (hh < 300) {
-        r = x;
-        g = 0;
-        b = c;
-    } else {
-        r = c;
-        g = 0;
-        b = x;
-    }
-    return {
-        r: clamp255((r + m) * 255),
-        g: clamp255((g + m) * 255),
-        b: clamp255((b + m) * 255)
-    };
 }
 
 /**
@@ -149,18 +82,6 @@ export function rgbToHsl(r, g, b) {
 }
 
 /**
- * Convert RGB to hex string
- * @param {number} r 0-255
- * @param {number} g 0-255
- * @param {number} b 0-255
- * @returns {string}
- */
-export function rgbToHex(r, g, b) {
-    const toHex = (n) => clamp255(n).toString(16).padStart(2, '0');
-    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-}
-
-/**
  * Convert hex to RGB
  * @param {string} hex
  * @returns {{r:number,g:number,b:number}|null}
@@ -185,18 +106,6 @@ export function hexToHsl(hex) {
     const rgb = hexToRgb(hex);
     if (!rgb) return { h: 0, s: 0, l: 0 };
     return rgbToHsl(rgb.r, rgb.g, rgb.b);
-}
-
-/**
- * Convert HSL to hex
- * @param {number} h 0-360
- * @param {number} s 0-1
- * @param {number} l 0-1
- * @returns {string}
- */
-export function hslToHex(h, s, l) {
-    const rgb = hslToRgb(h, s, l);
-    return rgbToHex(rgb.r, rgb.g, rgb.b);
 }
 
 /**
@@ -447,108 +356,6 @@ export function hexToCssOklch(hex) {
     const cVal = Math.max(0, finiteOrZero(C)).toFixed(3);
     const hDeg = normalizeHue(h).toFixed(1);
     return `oklch(${lPct}% ${cVal} ${hDeg}deg)`;
-}
-
-/**
- * Get complementary hue (opposite on the wheel)
- * @param {number} hue 0-360
- * @returns {number} 0-360
- */
-export function complementaryHue(hue) {
-    return (hue + 180) % 360;
-}
-
-/**
- * Get analogous hues
- * @param {number} hue 0-360
- * @param {number} step degrees between analogous colors, default 30
- * @returns {number[]}
- */
-export function analogousHues(hue, step = 30) {
-    return [(hue - step + 360) % 360, hue, (hue + step) % 360];
-}
-
-/**
- * Get triadic hues
- * @param {number} hue 0-360
- * @returns {number[]}
- */
-export function triadicHues(hue) {
-    return [hue, (hue + 120) % 360, (hue + 240) % 360];
-}
-
-/**
- * Get split-complementary hues
- * @param {number} hue 0-360
- * @param {number} split degrees from exact complement, default 30
- * @returns {number[]}
- */
-export function splitComplementaryHues(hue, split = 30) {
-    const comp = complementaryHue(hue);
-    return [hue, (comp - split + 360) % 360, (comp + split) % 360];
-}
-
-/**
- * Get tetradic hues (rectangle)
- * @param {number} hue 0-360
- * @param {number} offset default 60
- * @returns {number[]}
- */
-export function tetradicHues(hue, offset = 60) {
-    return [hue, (hue + offset) % 360, (hue + 180) % 360, (hue + 180 + offset) % 360];
-}
-
-/**
- * Return normalized harmony hue angles (0..360) for a given harmony type or custom angle offsets
- * @param {number} baseHue
- * @param {string} type 'complementary' | 'analogous' | 'triadic' | 'split' | 'tetradic' | 'monochromatic'
- * @param {number[]|null} customAngles Optional relative angle offsets in degrees
- * @returns {number[]}
- */
-export function getHarmonyHues(baseHue, type, customAngles = null) {
-    const base = normalizeHue(baseHue);
-    if (Array.isArray(customAngles) && customAngles.length > 0) {
-        return customAngles.map((offset) => normalizeHue(base + offset));
-    }
-
-    let hues;
-    switch (type) {
-        case 'complementary':
-            hues = [base, complementaryHue(base)];
-            break;
-        case 'analogous':
-            hues = analogousHues(base);
-            break;
-        case 'triadic':
-            hues = triadicHues(base);
-            break;
-        case 'split':
-            hues = splitComplementaryHues(base);
-            break;
-        case 'tetradic':
-            hues = tetradicHues(base);
-            break;
-        case 'monochromatic':
-        case 'mono':
-            hues = [base];
-            break;
-        default:
-            hues = [base];
-    }
-    return hues.map(normalizeHue);
-}
-
-/**
- * Compute harmony colors from a base hue (HSL)
- * @param {number} baseHue
- * @param {string} type 'complementary' | 'analogous' | 'triadic' | 'split' | 'tetradic'
- * @param {number} s saturation 0-1
- * @param {number} l lightness 0-1
- * @returns {string[]} array of hex colors
- */
-export function getHarmonyColors(baseHue, type, s = 0.7, l = 0.5) {
-    const hues = getHarmonyHues(baseHue, type);
-    return hues.map((h) => hslToHex(h, s, l));
 }
 
 /**

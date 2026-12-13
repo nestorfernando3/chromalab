@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { clamp, easeOutCubic, mulberry32 } from '../src/utils/math.js';
+import * as colorCore from '../src/utils/color-core.js';
+import * as colorFull from '../src/utils/color.js';
 import {
     clamp01,
     clamp255,
@@ -294,5 +298,51 @@ describe('math utilities (src/utils/math.js)', () => {
             expect(v).toBeGreaterThanOrEqual(0);
             expect(v).toBeLessThan(1);
         }
+    });
+});
+
+describe('color-core split (src/utils/color-core.js)', () => {
+    it('exports core Kelvin and HSL harmony primitives and re-exports them identically from src/utils/color.js', () => {
+        const coreExports = [
+            'clamp01',
+            'clamp255',
+            'normalizeHue',
+            'KELVIN_STOPS',
+            'kelvinToHex',
+            'hslToRgb',
+            'rgbToHex',
+            'hslToHex',
+            'getHarmonyHues',
+            'getHarmonyColors'
+        ];
+
+        for (const name of coreExports) {
+            expect(colorCore[name]).toBeDefined();
+            expect(colorFull[name]).toBe(colorCore[name]);
+        }
+
+        expect(colorCore.kelvinToHex(2700)).toBe('#ffc98a');
+        expect(colorCore.getHarmonyColors(0, 'complementary')).toHaveLength(2);
+        expect(colorCore.getHarmonyHues(30, 'triadic')).toEqual([30, 150, 270]);
+    });
+
+    it('keeps Studio-only OKLCH, WCAG, rig, and bilingual hue-name code out of color-core.js', () => {
+        const coreSrc = readFileSync(resolve(process.cwd(), 'src/utils/color-core.js'), 'utf8');
+        expect(coreSrc).not.toMatch(/\brgbToOklab\b/);
+        expect(coreSrc).not.toMatch(/\boklabToRgb\b/);
+        expect(coreSrc).not.toMatch(/\bcomputeLightRigAngles\b/);
+        expect(coreSrc).not.toMatch(/\bcontrastRatio\b/);
+        expect(coreSrc).not.toMatch(/\bOKLCH_HUE_NAMES\b/);
+        expect(coreSrc).not.toMatch(/\bHSL_HUE_NAMES\b/);
+        expect(coreSrc).not.toMatch(/runtime\.js/);
+
+        const aptLightingSrc = readFileSync(
+            resolve(process.cwd(), 'src/apartment/apartment-lighting.js'),
+            'utf8'
+        );
+        expect(aptLightingSrc).toMatch(/from '\.\.\/utils\/color-core\.js'/);
+        expect(aptLightingSrc).not.toMatch(/from '\.\.\/utils\/color\.js'/);
+        expect(aptLightingSrc).toMatch(/from '\.\.\/lighting-core\.js'/);
+        expect(aptLightingSrc).not.toMatch(/from '\.\.\/lighting\.js'/);
     });
 });
