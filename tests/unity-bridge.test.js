@@ -138,12 +138,12 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(manifest).toEqual(layoutJson);
     });
 
-    it('maps camera yaw with <= 1e-4 forward-vector parity across all 4 viewpoints and round-trips camera poses', () => {
+    it('maps camera yaw with <= 1e-4 forward-vector parity across all 5 viewpoints and round-trips camera poses', () => {
         const manifest = buildUnitySceneManifest(APARTMENT);
         expect(manifest.coordinateMapping.yawConversionDeg).toContain('+ 90');
         expect(manifest.spawn.yawDeg).toBeCloseTo(90, 6);
 
-        for (const name of ['spawn', 'living', 'study', 'kitchen']) {
+        for (const name of ['spawn', 'living', 'study', 'kitchen', 'calibration']) {
             const vp = manifest.viewpoints[name];
             expect(vp, `Missing viewpoint ${name}`).toBeDefined();
 
@@ -268,7 +268,7 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
             'utf8'
         );
 
-        // ApartmentZoneController.cs parity & URP fidelity
+        // ApartmentZoneController.cs parity, security hardening & path-safe file I/O
         expect(zoneCtrlCs).toMatch(/Mathf\.Clamp\([^)]*,\s*0f?,\s*2f?\)/);
         expect(zoneCtrlCs).not.toMatch(/z\.intensity\s*=\s*Mathf\.Clamp\([^)]*,\s*0f?,\s*3f?\)/);
         expect(zoneCtrlCs).toContain('"Apartment4A"');
@@ -281,12 +281,29 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(zoneCtrlCs).toContain('TV_Glow');
         expect(zoneCtrlCs).toContain('tvScreen');
         expect(zoneCtrlCs).toMatch(/lamp\.enabled\s*=/);
+        expect(zoneCtrlCs).toContain('65536');
+        expect(zoneCtrlCs).toContain('Encoding.UTF8.GetByteCount');
+        expect(zoneCtrlCs).toContain('JsonTextReader');
+        expect(zoneCtrlCs).toMatch(/MaxDepth\s*=\s*(?:16|MaxJsonDepth)/);
+        expect(zoneCtrlCs).toContain('SavePresetToFile');
+        expect(zoneCtrlCs).toContain('LoadPresetFromFile');
+        expect(zoneCtrlCs).toContain('Application.persistentDataPath');
+        expect(zoneCtrlCs).toContain('Path.GetFullPath');
+        expect(zoneCtrlCs).toContain('Path.IsPathRooted');
+        expect(zoneCtrlCs).toContain('FileInfo');
 
         // FirstPersonWalkController.cs & WallLightSwitch.cs input parity
         expect(walkCtrlCs).toContain('3.2f');
         expect(walkCtrlCs).toContain('KeyCode.LeftShift');
         expect(walkCtrlCs).toContain('KeyCode.RightShift');
         expect(walkCtrlCs).toContain('GetMouseButtonDown(0)');
+        expect(walkCtrlCs).toContain('"calibration"');
+        expect(walkCtrlCs).toContain('KeyCode.Keypad1');
+        expect(walkCtrlCs).toContain('KeyCode.L');
+        expect(walkCtrlCs).toContain('KeyCode.Escape');
+        expect(walkCtrlCs).toContain('CursorLockMode.Locked');
+        expect(walkCtrlCs).toContain('CursorLockMode.None');
+        expect(walkCtrlCs).toMatch(/Mathf\.Clamp\(\s*pitchDeg\s*,\s*-85f\s*,\s*85f\s*\)/);
         expect(switchCs).toContain('4.0f');
         expect(switchCs).toMatch(/controller\s*==\s*null|controller\?/);
 
@@ -295,6 +312,15 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(builderCs).toContain('grayCard');
         expect(builderCs).toContain('kitchenHoodSpot');
         expect(builderCs).toContain('studyDeskSpot');
+
+        // unity/Apartment4A/README.md hygiene & Wave 4 documentation
+        const unityReadme = readFileSync(resolve(ROOT_DIR, 'unity/Apartment4A/README.md'), 'utf8');
+        expect(unityReadme).not.toMatch(/[→⇒]/);
+        expect(unityReadme).toContain('SavePresetToFile');
+        expect(unityReadme).toContain('LoadPresetFromFile');
+        expect(unityReadme).toContain('ColorAdjustments');
+        expect(unityReadme).toMatch(/calibration/i);
+        expect(unityReadme).toMatch(/\bL\b/);
     });
 });
 
@@ -337,13 +363,44 @@ describe('Unity Bridge Security Hardening', () => {
             a: { b: { c: 1 } }
         });
 
-        // Strips prototype-pollution keys safely
+        // Strips prototype-pollution keys safely (including inside nested arrays)
         const poisoned =
-            '{"schemaVersion":"1.0.0","sceneName":"Apartment4A","__proto__":{"polluted":true},"constructor":{"polluted":true},"zones":{}}';
+            '{"schemaVersion":"1.0.0","sceneName":"Apartment4A","__proto__":{"polluted":true},"constructor":{"polluted":true},"arr":[{"__proto__":{"arrPolluted":true}}],"zones":{}}';
         const safeParsed = parseUnityPresetJson(poisoned);
         expect({}.polluted).toBeUndefined();
+        expect({}.arrPolluted).toBeUndefined();
         expect(Object.hasOwn(safeParsed, '__proto__')).toBe(false);
         expect(Object.hasOwn(safeParsed, 'constructor')).toBe(false);
+        expect(Object.hasOwn(safeParsed.arr[0], '__proto__')).toBe(false);
+
+        // Validates positive finite maxBytes / maxDepth / maxEntries options
+        for (const badOpts of [
+            { maxBytes: 0 },
+            { maxBytes: -10 },
+            { maxBytes: Number.NaN },
+            { maxBytes: Number.POSITIVE_INFINITY },
+            { maxDepth: 0 },
+            { maxDepth: -2 },
+            { maxDepth: Number.NaN },
+            { maxDepth: Number.POSITIVE_INFINITY },
+            { maxEntries: 0 },
+            { maxEntries: -1 },
+            { maxEntries: Number.POSITIVE_INFINITY }
+        ]) {
+            expect(() => parseUnityPresetJson(rawValid, badOpts)).toThrow();
+        }
+
+        // Strips leading UTF-8 BOM (\uFEFF) emitted by Unity C# Encoding.UTF8
+        const bomParsed = parseUnityPresetJson('\uFEFF' + rawValid);
+        expect(bomParsed.schemaVersion).toBe(UNITY_SCHEMA_VERSION);
+        expect(bomParsed.sceneName).toBe('Apartment4A');
+
+        // Enforces parsed entry/node cap (default 1024 and custom maxEntries)
+        const tooManyEntries = JSON.stringify({ items: Array.from({ length: 1030 }, (_, i) => i) });
+        expect(() => parseUnityPresetJson(tooManyEntries)).toThrow(/entries|entry|limit|count/i);
+        expect(() => parseUnityPresetJson('{"a":1,"b":2,"c":3}', { maxEntries: 2 })).toThrow(
+            /entries|entry|limit|count/i
+        );
     });
 
     it('importUnityPresetToApartment rejects invalid sceneName and malformed rig/zone entries while enforcing [0,2] zone clamp', () => {
@@ -414,6 +471,75 @@ describe('Unity Bridge Security Hardening', () => {
         ).toThrow();
     });
 
+    it('importUnityPresetToApartment clamps extreme camera pose/angles, eliminates -0, caps lessonId <= 64, and treats kelvin <= 0 as null', () => {
+        const inset = APARTMENT.bounds.wallThickness + APARTMENT.player.radius;
+        const extreme = importUnityPresetToApartment({
+            schemaVersion: '1.0.0',
+            sceneName: 'Apartment4A',
+            lessonId: 'a'.repeat(65),
+            camera: {
+                position: { x: 1e308, y: -9999, z: -1e308 },
+                yawDeg: 1e308,
+                pitchDeg: 1e308
+            },
+            zones: {
+                living: { enabled: true, intensity: 1, color: '#22aa88', kelvin: 0 },
+                study: { enabled: true, intensity: 1, color: '#334455', kelvin: -500 },
+                kitchen: { enabled: true, intensity: 1, color: '#ffffff', kelvin: 4000 }
+            }
+        });
+
+        expect(extreme.lessonId).toBe('hsv');
+        expect(extreme.lessonId.length).toBeLessThanOrEqual(64);
+        expect(Number.isFinite(extreme.camera.position.x)).toBe(true);
+        expect(Number.isFinite(extreme.camera.position.y)).toBe(true);
+        expect(Number.isFinite(extreme.camera.position.z)).toBe(true);
+        expect(extreme.camera.position.x).toBe(APARTMENT.bounds.maxX - inset);
+        expect(extreme.camera.position.y).toBe(0.5);
+        expect(extreme.camera.position.z).toBe(APARTMENT.bounds.maxZ - inset);
+        expect(Number.isFinite(extreme.camera.yaw)).toBe(true);
+        expect(Number.isFinite(extreme.camera.pitch)).toBe(true);
+        expect(extreme.camera.pitch).toBeGreaterThanOrEqual(-1.45);
+        expect(extreme.camera.pitch).toBeLessThanOrEqual(1.45);
+
+        // kelvin <= 0 treated as null (explicit color preserved)
+        expect(extreme.zones.living.kelvin).toBeNull();
+        expect(extreme.zones.living.color).toBe('#22aa88');
+        expect(extreme.zones.study.kelvin).toBeNull();
+        expect(extreme.zones.study.color).toBe('#334455');
+        expect(extreme.zones.kitchen.kelvin).toBe(4000);
+
+        // 64-char valid lessonId passes; negative zero eliminated across all camera outputs
+        const valid64 = 'l'.repeat(64);
+        const zeroCase = importUnityPresetToApartment({
+            schemaVersion: '1.0.0',
+            lessonId: valid64,
+            camera: {
+                position: { x: -0, y: 1.62, z: -0 },
+                yawDeg: 90,
+                pitchDeg: -0
+            },
+            zones: {}
+        });
+        expect(zeroCase.lessonId).toBe(valid64);
+        expect(Object.is(zeroCase.camera.position.x, -0)).toBe(false);
+        expect(Object.is(zeroCase.camera.position.y, -0)).toBe(false);
+        expect(Object.is(zeroCase.camera.position.z, -0)).toBe(false);
+        expect(Object.is(zeroCase.camera.yaw, -0)).toBe(false);
+        expect(Object.is(zeroCase.camera.pitch, -0)).toBe(false);
+
+        // Negative extreme pitchDeg also clamps cleanly
+        const negPitch = importUnityPresetToApartment({
+            schemaVersion: '1.0.0',
+            camera: { position: { x: 0, y: 99, z: 0 }, yawDeg: -1e308, pitchDeg: -1e308 },
+            zones: {}
+        });
+        expect(negPitch.camera.position.y).toBe(APARTMENT.bounds.height - 0.2);
+        expect(Number.isFinite(negPitch.camera.yaw)).toBe(true);
+        expect(negPitch.camera.pitch).toBeGreaterThanOrEqual(-1.45);
+        expect(negPitch.camera.pitch).toBeLessThanOrEqual(1.45);
+    });
+
     it('guards recursive merge() in buildUnitySceneManifest against prototype keys and excessive depth', () => {
         const protoPatch = JSON.parse(
             '{"__proto__":{"pollutedManifest":true},"constructor":{"prototype":{"pollutedManifest":true}},"prototype":{"pollutedManifest":true},"bounds":{"__proto__":{"pollutedBounds":true}}}'
@@ -422,6 +548,15 @@ describe('Unity Bridge Security Hardening', () => {
         expect(manifest.sceneName).toBe('Apartment4A');
         expect({}.pollutedManifest).toBeUndefined();
         expect({}.pollutedBounds).toBeUndefined();
+
+        // Nested array objects in merge() are sanitized against prototype keys
+        const arrPatch = JSON.parse(
+            '{"lights":{"practicals":[{"id":"safe-lamp","position":[0,1,0],"type":"PointLight","zone":"living","__proto__":{"pollutedArrayItem":true},"constructor":{"pollutedArrayItem":true}}]}}'
+        );
+        const arrManifest = buildUnitySceneManifest(arrPatch);
+        expect({}.pollutedArrayItem).toBeUndefined();
+        expect(Object.hasOwn(arrManifest.lights.practicals[0], '__proto__')).toBe(false);
+        expect(Object.hasOwn(arrManifest.lights.practicals[0], 'constructor')).toBe(false);
 
         // Depth > 16 throws
         const deepPatch = {};
@@ -534,7 +669,7 @@ describe('Unity Project YAML, GUID & BuildSettings Integrity', () => {
             .find(Boolean);
         expect(tvScreenTransform).toContain('m_LocalPosition: {x: -5.625, y: 1.01, z: 0.0}');
 
-        // 3. Living floorLamp, Study_Desk_Practical, Kitchen_UnderCabinet_Practical Light IDs
+        // 3. Living floorLamp, Study_Desk_Spot, Kitchen_UnderCabinet_Practical, Kitchen_Hood_Spot Light IDs
         const livingFloorLampGo = docs.find(
             (doc) =>
                 doc.startsWith('1 &') && /m_Name:\s*practicals\b/.test(doc) && doc.includes('1700')
@@ -546,12 +681,20 @@ describe('Unity Project YAML, GUID & BuildSettings Integrity', () => {
             .find((id) => Boolean(findDocByTypeAndId(108, id)));
         expect(livingFloorLampLightId).toBeDefined();
 
-        const studyDeskGo = findGameObjectByName('Study_Desk_Practical');
+        const studyDeskGo = findGameObjectByName('Study_Desk_Spot');
         expect(studyDeskGo).toBeDefined();
-        const studyDeskLightId = [...studyDeskGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)]
-            .map((m) => m[1])
-            .find((id) => Boolean(findDocByTypeAndId(108, id)));
-        expect(studyDeskLightId).toBeDefined();
+        const studyDeskComps = [...studyDeskGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)].map(
+            (m) => m[1]
+        );
+        const studyDeskTransform = studyDeskComps
+            .map((id) => findDocByTypeAndId(4, id))
+            .find(Boolean);
+        const studyDeskLight = studyDeskComps
+            .map((id) => findDocByTypeAndId(108, id))
+            .find(Boolean);
+        expect(studyDeskTransform).toContain('m_LocalPosition: {x: -4.41, y: 0.91, z: 3.65}');
+        expect(studyDeskLight).toContain('m_Type: 0');
+        const studyDeskLightId = studyDeskLight.match(/^108 &(\d+)/)[1];
 
         const kitchenUnderCabGo = findGameObjectByName('Kitchen_UnderCabinet_Practical');
         expect(kitchenUnderCabGo).toBeDefined();
@@ -562,7 +705,22 @@ describe('Unity Project YAML, GUID & BuildSettings Integrity', () => {
             .find((id) => Boolean(findDocByTypeAndId(108, id)));
         expect(kitchenUnderCabLightId).toBeDefined();
 
-        // 4. ApartmentZoneController zone light wiring
+        const kitchenHoodGo = findGameObjectByName('Kitchen_Hood_Spot');
+        expect(kitchenHoodGo).toBeDefined();
+        const kitchenHoodComps = [
+            ...kitchenHoodGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)
+        ].map((m) => m[1]);
+        const kitchenHoodTransform = kitchenHoodComps
+            .map((id) => findDocByTypeAndId(4, id))
+            .find(Boolean);
+        const kitchenHoodLight = kitchenHoodComps
+            .map((id) => findDocByTypeAndId(108, id))
+            .find(Boolean);
+        expect(kitchenHoodTransform).toContain('m_LocalPosition: {x: 5.69, y: 1.58, z: 1.05}');
+        expect(kitchenHoodLight).toContain('m_Type: 0');
+        const kitchenHoodLightId = kitchenHoodLight.match(/^108 &(\d+)/)[1];
+
+        // 4. ApartmentZoneController zone light wiring & 5/3/5 counts
         const zoneCtrlDoc = docs.find((doc) =>
             doc.includes('guid: 01d3c0ec3697aa4fc86be5ed5a448c86')
         );
@@ -572,16 +730,104 @@ describe('Unity Project YAML, GUID & BuildSettings Integrity', () => {
         const studyBlock = zoneCtrlDoc.match(/- id: study[\s\S]*?(?=- id: kitchen)/)?.[0];
         const kitchenBlock = zoneCtrlDoc.match(/- id: kitchen[\s\S]*/)?.[0];
 
+        const countLights = (block) => {
+            const lightsSection = block.match(/lights:\n([\s\S]*?)emitters:/)?.[1] ?? '';
+            return [...lightsSection.matchAll(/^\s*-\s*\{fileID:\s*\d+\}/gm)].length;
+        };
+
         expect(livingBlock).toBeDefined();
         expect(livingBlock).toContain(`{fileID: ${tvGlowLightId}}`);
         expect(livingBlock).toContain(`{fileID: ${livingFloorLampLightId}}`);
+        expect(countLights(livingBlock)).toBe(5);
 
         expect(studyBlock).toBeDefined();
         expect(studyBlock).toContain(`{fileID: ${studyDeskLightId}}`);
         expect(studyBlock).not.toContain(`{fileID: ${livingFloorLampLightId}}`);
+        expect(countLights(studyBlock)).toBe(3);
 
         expect(kitchenBlock).toBeDefined();
         expect(kitchenBlock).toContain(`{fileID: ${kitchenUnderCabLightId}}`);
+        expect(kitchenBlock).toContain(`{fileID: ${kitchenHoodLightId}}`);
+        expect(countLights(kitchenBlock)).toBe(5);
+
+        // 5. Main Camera yaw 90° + AudioListener
+        const mainCamGo = findGameObjectByName('Main Camera');
+        expect(mainCamGo).toBeDefined();
+        const mainCamComps = [...mainCamGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)].map(
+            (m) => m[1]
+        );
+        const mainCamTransform = mainCamComps.map((id) => findDocByTypeAndId(4, id)).find(Boolean);
+        const mainCamAudio = mainCamComps.map((id) => findDocByTypeAndId(81, id)).find(Boolean);
+        expect(mainCamTransform).toContain(
+            'm_LocalRotation: {x: 0.0, y: 0.707106781, z: 0.0, w: 0.707106781}'
+        );
+        expect(mainCamAudio).toBeDefined();
+
+        // 6. CoffeeTable_CalibrationTrio includes grayCard and exact manifest scales
+        const trioGo = findGameObjectByName('CoffeeTable_CalibrationTrio');
+        expect(trioGo).toBeDefined();
+        const trioTransform = findDocByTypeAndId(4, 1221);
+        const trioChildren = [...trioTransform.matchAll(/-\s*\{fileID:\s*(\d+)\}/g)].map(
+            (m) => m[1]
+        );
+        expect(trioChildren).toHaveLength(4);
+        const grayCardGo = findGameObjectByName('grayCard');
+        expect(grayCardGo).toBeDefined();
+        const grayCardTransform = [...grayCardGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)]
+            .map((m) => findDocByTypeAndId(4, m[1]))
+            .find(Boolean);
+        expect(grayCardTransform).toContain('m_Father: {fileID: 1221}');
+        expect(grayCardTransform).toContain('m_LocalPosition: {x: 0.0, y: 0.0475, z: -0.06}');
+        expect(grayCardTransform).toContain('m_LocalScale: {x: 0.08, y: 0.07, z: 0.012}');
+        expect(findDocByTypeAndId(4, 1241)).toContain('m_LocalScale: {x: 0.24, y: 0.025, z: 0.16}');
+        expect(findDocByTypeAndId(4, 1261)).toContain('m_LocalScale: {x: 0.13, y: 0.13, z: 0.13}');
+        expect(findDocByTypeAndId(4, 1281)).toContain(
+            'm_LocalScale: {x: 0.084, y: 0.07, z: 0.084}'
+        );
+
+        // 7. MoonLight color/intensity & RenderSettings m_Sun
+        const renderSettings = findDocByTypeAndId(104, 2);
+        expect(renderSettings).toContain('m_Sun: {fileID: 1302}');
+        const moonLight = findDocByTypeAndId(108, 1302);
+        expect(moonLight).toContain('m_Color: {r: 0.65, g: 0.77, b: 1, a: 1}');
+        expect(moonLight).toContain('m_Intensity: 0.35');
+
+        // 8. All 24 perimeter wall/window/door panels inset by 0.06m (±4.19 / ±5.94)
+        const wallsTransform = findDocByTypeAndId(4, 261);
+        const wallChildIds = [...wallsTransform.matchAll(/-\s*\{fileID:\s*(\d+)\}/g)].map(
+            (m) => m[1]
+        );
+        expect(wallChildIds).toHaveLength(24);
+        for (const childId of wallChildIds) {
+            const tr = findDocByTypeAndId(4, childId);
+            expect(tr, `Missing wall child transform ${childId}`).toBeDefined();
+            const posMatch = tr.match(
+                /m_LocalPosition:\s*\{x:\s*(-?\d+(?:\.\d+)?),\s*y:\s*(-?\d+(?:\.\d+)?),\s*z:\s*(-?\d+(?:\.\d+)?)\}/
+            );
+            expect(posMatch).not.toBeNull();
+            const px = Number(posMatch[1]);
+            const pz = Number(posMatch[3]);
+            const insetOk =
+                Math.abs(Math.abs(pz) - 4.19) < 1e-4 || Math.abs(Math.abs(px) - 5.94) < 1e-4;
+            expect(insetOk, `Wall child ${childId} not inset: (${px}, ${pz})`).toBe(true);
+        }
+
+        // 9. Monitor housing & Microwave body cubes present
+        const monitorHousingGo = findGameObjectByName('Monitor housing');
+        expect(monitorHousingGo).toBeDefined();
+        const monitorHousingTr = [...monitorHousingGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)]
+            .map((m) => findDocByTypeAndId(4, m[1]))
+            .find(Boolean);
+        expect(monitorHousingTr).toContain('m_LocalPosition: {x: -5.3, y: 0.9, z: 3.532}');
+        expect(monitorHousingTr).toContain('m_LocalScale: {x: 0.54, y: 0.34, z: 0.055}');
+
+        const microwaveGo = findGameObjectByName('Microwave');
+        expect(microwaveGo).toBeDefined();
+        const microwaveTr = [...microwaveGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)]
+            .map((m) => findDocByTypeAndId(4, m[1]))
+            .find(Boolean);
+        expect(microwaveTr).toContain('m_LocalPosition: {x: 5.525, y: 1.05, z: 2.35}');
+        expect(microwaveTr).toContain('m_LocalScale: {x: 0.4, y: 0.3, z: 0.49}');
     });
 });
 

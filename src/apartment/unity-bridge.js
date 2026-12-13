@@ -17,11 +17,12 @@ const finite = (v, d) => (Number.isFinite(v) ? v : d);
 const enabled = (v) => (typeof v === 'boolean' ? v : true);
 const rigIntensity = (v, d) => clamp(finite(v, d), 0, 3);
 const zoneIntensity = (v, d) => clamp(finite(v, d), 0, 2);
-const pos = (x, y, z) => ({ x, y, z });
+const zero = (v) => (v === 0 ? 0 : v);
+const pos = (x, y, z) => ({ x: zero(x), y: zero(y), z: zero(z) });
 const vector = (v) => (Array.isArray(v) ? pos(...v) : v);
 const unity = (v) => {
     const { x, y, z } = vector(v);
-    return pos(x, y, -z || 0);
+    return pos(x, y, -z);
 };
 const placed = (v) => ({ position: unity(v), source: { ...vector(v) } });
 const placedProp = (v) => {
@@ -36,33 +37,38 @@ const placedProp = (v) => {
     };
 };
 function normalizeDeg(deg) {
-    const wrapped = ((((deg + 180) % 360) + 360) % 360) - 180;
-    return wrapped === -180 ? 180 : wrapped || 0;
+    const mod = deg % 360;
+    const wrapped = ((((mod + 180) % 360) + 360) % 360) - 180;
+    return wrapped === -180 ? 180 : zero(wrapped);
 }
 function normalizeRad(rad) {
     const twoPi = Math.PI * 2;
-    const wrapped = ((((rad + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
-    return wrapped === -Math.PI ? Math.PI : wrapped || 0;
+    const mod = rad % twoPi;
+    const wrapped = ((((mod + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
+    return wrapped === -Math.PI ? Math.PI : zero(wrapped);
 }
-const degrees = (r) => (-r * 180) / Math.PI || 0;
-const yawToUnityDeg = (yawRad) => normalizeDeg((yawRad * 180) / Math.PI + 90);
-const unityYawDegToRad = (yawDeg) => normalizeRad(((yawDeg - 90) * Math.PI) / 180);
-const pitchToUnityDeg = (pitchRad) => (-pitchRad * 180) / Math.PI || 0;
-const unityPitchDegToRad = (pitchDeg) => (-pitchDeg * Math.PI) / 180 || 0;
+const degrees = (r) => zero((-r * 180) / Math.PI);
+const yawToUnityDeg = (yawRad) => normalizeDeg((normalizeRad(yawRad) * 180) / Math.PI + 90);
+const unityYawDegToRad = (yawDeg) =>
+    normalizeRad((normalizeDeg((yawDeg % 360) - 90) * Math.PI) / 180);
+const pitchToUnityDeg = (pitchRad) => zero((-pitchRad * 180) / Math.PI);
+const unityPitchDegToRad = (pitchDeg) => zero((-clamp(pitchDeg, -85, 85) * Math.PI) / 180);
 const FORBIDDEN_INSTITUTIONAL = [
     'up' + 'ca',
     'pca' + '.edu.co',
     'poli' + 'técnico',
     'poli' + 'tecnico'
 ];
+const MAX_LESSON_ID_LENGTH = 64;
 function sanitizeLessonId(id) {
     return typeof id === 'string' &&
+        id.length <= MAX_LESSON_ID_LENGTH &&
         /^[a-z0-9_-]+$/i.test(id) &&
         !FORBIDDEN_INSTITUTIONAL.some((w) => id.toLowerCase().includes(w))
         ? id
         : 'hsv';
 }
-const temperature = (k) => (Number.isFinite(k) ? Math.round(clamp(k, 1800, 10000)) : null);
+const temperature = (k) => (Number.isFinite(k) && k > 0 ? Math.round(clamp(k, 1800, 10000)) : null);
 function measureJsonDepth(raw, maxDepth) {
     let depth = 0;
     let inString = false;
@@ -92,16 +98,40 @@ function measureJsonDepth(raw, maxDepth) {
     }
 }
 
-export function parseUnityPresetJson(raw, { maxBytes = 65536, maxDepth = 16 } = {}) {
+export function parseUnityPresetJson(
+    raw,
+    { maxBytes = 65536, maxDepth = 16, maxEntries = 1024 } = {}
+) {
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+        throw new RangeError('maxBytes must be a finite positive number');
+    }
+    if (!Number.isFinite(maxDepth) || maxDepth < 1) {
+        throw new RangeError('maxDepth must be a finite positive number');
+    }
+    if (!Number.isFinite(maxEntries) || maxEntries < 1) {
+        throw new RangeError('maxEntries must be a finite positive number');
+    }
     if (typeof raw !== 'string') {
         throw new Error('Preset JSON must be a string');
+    }
+    if (raw.length > maxBytes) {
+        throw new Error('Preset JSON exceeds maximum byte size');
     }
     const byteLength = new TextEncoder().encode(raw).byteLength;
     if (byteLength > maxBytes) {
         throw new Error('Preset JSON exceeds maximum byte size');
     }
-    measureJsonDepth(raw, maxDepth);
-    const parsed = JSON.parse(raw, (key, value) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
+    const normalized = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+    measureJsonDepth(normalized, maxDepth);
+    let entries = 0;
+    const parsed = JSON.parse(normalized, (key, value) => {
+        if (FORBIDDEN_KEYS.has(key)) return undefined;
+        entries += 1;
+        if (entries > maxEntries) {
+            throw new Error('Preset JSON exceeds maximum entry count');
+        }
+        return value;
+    });
     if (!record(parsed)) {
         throw new Error('Preset JSON must decode to a plain object');
     }
@@ -156,20 +186,30 @@ export function importUnityPresetToApartment(payload) {
             throw new Error('Preset camera position must be a plain object');
         }
         const s = APARTMENT.spawn;
+        const b = APARTMENT.bounds;
+        const inset = b.wallThickness + APARTMENT.player.radius;
         const rawPos = hasPos ? rawCam.position : {};
         const unityPos = pos(
             finite(Object.hasOwn(rawPos, 'x') ? rawPos.x : undefined, s.x),
             finite(Object.hasOwn(rawPos, 'y') ? rawPos.y : undefined, APARTMENT.player.eyeHeight),
             finite(Object.hasOwn(rawPos, 'z') ? rawPos.z : undefined, -s.z || 0)
         );
+        const threePos = unity(unityPos);
+        const clampedPos = pos(
+            clamp(threePos.x, b.minX + inset, b.maxX - inset),
+            clamp(threePos.y, 0.5, b.height - 0.2),
+            clamp(threePos.z, b.minZ + inset, b.maxZ - inset)
+        );
+        const rawYawDeg = finite(Object.hasOwn(rawCam, 'yawDeg') ? rawCam.yawDeg : undefined, 90);
+        const clampedPitchDeg = clamp(
+            finite(Object.hasOwn(rawCam, 'pitchDeg') ? rawCam.pitchDeg : undefined, 0),
+            -85,
+            85
+        );
         camera = {
-            position: unity(unityPos),
-            yaw: unityYawDegToRad(
-                finite(Object.hasOwn(rawCam, 'yawDeg') ? rawCam.yawDeg : undefined, 90)
-            ),
-            pitch: unityPitchDegToRad(
-                finite(Object.hasOwn(rawCam, 'pitchDeg') ? rawCam.pitchDeg : undefined, 0)
-            )
+            position: clampedPos,
+            yaw: zero(unityYawDegToRad(rawYawDeg)),
+            pitch: zero(clamp(unityPitchDegToRad(clampedPitchDeg), -1.45, 1.45))
         };
     }
     return {
@@ -236,9 +276,29 @@ export function exportApartmentToUnityPreset({
         exportedAt: new Date().toISOString()
     };
 }
+function sanitizePatchValue(value, depth) {
+    if (depth > MAX_MERGE_DEPTH) {
+        throw new Error('Configuration exceeds maximum nesting depth');
+    }
+    if (Array.isArray(value)) {
+        return value.map((item) => sanitizePatchValue(item, depth + 1));
+    }
+    if (record(value)) {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (FORBIDDEN_KEYS.has(k)) continue;
+            out[k] = sanitizePatchValue(v, depth + 1);
+        }
+        return out;
+    }
+    return value;
+}
 function merge(base, patch, depth = 0) {
     if (depth > MAX_MERGE_DEPTH) {
         throw new Error('Configuration exceeds maximum nesting depth');
+    }
+    if (Array.isArray(patch)) {
+        return sanitizePatchValue(patch, depth);
     }
     if (!record(patch)) {
         return patch ?? base;
@@ -257,7 +317,8 @@ export function buildUnitySceneManifest(apartmentConfig = {}) {
         viewpoints: {
             living: { x: -1.1, z: 1.6, yaw: -0.45, pitch: -0.08 },
             study: { x: -3.6, z: -2, yaw: -2.35, pitch: -0.1 },
-            kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 }
+            kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 },
+            calibration: { x: 0.15, z: 0.15, yaw: -0.35, pitch: -0.86 }
         },
         switches: {
             living: { wall: 'west', ...pos(-5.86, 1.22, 0.95), rotY: Math.PI / 2 },

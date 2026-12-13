@@ -38,7 +38,8 @@ export const APARTMENT = {
         spawn: { x: -4.55, z: 1.7, yaw: 0, pitch: 0 },
         living: { x: -1.1, z: 1.6, yaw: -0.45, pitch: -0.08 },
         study: { x: -3.6, z: -2.0, yaw: -2.35, pitch: -0.1 },
-        kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 }
+        kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 },
+        calibration: { x: 0.15, z: 0.15, yaw: -0.35, pitch: -0.86 }
     },
 
     switches: {

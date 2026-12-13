@@ -15,7 +15,7 @@ brew install --cask unity-hub
 open -a "Unity Hub"
 ```
 
-In Hub, select **Sign in** and complete the Unity ID flow in your browser. Under **Preferences → Licenses → Add**, activate Unity Personal if eligible, or activate your assigned Pro license. Complete the interactive license workflow before starting the Editor.
+In Hub, select **Sign in** and complete the Unity ID flow in your browser. Under **Preferences > Licenses > Add**, activate Unity Personal if eligible, or activate your assigned Pro license. Complete the interactive license workflow before starting the Editor.
 
 Install the pinned Apple Silicon Editor and WebGL toolchain with the Hub CLI:
 
@@ -33,7 +33,7 @@ EDITOR="/Applications/Unity/Hub/Editor/2022.3.55f1/Unity.app/Contents/MacOS/Unit
 "$EDITOR" -projectPath "$PROJECT"
 ```
 
-The first graphical import creates the Universal Render Pipeline asset, materials, and scene from the layout manifest (`Assets/Data/apartment4a-layout.json`). Open **Assets/Scenes/Apartment4A.unity** and press Play. To regenerate after editing the manifest, choose **ChromaLab → Build Apartment 4A Scene**. Rebuilding replaces that scene. To try Unity 6, open a copy with a Unity 6 Editor and allow the Editor and Package Manager to upgrade the project and its rendering packages.
+The first graphical import creates the Universal Render Pipeline asset, materials, and scene from the layout manifest (`Assets/Data/apartment4a-layout.json`). Open **Assets/Scenes/Apartment4A.unity** and press Play. To regenerate after editing the manifest, choose **ChromaLab > Build Apartment 4A Scene**. Rebuilding replaces that scene. To try Unity 6, open a copy with a Unity 6 Editor and allow the Editor and Package Manager to upgrade the project and its rendering packages.
 
 Close the graphical Editor before launching the command-line build for the same project. The output is written under **Builds/WebGL** inside the project and the process exits with an error if Unity reports a failed build:
 
@@ -45,18 +45,27 @@ EDITOR="/Applications/Unity/Hub/Editor/2022.3.55f1/Unity.app/Contents/MacOS/Unit
   -logFile "$PROJECT/webgl-build.log"
 ```
 
-The interactive equivalent is **ChromaLab → Build WebGL**. Version and platform downloads are listed in the [Unity release archive](https://unity.com/releases/editor/whats-new/2022.3.55f1).
+The interactive equivalent is **ChromaLab > Build WebGL**. Version and platform downloads are listed in the [Unity release archive](https://unity.com/releases/editor/whats-new/2022.3.55f1).
 
 ## Unity Editor / Player controls · Controles en Unity Editor / Player
 
 These controls apply inside the **Unity Editor and Unity Player** build (they differ from the standalone browser Apartment 4A controls, which use pointer-lock look, `W A S D` or Arrow keys, and mobile dual touch pads).
 
-| Unity Editor / Player Input                                                            | Action / Acción                                                     |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `W A S D`, `Left Shift` / `Right Shift`                                                | Walk, sprint / caminar, correr                                      |
-| Right-drag (or locked cursor look)                                                     | Look around / mirar                                                 |
-| Face a switch and press `E` or left-click (`≤ 3.2 m` locked / `≤ 4.0 m` pointer click) | Toggle its zone / encender o apagar la zona                         |
-| `1`, `2`, `3`, `4`                                                                     | Entry, living room, study, kitchen / entrada, sala, estudio, cocina |
+| Unity Editor / Player Input                                                            | Action / Acción                                                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `W A S D`, `Left Shift` / `Right Shift`                                                | Walk, sprint / caminar, correr                                                                     |
+| Right-drag (or locked cursor look)                                                     | Look around / mirar                                                                                |
+| `L` / `Esc`                                                                            | Toggle cursor lock / release cursor lock (`Alternar bloqueo del cursor / liberar cursor`)          |
+| Face a switch and press `E` or left-click (`≤ 3.2 m` locked / `≤ 4.0 m` pointer click) | Toggle its zone / encender o apagar la zona                                                        |
+| `1`, `2`, `3`, `4`, `5` (top row or Numpad `1`–`5`)                                    | Entry, living room, study, kitchen, calibration trio / entrada, sala, estudio, cocina, calibración |
+
+### Optional Mono / Grayscale Value Inspection in URP (`ColorAdjustments`)
+
+Full CVD simulation and the instant `M` Mono luminance toggle are built into the standalone browser laboratory (`index.html` and `apartment.html`). To mirror grayscale value inspection inside the Unity URP Editor companion:
+
+1. Select **Main Camera** and enable **Rendering > Post Processing** (`Camera.renderPostProcessing = true`).
+2. Create an empty GameObject with a global **Volume** component (`Is Global = true`) and assign a new Volume Profile.
+3. Click **Add Override > Post-processing > ColorAdjustments**, enable **Saturation**, and set it to `-100` (toggle the Volume component on/off to compare full-color vs. Mono luminance values).
 
 ## Coordinates, calibration manifest, and presets
 
@@ -97,6 +106,6 @@ const layout = buildUnitySceneManifest();
   - **Zones (`living`, `study`, `kitchen`):** clamped to `[0, 2]` in both JavaScript (`unity-bridge.js`, `apartment-lighting.js`, web UI sliders) and Unity C# (`ApartmentZoneController`).
   - **Studio rig (`rig.intensity`):** clamped to `[0, 3]` in the bridge schema (the browser Apartment 4A slider spans `0` to `2.5`).
 - **Color & Kelvin precedence:** Each zone carries `enabled`, `intensity` (`0` to `2`), a six-digit hex `color`, and a nullable `kelvin` (`1800`–`10000`). When `kelvin` is present, Kelvin takes precedence for rendering in both JavaScript import and Unity `ApartmentZoneController.Tint()`; invalid hex strings fall back to warm `2700K` (`#ffc98a`).
-- **Safe JSON parsing (`parseUnityPresetJson`):** Enforces a `64 KiB` (`65536` bytes) payload limit, a maximum nesting depth of `16`, plain-object root validation, and prototype-pollution key stripping (`__proto__`, `constructor`, `prototype`).
-- **Calibration trio & layout manifest:** `Assets/Data/apartment4a-layout.json` maintains 1:1 parity with `buildUnitySceneManifest()`, including all three coffee-table calibration witnesses (**matte diffuse sphere**, **brushed metal cylinder**, and **neutral gray card**) alongside the practical fixtures for each zone.
-- **Unity & JS entry points:** In Unity, call `ApartmentZoneController.ImportPreset(json)` to apply lighting and camera pose, or `ExportPreset()` to serialize the active state. In JavaScript, `importUnityPresetToApartment(parsed)` returns the sanitized zone/rig controls and always includes a sanitized `lessonId` (defaulting to `"hsv"`), while converted `camera` pose is included when present.
+- **Safe JSON parsing (`parseUnityPresetJson` & C# `ImportPreset`):** Both JavaScript (`parseUnityPresetJson`) and Unity C# (`ApartmentZoneController.ImportPreset`) enforce a `64 KiB` (`65536` UTF-8 bytes) payload limit, a maximum nesting depth of `16`, leading UTF-8 BOM tolerance, plain-object root validation, and atomic parse-then-apply (no partial scene mutations on error). JavaScript additionally enforces a `1024`-entry node cap and strips prototype-pollution keys (`__proto__`, `constructor`, `prototype`) across objects and nested arrays.
+- **Calibration trio & layout manifest:** `Assets/Data/apartment4a-layout.json` maintains 1:1 parity with `buildUnitySceneManifest()`, including all 5 viewpoints (`spawn`, `living`, `study`, `kitchen`, `calibration`) and all three coffee-table calibration witnesses (**matte diffuse sphere**, **brushed metal cylinder**, and **neutral gray card**) alongside the practical fixtures for each zone.
+- **Unity & JS entry points (in-memory & path-safe file I/O):** In Unity, call `ApartmentZoneController.ImportPreset(json)` / `ExportPreset()` for in-memory JSON strings, or `SavePresetToFile(fileName)` / `LoadPresetFromFile(fileName)` for path-safe disk I/O strictly confined to `Application.persistentDataPath/Presets` (rejecting rooted paths, `..` traversal, directory separators, non-`.json` names, and files exceeding `65536` bytes prior to reading). In JavaScript, `importUnityPresetToApartment(parsed)` returns the sanitized zone/rig controls, always includes a sanitized `lessonId` (`<= 64` chars, defaulting to `"hsv"`), and clamps any imported `camera` pose strictly inside apartment bounds and `[-1.45, 1.45]` pitch radians.

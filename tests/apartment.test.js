@@ -200,14 +200,40 @@ describe('WalkController (movimiento en primera persona)', () => {
 });
 
 describe('APARTMENT.viewpoints & WalkController.teleportTo', () => {
-    it('cada viewpoint (spawn, living, study, kitchen) está dentro de bounds y mantiene >= player.radius de holgura con todos los colisionadores', () => {
+    it('cada viewpoint (spawn, living, study, kitchen, calibration) está dentro de bounds y mantiene >= player.radius de holgura con todos los colisionadores', () => {
         const { bounds, player, viewpoints } = APARTMENT;
         const r = player.radius; // 0.32m
         const colliders = getAllColliders();
 
         expect(Object.keys(viewpoints)).toEqual(
-            expect.arrayContaining(['spawn', 'living', 'study', 'kitchen'])
+            expect.arrayContaining(['spawn', 'living', 'study', 'kitchen', 'calibration'])
         );
+        expect(viewpoints.calibration).toEqual({
+            x: 0.15,
+            z: 0.15,
+            yaw: -0.35,
+            pitch: -0.86
+        });
+
+        // Verify calibration viewpoint has unobstructed front view of grayCard (rotX = -0.25 -> normal (0, sin(0.25), cos(0.25)))
+        const grayCardPos = { x: 1.05, y: 0.485, z: -0.14 };
+        const calCam = {
+            x: viewpoints.calibration.x,
+            y: player.eyeHeight,
+            z: viewpoints.calibration.z
+        };
+        const toCam = {
+            x: calCam.x - grayCardPos.x,
+            y: calCam.y - grayCardPos.y,
+            z: calCam.z - grayCardPos.z
+        };
+        const len = Math.hypot(toCam.x, toCam.y, toCam.z);
+        const grayCardNormal = { x: 0, y: Math.sin(0.25), z: Math.cos(0.25) };
+        const dot =
+            (toCam.x / len) * grayCardNormal.x +
+            (toCam.y / len) * grayCardNormal.y +
+            (toCam.z / len) * grayCardNormal.z;
+        expect(dot).toBeGreaterThan(0.35);
 
         for (const [name, vp] of Object.entries(viewpoints)) {
             expect(Number.isFinite(vp.x), `${name}.x finito`).toBe(true);
@@ -298,6 +324,65 @@ describe('APARTMENT.viewpoints & WalkController.teleportTo', () => {
         expect(c.yaw).toBe(-0.45);
         expect(c.pitch).toBe(-0.08);
         expect(c.isIdle).toBe(true);
+    });
+
+    it('teleportTo acepta tanto pose plana como anidada { position: { x, z }, yaw, pitch }, limita bounds, resuelve colisiones y elimina -0', () => {
+        const { bounds, player } = APARTMENT;
+        const inset = bounds.wallThickness + player.radius;
+        const colliders = getAllColliders();
+        const c = new WalkController({
+            x: APARTMENT.spawn.x,
+            z: APARTMENT.spawn.z,
+            yaw: 0,
+            radius: player.radius,
+            colliders
+        });
+
+        // 1. Nested { position: { x, y, z }, yaw, pitch } shape (from importUnityPresetToApartment)
+        expect(
+            c.teleportTo({
+                position: { x: -1.1, y: 1.62, z: 1.6 },
+                yaw: -0.45,
+                pitch: -0.08
+            })
+        ).toBe(true);
+        expect(c.position).toEqual({ x: -1.1, z: 1.6 });
+        expect(c.yaw).toBe(-0.45);
+        expect(c.pitch).toBe(-0.08);
+
+        // 2. Clamps out-of-bounds positions strictly inside interior bounds and avoids corner furniture (plant)
+        for (const pose of [
+            { x: 999, z: 999, yaw: 0, pitch: 10 },
+            { position: { x: -1e308, z: -1e308 }, yaw: 0, pitch: -10 },
+            { x: 2.7, z: -0.25, yaw: 0, pitch: 0 }, // inside couch
+            { x: 1.05, z: 0.3, yaw: 0, pitch: 0 }, // inside coffeeTable
+            { x: 1.7, z: 0.3, yaw: 0, pitch: 0 } // tight gap between coffeeTable and couch
+        ]) {
+            expect(c.teleportTo(pose)).toBe(true);
+            expect(c.position.x).toBeGreaterThanOrEqual(bounds.minX + inset - 1e-6);
+            expect(c.position.x).toBeLessThanOrEqual(bounds.maxX - inset + 1e-6);
+            expect(c.position.z).toBeGreaterThanOrEqual(bounds.minZ + inset - 1e-6);
+            expect(c.position.z).toBeLessThanOrEqual(bounds.maxZ - inset + 1e-6);
+            expect(c.pitch).toBeGreaterThanOrEqual(-1.45);
+            expect(c.pitch).toBeLessThanOrEqual(1.45);
+
+            for (const box of colliders) {
+                const cx = Math.max(box.minX, Math.min(c.position.x, box.maxX));
+                const cz = Math.max(box.minZ, Math.min(c.position.z, box.maxZ));
+                const dist = Math.hypot(c.position.x - cx, c.position.z - cz);
+                expect(
+                    dist,
+                    `teleported pose collided with ${box.id ?? 'wall'} (${dist.toFixed(4)}m < ${player.radius}m)`
+                ).toBeGreaterThanOrEqual(player.radius - 1e-4);
+            }
+        }
+
+        // 3. Eliminates -0 on x, z, yaw, pitch
+        expect(c.teleportTo({ position: { x: -0, z: -0 }, yaw: -0, pitch: -0 })).toBe(true);
+        expect(Object.is(c.position.x, -0)).toBe(false);
+        expect(Object.is(c.position.z, -0)).toBe(false);
+        expect(Object.is(c.yaw, -0)).toBe(false);
+        expect(Object.is(c.pitch, -0)).toBe(false);
     });
 });
 
@@ -645,5 +730,93 @@ describe('WalkController Z-axis collision, diagonal wall sliding, multi-collider
         expect(listeners.get('keydown').size).toBe(0);
         expect(listeners.get('keyup').size).toBe(0);
         expect(listeners.get('blur').size).toBe(0);
+    });
+
+    it('createKeyboardTracker ignores modifier combos, tracks/notifies only movement keys, and preserves Space/Arrow on interactive HUD elements', () => {
+        const listeners = new Map();
+        const target = {
+            addEventListener: vi.fn((type, fn) => {
+                if (!listeners.has(type)) listeners.set(type, new Set());
+                listeners.get(type).add(fn);
+            }),
+            removeEventListener: vi.fn((type, fn) => {
+                listeners.get(type)?.delete(fn);
+            }),
+            dispatch(type, evt = {}) {
+                for (const fn of [...(listeners.get(type) || [])]) fn(evt);
+            }
+        };
+
+        globalThis.document = { querySelector: () => null };
+        const onActivity = vi.fn();
+        const tracker = createKeyboardTracker(target, { onActivity });
+
+        // 1. Modifier combos (ctrlKey, metaKey, altKey) are ignored completely
+        for (const modEvt of [
+            { code: 'KeyA', ctrlKey: true },
+            { code: 'KeyS', metaKey: true },
+            { code: 'ArrowLeft', altKey: true }
+        ]) {
+            const prevent = vi.fn();
+            target.dispatch('keydown', {
+                ...modEvt,
+                target: { tagName: 'CANVAS' },
+                preventDefault: prevent
+            });
+            expect(tracker.pressed(modEvt.code)).toBe(false);
+            expect(prevent).not.toHaveBeenCalled();
+        }
+        expect(onActivity).not.toHaveBeenCalled();
+
+        // 2. Non-movement keys (Tab, Escape, KeyM, Digit1, Space) do NOT track or wake onActivity
+        for (const code of ['Tab', 'Escape', 'KeyM', 'Digit1', 'Space']) {
+            const prevent = vi.fn();
+            target.dispatch('keydown', {
+                code,
+                target: { tagName: 'CANVAS' },
+                preventDefault: prevent
+            });
+            expect(tracker.pressed(code)).toBe(false);
+            if (code === 'Space') {
+                expect(prevent).toHaveBeenCalledTimes(1);
+            } else {
+                expect(prevent).not.toHaveBeenCalled();
+            }
+        }
+        expect(onActivity).not.toHaveBeenCalled();
+
+        // 3. Space and Arrow* on interactive HUD targets (button, a, summary, [role="button"], child of button) do NOT call preventDefault
+        const interactiveTargets = [
+            { tagName: 'BUTTON' },
+            { tagName: 'A' },
+            { tagName: 'SUMMARY' },
+            { tagName: 'DIV', getAttribute: (k) => (k === 'role' ? 'button' : null) },
+            { tagName: 'SPAN', closest: (sel) => (sel.includes('button') ? {} : null) }
+        ];
+        for (const el of interactiveTargets) {
+            const preventSpace = vi.fn();
+            target.dispatch('keydown', {
+                code: 'Space',
+                target: el,
+                preventDefault: preventSpace
+            });
+            expect(preventSpace).not.toHaveBeenCalled();
+
+            const preventArrow = vi.fn();
+            target.dispatch('keydown', {
+                code: 'ArrowDown',
+                target: el,
+                preventDefault: preventArrow
+            });
+            expect(preventArrow).not.toHaveBeenCalled();
+        }
+
+        // 4. Movement keys (WASD, Arrow*, Shift*) track and fire onActivity
+        onActivity.mockClear();
+        target.dispatch('keydown', { code: 'ShiftLeft', target: { tagName: 'CANVAS' } });
+        expect(tracker.pressed('ShiftLeft')).toBe(true);
+        expect(onActivity).toHaveBeenCalledWith('ShiftLeft', true);
+
+        tracker.dispose();
     });
 });

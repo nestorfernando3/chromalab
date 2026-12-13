@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -36,9 +40,25 @@ public class ApartmentZoneController : MonoBehaviour {
         new Color32(201, 224, 255, 255),
         new Color32(166, 200, 255, 255)
     };
+    public const int MaxPresetBytes = 65536;
+    public const int MaxJsonDepth = 16;
+    public const int MaxLessonIdLength = 64;
+
     static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
     static readonly Regex HexColorRegex = new Regex("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled);
     static readonly Regex LessonIdRegex = new Regex("^[a-zA-Z0-9_-]+$", RegexOptions.Compiled);
+    static readonly Regex SafePresetFileNameRegex = new Regex(
+        "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,90}\\.json$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase
+    );
+
+    struct PendingZoneState {
+        public Zone zone;
+        public bool enabled;
+        public float intensity;
+        public int kelvin;
+        public string color;
+    }
 
     MaterialPropertyBlock mpb;
 
@@ -226,7 +246,7 @@ public class ApartmentZoneController : MonoBehaviour {
         var root = new JObject {
             { "schemaVersion", "1.0.0" },
             { "sceneName", "Apartment4A" },
-            { "lessonId", !string.IsNullOrEmpty(lessonId) && LessonIdRegex.IsMatch(lessonId) ? lessonId : "hsv" },
+            { "lessonId", !string.IsNullOrEmpty(lessonId) && lessonId.Length <= MaxLessonIdLength && LessonIdRegex.IsMatch(lessonId) ? lessonId : "hsv" },
             { "zones", values },
             {
                 "rig",
@@ -249,13 +269,68 @@ public class ApartmentZoneController : MonoBehaviour {
         return root.ToString();
     }
 
+    static string ResolveSafePresetPath(string fileName) {
+        if (string.IsNullOrWhiteSpace(fileName))
+            throw new ArgumentException("Preset file name cannot be null or empty");
+        if (Path.IsPathRooted(fileName) ||
+            fileName.Contains("..") ||
+            fileName.Contains("/") ||
+            fileName.Contains("\\") ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) {
+            throw new ArgumentException("Preset file name must be a plain basename without directory separators");
+        }
+        string baseName = Path.GetFileName(fileName);
+        if (!string.Equals(baseName, fileName, StringComparison.Ordinal) ||
+            !SafePresetFileNameRegex.IsMatch(baseName)) {
+            throw new ArgumentException("Preset file name must be a sanitized .json filename");
+        }
+
+        string baseDir = Path.GetFullPath(Path.Combine(Application.persistentDataPath, "Presets"));
+        string fullPath = Path.GetFullPath(Path.Combine(baseDir, baseName));
+        string baseWithSep = baseDir.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+            ? baseDir
+            : baseDir + Path.DirectorySeparatorChar;
+        if (!fullPath.StartsWith(baseWithSep, StringComparison.Ordinal))
+            throw new ArgumentException("Preset path escapes persistent preset directory");
+        return fullPath;
+    }
+
+    public string SavePresetToFile(string fileName) {
+        string fullPath = ResolveSafePresetPath(fileName);
+        string dir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        string json = ExportPreset();
+        if (Encoding.UTF8.GetByteCount(json) > MaxPresetBytes)
+            throw new ArgumentException("Exported preset JSON exceeds maximum byte size");
+        File.WriteAllText(fullPath, json, new UTF8Encoding(false));
+        return fullPath;
+    }
+
+    public void LoadPresetFromFile(string fileName) {
+        string fullPath = ResolveSafePresetPath(fileName);
+        var info = new FileInfo(fullPath);
+        if (!info.Exists)
+            throw new FileNotFoundException("Preset file not found", fullPath);
+        if (info.Length > MaxPresetBytes)
+            throw new ArgumentException("Preset file exceeds maximum byte size (65536 bytes)");
+        string json = File.ReadAllText(fullPath, Encoding.UTF8);
+        ImportPreset(json);
+    }
+
     public void ImportPreset(string json) {
         if (string.IsNullOrWhiteSpace(json))
             throw new ArgumentException("Preset JSON cannot be null or empty");
+        if (Encoding.UTF8.GetByteCount(json) > MaxPresetBytes)
+            throw new ArgumentException("Preset JSON exceeds maximum byte size (65536 bytes)");
+
+        string normalizedJson = json.Length > 0 && json[0] == '\uFEFF' ? json.Substring(1) : json;
 
         JObject p;
         try {
-            p = JObject.Parse(json);
+            using (var stringReader = new StringReader(normalizedJson))
+            using (var reader = new JsonTextReader(stringReader) { MaxDepth = MaxJsonDepth }) {
+                p = JObject.Load(reader);
+            }
         } catch (Exception ex) {
             throw new ArgumentException("Malformed apartment preset JSON", ex);
         }
@@ -282,9 +357,12 @@ public class ApartmentZoneController : MonoBehaviour {
         var lessonToken = p["lessonId"];
         string nextLessonId = "hsv";
         if (lessonToken != null && lessonToken.Type != JTokenType.Null) {
-            if (lessonToken.Type != JTokenType.String || !LessonIdRegex.IsMatch((string)lessonToken))
+            if (lessonToken.Type != JTokenType.String)
                 throw new ArgumentException("Invalid preset lessonId");
-            nextLessonId = (string)lessonToken;
+            string rawLesson = (string)lessonToken;
+            if (rawLesson.Length > MaxLessonIdLength || !LessonIdRegex.IsMatch(rawLesson))
+                throw new ArgumentException("Invalid preset lessonId");
+            nextLessonId = rawLesson;
         }
 
         var cameraToken = p["camera"];
@@ -294,6 +372,8 @@ public class ApartmentZoneController : MonoBehaviour {
             if (cameraObj == null) throw new ArgumentException("Preset camera must be a JSON object");
         }
 
+        // Phase 1: Parse and validate all fields into temporary locals before mutating scene state (atomic).
+        var pendingZones = new List<PendingZoneState>();
         if (zones != null) {
             foreach (var z in zones) {
                 if (z == null || string.IsNullOrEmpty(z.id)) continue;
@@ -305,54 +385,95 @@ public class ApartmentZoneController : MonoBehaviour {
                 }
 
                 var enabledToken = v?["enabled"];
-                z.enabled = enabledToken != null && enabledToken.Type == JTokenType.Boolean
+                bool nextEnabled = enabledToken != null && enabledToken.Type == JTokenType.Boolean
                     ? enabledToken.Value<bool>()
                     : true;
 
                 float rawIntensity = ReadFiniteFloat(v?["intensity"], 1f, $"zones.{z.id}.intensity");
-                z.intensity = Mathf.Clamp(rawIntensity, 0f, 2f);
+                float nextIntensity = Mathf.Clamp(rawIntensity, 0f, 2f);
 
+                int nextKelvin;
+                string nextColor;
                 var kelvinToken = v?["kelvin"];
                 if (kelvinToken != null && kelvinToken.Type != JTokenType.Null) {
                     float rawKelvin = ReadFiniteFloat(kelvinToken, 2700f, $"zones.{z.id}.kelvin");
-                    z.kelvin = Mathf.RoundToInt(Mathf.Clamp(rawKelvin, 1800f, 10000f));
-                    z.color = "#" + ColorUtility.ToHtmlStringRGB(KelvinToColor(z.kelvin)).ToLowerInvariant();
+                    if (rawKelvin > 0f) {
+                        nextKelvin = Mathf.RoundToInt(Mathf.Clamp(rawKelvin, 1800f, 10000f));
+                        nextColor = "#" + ColorUtility.ToHtmlStringRGB(KelvinToColor(nextKelvin)).ToLowerInvariant();
+                    } else {
+                        nextKelvin = 0;
+                        string hex = v?["color"]?.Type == JTokenType.String ? (string)v["color"] : "";
+                        nextColor = HexColorRegex.IsMatch(hex) ? hex.ToLowerInvariant() : "#ffc98a";
+                    }
                 } else {
-                    z.kelvin = 0;
+                    nextKelvin = 0;
                     string hex = v?["color"]?.Type == JTokenType.String ? (string)v["color"] : "";
-                    z.color = HexColorRegex.IsMatch(hex) ? hex.ToLowerInvariant() : "#ffc98a";
+                    nextColor = HexColorRegex.IsMatch(hex) ? hex.ToLowerInvariant() : "#ffc98a";
                 }
-                Sync(z);
+
+                pendingZones.Add(new PendingZoneState {
+                    zone = z,
+                    enabled = nextEnabled,
+                    intensity = nextIntensity,
+                    kelvin = nextKelvin,
+                    color = nextColor
+                });
             }
         }
 
-        if (rig != null) {
+        bool applyRig = rig != null;
+        bool nextRigOn = true;
+        float nextRigPower = 1.35f;
+        if (applyRig) {
             var rigEnabledToken = rigObj?["enabled"];
-            bool rigOn = rigEnabledToken != null && rigEnabledToken.Type == JTokenType.Boolean
+            nextRigOn = rigEnabledToken != null && rigEnabledToken.Type == JTokenType.Boolean
                 ? rigEnabledToken.Value<bool>()
                 : true;
-            float rigPower = Mathf.Clamp(
+            nextRigPower = Mathf.Clamp(
                 ReadFiniteFloat(rigObj?["intensity"], 1.35f, "rig.intensity"),
                 0f,
                 3f
             );
-            rig.Apply(rigOn, rigPower);
         }
 
-        lessonId = nextLessonId;
-
-        if (walker != null && cameraObj != null) {
+        bool applyCamera = false;
+        Vector3 nextCamPos = Vector3.zero;
+        float nextYawDeg = 90f;
+        float nextPitchDeg = 0f;
+        if (cameraObj != null) {
             var posToken = cameraObj["position"];
             if (posToken != null && posToken.Type != JTokenType.Null) {
                 if (!(posToken is JObject posObj))
                     throw new ArgumentException("Preset camera.position must be a JSON object");
-                float px = ReadFiniteFloat(posObj["x"], walker.transform.position.x, "camera.position.x");
-                float py = ReadFiniteFloat(posObj["y"], walker.transform.position.y, "camera.position.y");
-                float pz = ReadFiniteFloat(posObj["z"], walker.transform.position.z, "camera.position.z");
-                float yawDeg = ReadFiniteFloat(cameraObj["yawDeg"], 90f, "camera.yawDeg");
-                float pitchDeg = ReadFiniteFloat(cameraObj["pitchDeg"], 0f, "camera.pitchDeg");
-                walker.TeleportTo(new Vector3(px, py, pz), yawDeg, pitchDeg);
+                Vector3 fallbackPos = walker != null ? walker.transform.position : Vector3.zero;
+                float px = ReadFiniteFloat(posObj["x"], fallbackPos.x, "camera.position.x");
+                float py = ReadFiniteFloat(posObj["y"], fallbackPos.y, "camera.position.y");
+                float pz = ReadFiniteFloat(posObj["z"], fallbackPos.z, "camera.position.z");
+                nextYawDeg = ReadFiniteFloat(cameraObj["yawDeg"], 90f, "camera.yawDeg");
+                nextPitchDeg = ReadFiniteFloat(cameraObj["pitchDeg"], 0f, "camera.pitchDeg");
+                nextCamPos = new Vector3(px, py, pz);
+                applyCamera = walker != null;
             }
+        }
+
+        // Phase 2: Commit all validated mutations atomically.
+        for (int i = 0; i < pendingZones.Count; i++) {
+            var pending = pendingZones[i];
+            pending.zone.enabled = pending.enabled;
+            pending.zone.intensity = pending.intensity;
+            pending.zone.kelvin = pending.kelvin;
+            pending.zone.color = pending.color;
+            Sync(pending.zone);
+        }
+
+        if (applyRig) {
+            rig.Apply(nextRigOn, nextRigPower);
+        }
+
+        lessonId = nextLessonId;
+
+        if (applyCamera) {
+            walker.TeleportTo(nextCamPos, nextYawDeg, nextPitchDeg);
         }
     }
 }
