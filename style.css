@@ -6,7 +6,6 @@
   --brand: #c41e3a;
   --brand: oklch(0.58 0.21 25);
   --brand-light: color-mix(in oklch, var(--brand) 84%, white);
-  --brand-dark: color-mix(in oklch, var(--brand) 78%, black);
   --brand-tint: color-mix(in oklch, var(--brand) 18%, transparent);
   --brand-tint-strong: color-mix(in oklch, var(--brand) 26%, transparent);
   --brand-border: color-mix(in oklch, var(--brand) 48%, transparent);
@@ -15,14 +14,10 @@
   --accent-brass: oklch(0.8 0.11 72);
   --accent-brass-tint: color-mix(in oklch, var(--accent-brass) 16%, transparent);
   --accent-brass-border: color-mix(in oklch, var(--accent-brass) 52%, transparent);
-  --accent-emerald: #4ade80;
-  --accent-emerald: oklch(0.78 0.17 150);
 
   --bg: #0f0f12;
-  --bg-void: #05070f;
   --bg-elevated: #18181f;
   --bg-panel: rgba(14, 17, 27, 0.88);
-  --bg-overlay: rgba(10, 10, 14, 0.72);
 
   --surface: rgba(255, 255, 255, 0.06);
   --surface-hover: rgba(255, 255, 255, 0.12);
@@ -41,7 +36,6 @@
   --radius-lg: 16px;
   --radius-xl: 22px;
 
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
 
@@ -61,6 +55,11 @@
   padding: 0;
 }
 
+::selection {
+  background: color-mix(in oklch, var(--accent-brass) 28%, transparent);
+  color: #fff;
+}
+
 html {
   height: 100%;
   -webkit-font-smoothing: antialiased;
@@ -68,23 +67,24 @@ html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
+  color-scheme: dark;
 }
 
 body {
   font-family:
-    "Inter",
+    Inter,
+    ui-sans-serif,
     system-ui,
     -apple-system,
-    Segoe UI,
+    BlinkMacSystemFont,
+    "Segoe UI",
     Roboto,
-    Ubuntu,
-    Cantarell,
-    Noto Sans,
     sans-serif;
   font-size: 14px;
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
+  caret-color: var(--accent-brass);
   height: 100%;
   height: 100dvh;
   overflow: hidden;
@@ -257,7 +257,6 @@ body.dragging-light #scene-canvas {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 20px;
   background: linear-gradient(135deg, var(--brand-tint-strong), var(--surface));
   border: 1px solid var(--border-strong);
   flex-shrink: 0;
@@ -400,8 +399,6 @@ body.dragging-light #scene-canvas {
   color: var(--text-secondary);
   cursor: pointer;
   text-decoration: none;
-  font-size: 15px;
-  font-weight: 600;
   transition:
     background var(--transition-fast),
     color var(--transition-fast),
@@ -441,8 +438,8 @@ body.dragging-light #scene-canvas {
   display: flex;
   flex-direction: column;
   background: var(--bg-panel);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -981,8 +978,8 @@ body.dragging-light #scene-canvas {
   display: flex;
   flex-direction: column;
   background: var(--bg-panel);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -1475,6 +1472,7 @@ body.dragging-light #scene-canvas {
   border-radius: var(--radius-lg);
   background: rgba(20, 20, 27, 0.88);
   backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   color: var(--text-secondary);
   font-size: 12.5px;
@@ -1570,6 +1568,7 @@ dialog:modal {
 dialog.modal::backdrop {
   background: rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -1582,7 +1581,6 @@ dialog.modal::backdrop {
   border-bottom: 1px solid var(--border);
 }
 
-.modal-header h1,
 .modal-header h2 {
   font-size: 16px;
   font-weight: 600;
@@ -1981,7 +1979,11 @@ dialog.tutor-modal {
   border: 1px solid var(--border-strong);
   display: grid;
   place-items: center;
-  font-size: 28px;
+}
+
+.logo-icon svg {
+  width: 26px;
+  height: 26px;
 }
 
 .onboarding-card h2 {
@@ -2056,7 +2058,9 @@ dialog.tutor-modal {
 }
 
 .feature-icon {
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .cta-button {
@@ -2094,6 +2098,7 @@ dialog.tutor-modal {
   gap: 14px;
   background: rgba(15, 15, 18, 0.85);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .loading-spinner {
@@ -2139,35 +2144,35 @@ body.embed-mode .floating-tip {
 
 /* ── Pointer Capability Gating (Hover only on fine pointers) ── */
 @media (hover: hover) and (pointer: fine) {
-  .icon-button:hover,
+  .icon-button:not(:disabled):hover,
   .nav-button:not(:disabled):hover,
-  .ab-btn:not(:disabled):hover,
-  .harmony-btn:hover,
-  .light-select-btn:hover,
-  .model-card:hover,
-  .sandbox-add-btn:hover,
-  .reset-light-btn:hover,
-  .dup-light-btn:hover,
-  .lock-icon-btn:hover,
-  .lock-toggle-btn:hover {
+  .ab-btn:not(.active):not(.has-snapshot):not([aria-pressed="true"]):not(:disabled):hover,
+  .harmony-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .light-select-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .model-card:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .sandbox-add-btn:not(:disabled):hover,
+  .reset-light-btn:not(:disabled):hover,
+  .dup-light-btn:not(:disabled):hover,
+  .lock-icon-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .lock-toggle-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover {
     background: var(--surface-hover);
     color: var(--text);
     border-color: var(--border-strong);
   }
 
-  .vision-btn:not(.active):hover,
-  .pill-btn:not(.active):hover,
-  .language-btn:not(.active):hover {
+  .vision-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .pill-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .language-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover {
     background: var(--surface-hover);
     color: var(--text);
   }
 
-  .btn-primary:hover,
-  .cta-button:hover {
+  .btn-primary:not(:disabled):hover,
+  .cta-button:not(:disabled):hover {
     background: var(--brand-light);
   }
 
-  .btn-ghost:hover {
+  .btn-ghost:not(:disabled):hover {
     background: var(--surface-hover);
     color: var(--text);
   }
@@ -2185,89 +2190,6 @@ body.embed-mode .floating-tip {
   select {
     font-size: 16px;
   }
-
-  .icon-button,
-  .panel-collapse-btn,
-  .modal-close,
-  .tip-close,
-  .lock-icon-btn,
-  .light-delete-btn,
-  .language-btn,
-  .lesson-dot {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .lesson-dot {
-    width: 44px;
-    height: 44px;
-  }
-
-  .vision-btn,
-  .pill-btn,
-  .lock-toggle-btn,
-  .ab-btn,
-  .harmony-btn,
-  .light-select-btn,
-  .nav-button,
-  .sandbox-add-btn,
-  .reset-light-btn,
-  .dup-light-btn,
-  .bg-swatch,
-  .control-color,
-  .mobile-tab-btn,
-  .btn,
-  .cta-button,
-  .model-card,
-  .light-item-select,
-  .capsule-summary-toggle,
-  .tutor-byok-box summary,
-  .harmony-sync-toggle,
-  .form-checkbox {
-    min-height: 44px;
-  }
-
-  .control-slider {
-    height: 44px;
-    background: transparent;
-  }
-
-  .control-slider::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--border-control);
-  }
-
-  .control-slider.hue-slider::-webkit-slider-runnable-track {
-    background: var(
-      --hue-track-gradient,
-      linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff3b30)
-    );
-  }
-
-  .control-slider::-webkit-slider-thumb {
-    width: 24px;
-    height: 24px;
-    margin-top: -9px;
-  }
-
-  .control-slider::-moz-range-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--border-control);
-  }
-
-  .control-slider.hue-slider::-moz-range-track {
-    background: var(
-      --hue-track-gradient,
-      linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff3b30)
-    );
-  }
-
-  .control-slider::-moz-range-thumb {
-    width: 24px;
-    height: 24px;
-  }
 }
 
 /* ── Responsive Mobile Layout (<= 960px, e.g. 390px) ── */
@@ -2280,6 +2202,9 @@ body.embed-mode .floating-tip {
     padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px))
       calc(8px + var(--progress-h)) calc(10px + env(safe-area-inset-left, 0px));
     gap: 6px 6px;
+    background: rgba(14, 17, 27, 0.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .header-right {
@@ -2311,38 +2236,6 @@ body.embed-mode .floating-tip {
     display: none;
   }
 
-  .icon-button,
-  .language-btn,
-  .modal-close,
-  .lock-icon-btn,
-  .light-delete-btn {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .vision-btn,
-  .pill-btn,
-  .lock-toggle-btn,
-  .ab-btn,
-  .harmony-btn,
-  .light-select-btn,
-  .nav-button,
-  .sandbox-add-btn,
-  .reset-light-btn,
-  .dup-light-btn,
-  .bg-swatch,
-  .control-color,
-  .btn,
-  .cta-button,
-  .model-card,
-  .light-item-select,
-  .capsule-summary-toggle,
-  .tutor-byok-box summary,
-  .harmony-sync-toggle,
-  .form-checkbox {
-    min-height: 44px;
-  }
-
   /* Panels become bottom slide drawers closed by default so 3D viewport is unobstructed */
   .teach-panel,
   .controls-panel {
@@ -2356,6 +2249,12 @@ body.embed-mode .floating-tip {
     visibility: hidden;
     pointer-events: none;
     z-index: 90;
+  }
+
+  .teach-panel:not(.mobile-open),
+  .controls-panel:not(.mobile-open) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .teach-panel.mobile-open,
@@ -2396,12 +2295,12 @@ body.embed-mode .floating-tip {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 44px;
     padding: 10px 12px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background: rgba(14, 17, 27, 0.92);
-    backdrop-filter: blur(14px);
+    background: rgba(14, 17, 27, 0.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     color: var(--text);
     font-size: 13px;
     font-weight: 600;
@@ -2421,6 +2320,60 @@ body.embed-mode .floating-tip {
 
   .copyright-footer {
     display: none;
+  }
+}
+
+/* ── Touch Targets (>= 44px on coarse pointers or mobile viewports) ── */
+@media (pointer: coarse), (max-width: 960px) {
+  .icon-button,
+  .panel-collapse-btn,
+  .modal-close,
+  .tip-close,
+  .lock-icon-btn,
+  .light-delete-btn,
+  .language-btn,
+  .lesson-dot {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .vision-btn,
+  .pill-btn,
+  .lock-toggle-btn,
+  .ab-btn,
+  .harmony-btn,
+  .light-select-btn,
+  .nav-button,
+  .sandbox-add-btn,
+  .reset-light-btn,
+  .dup-light-btn,
+  .bg-swatch,
+  .control-color,
+  .mobile-tab-btn,
+  .btn,
+  .cta-button,
+  .model-card,
+  .light-item-select,
+  .capsule-summary-toggle,
+  .tutor-byok-box summary,
+  .harmony-sync-toggle,
+  .form-checkbox {
+    min-height: 44px;
+  }
+
+  .control-slider {
+    height: 44px;
+  }
+
+  .control-slider::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -9px;
+  }
+
+  .control-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
   }
 }
 
