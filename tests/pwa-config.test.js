@@ -21,7 +21,7 @@ describe('Vite manualChunks strategy', () => {
         });
     });
 
-    it('isolates three.js core and @google/genai into dedicated vendor chunks', () => {
+    it('isolates three.js core, studio-only JSM, and @google/genai into dedicated vendor chunks', () => {
         expect(manualChunks('/workspace/node_modules/three/build/three.module.js')).toBe(
             'vendor-three'
         );
@@ -30,13 +30,59 @@ describe('Vite manualChunks strategy', () => {
         );
         expect(
             manualChunks('/workspace/node_modules/three/examples/jsm/controls/OrbitControls.js')
-        ).toBe('vendor-three');
+        ).toBe('vendor-three-studio');
+        expect(
+            manualChunks(
+                'C:\\workspace\\node_modules\\three\\examples\\jsm\\controls\\OrbitControls.js'
+            )
+        ).toBe('vendor-three-studio');
+        expect(
+            manualChunks('/workspace/node_modules/three/examples/jsm/loaders/GLTFLoader.js')
+        ).toBe('vendor-three-studio');
+        expect(
+            manualChunks(
+                '/workspace/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js'
+            )
+        ).toBe('vendor-three-studio');
         expect(manualChunks('/workspace/node_modules/@google/genai/dist/web/index.mjs')).toBe(
             'vendor-genai'
         );
         expect(
             manualChunks('C:\\workspace\\node_modules\\@google\\genai\\dist\\web\\index.mjs')
         ).toBe('vendor-genai');
+    });
+
+    it('normalizes VITE_BASE to always end with a trailing slash for build and preview', () => {
+        const prevBase = process.env.VITE_BASE;
+        try {
+            delete process.env.VITE_BASE;
+            expect(
+                viteConfigExport({ command: 'build', mode: 'production', isPreview: false }).base
+            ).toBe('/chromalab/');
+
+            process.env.VITE_BASE = '/chromalab';
+            expect(
+                viteConfigExport({ command: 'build', mode: 'production', isPreview: false }).base
+            ).toBe('/chromalab/');
+
+            process.env.VITE_BASE = '/custom/app';
+            expect(
+                viteConfigExport({ command: 'serve', mode: 'production', isPreview: true }).base
+            ).toBe('/custom/app/');
+
+            process.env.VITE_BASE = '/';
+            expect(
+                viteConfigExport({ command: 'build', mode: 'production', isPreview: false }).base
+            ).toBe('/');
+
+            process.env.VITE_BASE = '   ';
+            expect(
+                viteConfigExport({ command: 'build', mode: 'production', isPreview: false }).base
+            ).toBe('/chromalab/');
+        } finally {
+            if (prevBase === undefined) delete process.env.VITE_BASE;
+            else process.env.VITE_BASE = prevBase;
+        }
     });
 
     it('keeps lazy RectAreaLight modules out of eager vendor-three and leaves app code unpinned', () => {
@@ -158,5 +204,87 @@ describe('PWA offline query params & manifest metadata', () => {
 
     it('removes dead legacy public/manifest.json', () => {
         expect(existsSync(resolve(ROOT_DIR, 'public/manifest.json'))).toBe(false);
+    });
+});
+
+describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () => {
+    it('uses prompt registerType with auto injectRegister so entrypoints control SW updates', () => {
+        expect(pwaOptions.registerType).toBe('prompt');
+        expect(pwaOptions.injectRegister).toBe('auto');
+    });
+
+    it('configures navigateFallback to index.html while denying /apartment and static assets', () => {
+        expect(pwaOptions.workbox.navigateFallback).toBe('index.html');
+        const denylist = pwaOptions.workbox.navigateFallbackDenylist;
+        expect(Array.isArray(denylist)).toBe(true);
+        expect(denylist.length).toBeGreaterThanOrEqual(3);
+
+        const isDenied = (pathname) => denylist.some((re) => re.test(pathname));
+
+        // Clean apartment URLs must NOT be hijacked to index.html
+        expect(isDenied('/chromalab/apartment')).toBe(true);
+        expect(isDenied('/chromalab/apartment/')).toBe(true);
+        expect(isDenied('/apartment')).toBe(true);
+        expect(isDenied('/apartment/')).toBe(true);
+
+        // Static directories and asset extensions must NOT fall back to index.html
+        expect(isDenied('/chromalab/assets/main-abc.js')).toBe(true);
+        expect(isDenied('/chromalab/models/head.glb')).toBe(true);
+        expect(isDenied('/chromalab/textures/apartment/floor.webp')).toBe(true);
+        expect(isDenied('/chromalab/thumbnails/models/head.webp')).toBe(true);
+        expect(isDenied('/chromalab/icons/icon-192.png')).toBe(true);
+        expect(isDenied('/chromalab/manifest.webmanifest')).toBe(true);
+        expect(isDenied('/chromalab/fonts/inter.woff2')).toBe(true);
+
+        // Unknown in-scope SPA/MPA paths should fall back to index.html
+        expect(isDenied('/chromalab/')).toBe(false);
+        expect(isDenied('/chromalab/lesson/2')).toBe(false);
+        expect(isDenied('/chromalab/unknown-route')).toBe(false);
+    });
+
+    it('adds a NetworkFirst runtimeCaching navigation route for /apartment with apartment.html precacheFallback', () => {
+        const rules = pwaOptions.workbox.runtimeCaching;
+        const aptRule = rules.find(
+            (rule) =>
+                typeof rule.urlPattern === 'function' &&
+                rule.urlPattern({
+                    request: { mode: 'navigate' },
+                    url: new URL('https://example.test/chromalab/apartment')
+                })
+        );
+
+        expect(aptRule).toBeDefined();
+        expect(aptRule.handler).toBe('NetworkFirst');
+        expect(aptRule.options?.cacheName).toBe('chromalab-apartment-nav');
+        expect(aptRule.options?.networkTimeoutSeconds).toBe(3);
+        expect(aptRule.options?.precacheFallback).toEqual({ fallbackURL: 'apartment.html' });
+
+        // Matches /apartment/ with trailing slash and root-hosted /apartment
+        expect(
+            aptRule.urlPattern({
+                request: { mode: 'navigate' },
+                url: new URL('https://example.test/chromalab/apartment/')
+            })
+        ).toBe(true);
+        expect(
+            aptRule.urlPattern({
+                request: { mode: 'navigate' },
+                url: new URL('https://example.test/apartment?lang=en')
+            })
+        ).toBe(true);
+
+        // Does not match non-navigate requests or studio root navigations
+        expect(
+            aptRule.urlPattern({
+                request: { mode: 'cors' },
+                url: new URL('https://example.test/chromalab/apartment')
+            })
+        ).toBe(false);
+        expect(
+            aptRule.urlPattern({
+                request: { mode: 'navigate' },
+                url: new URL('https://example.test/chromalab/')
+            })
+        ).toBe(false);
     });
 });

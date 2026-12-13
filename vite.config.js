@@ -6,6 +6,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
 
+export function normalizeBasePath(rawBase, fallback = '/chromalab/') {
+    const trimmed = typeof rawBase === 'string' ? rawBase.trim() : '';
+    if (!trimmed) return fallback;
+    return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
 export function manualChunks(id) {
     const normalized = id.replace(/\\/g, '/');
     if (normalized.includes('/node_modules/@google/genai/')) {
@@ -17,13 +23,23 @@ export function manualChunks(id) {
         if (normalized.includes('/RectAreaLight')) {
             return 'vendor-three-rect-light';
         }
+        // Keep Studio-only Three.js JSM (OrbitControls, GLTFLoader, MeshoptDecoder WASM)
+        // out of shared vendor-three so apartment.html skips ~23 kB gz of unused code.
+        if (
+            normalized.includes('/examples/jsm/controls/') ||
+            normalized.includes('/examples/jsm/loaders/') ||
+            normalized.includes('/examples/jsm/libs/meshopt')
+        ) {
+            return 'vendor-three-studio';
+        }
         return 'vendor-three';
     }
     return undefined;
 }
 
 export const pwaOptions = {
-    registerType: 'autoUpdate',
+    registerType: 'prompt',
+    injectRegister: 'auto',
     includeManifestIcons: false,
     manifest: {
         id: './',
@@ -76,8 +92,27 @@ export const pwaOptions = {
             '**/manifest.webmanifest'
         ],
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^lang$/, /^lesson$/, /^embed$/],
-        navigateFallback: null,
+        navigateFallback: 'index.html',
+        navigateFallbackDenylist: [
+            /\/apartment(?:\/)?$/i,
+            /\/(?:assets|models|textures|thumbnails|icons)\//i,
+            /\.(?:js|css|glb|webp|png|jpe?g|avif|svg|ico|json|webmanifest|woff2?)$/i
+        ],
         runtimeCaching: [
+            {
+                urlPattern: ({ request, url }) =>
+                    Boolean(request) &&
+                    request.mode === 'navigate' &&
+                    /\/apartment(?:\/)?$/i.test(url.pathname),
+                handler: 'NetworkFirst',
+                options: {
+                    cacheName: 'chromalab-apartment-nav',
+                    networkTimeoutSeconds: 3,
+                    precacheFallback: {
+                        fallbackURL: 'apartment.html'
+                    }
+                }
+            },
             {
                 urlPattern: /\/models\/.+\.glb$/i,
                 handler: 'CacheFirst',
@@ -153,7 +188,10 @@ export const pwaOptions = {
 };
 
 export default defineConfig(({ command, isPreview }) => ({
-    base: command === 'build' || isPreview ? process.env.VITE_BASE || '/chromalab/' : '/',
+    base:
+        command === 'build' || isPreview
+            ? normalizeBasePath(process.env.VITE_BASE, '/chromalab/')
+            : '/',
     plugins: [VitePWA(pwaOptions)],
     build: {
         target: 'esnext',

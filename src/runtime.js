@@ -89,21 +89,64 @@ export function syncLanguageUrl(lang, win = globalThis.window) {
 }
 
 /**
- * Build a localized cross-page link (`index.html` <-> `apartment.html`) with `?lang=`,
- * preserving relative paths, existing query parameters, and hash fragments.
- * @param {string} baseHref
- * @param {string} lang
+ * Resolve an app-relative URL against Vite's BASE_URL (or an explicit baseUrl).
+ * Passes through `http(s)://`, `//`, `data:`, and `blob:` URLs untouched; normalizes
+ * null/undefined/empty bases to `'./'`; strips leading `./` and `/`; and guarantees a
+ * single trailing `/` on the resolved base.
+ * @param {string} relativePath
+ * @param {string|null} [baseUrl]
  * @returns {string}
  */
-export function buildLocalizedPageHref(baseHref = './', lang = DEFAULT_LANGUAGE) {
+export function resolveAppUrl(relativePath, baseUrl) {
+    if (relativePath === null || relativePath === undefined) {
+        return relativePath;
+    }
+    if (typeof relativePath !== 'string') {
+        return relativePath;
+    }
+
+    const trimmedPath = relativePath.trim();
+    if (/^(?:https?:)?\/\//i.test(trimmedPath) || /^(?:data|blob):/i.test(trimmedPath)) {
+        return trimmedPath;
+    }
+
+    const candidateBase =
+        baseUrl !== undefined
+            ? baseUrl
+            : typeof window !== 'undefined' && typeof import.meta.env?.BASE_URL === 'string'
+              ? import.meta.env.BASE_URL
+              : '';
+    const trimmedBase = typeof candidateBase === 'string' ? candidateBase.trim() : '';
+    const rawBase = trimmedBase.length > 0 ? trimmedBase : './';
+    const normalizedBase = `${rawBase.replace(/\/+$/, '')}/`;
+    const cleanPath = trimmedPath.replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+    return `${normalizedBase}${cleanPath}`;
+}
+
+/**
+ * Build a localized cross-page link (`index.html` <-> `apartment.html`) with `?lang=`,
+ * preserving relative paths, existing query parameters, and hash fragments.
+ * When `{ baseUrl }` is provided, anchors relative path segments via `resolveAppUrl()`.
+ * @param {string} baseHref
+ * @param {string} lang
+ * @param {{ baseUrl?: string|null }} [options]
+ * @returns {string}
+ */
+export function buildLocalizedPageHref(baseHref = './', lang = DEFAULT_LANGUAGE, options = {}) {
     const normalized = normalizeLanguage(lang);
     const raw = String(baseHref || './').trim() || './';
     const hashIdx = raw.indexOf('#');
     const beforeHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
     const hash = hashIdx >= 0 ? raw.slice(hashIdx) : '';
     const queryIdx = beforeHash.indexOf('?');
-    const pathPart = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
+    const rawPathPart = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
     const queryPart = queryIdx >= 0 ? beforeHash.slice(queryIdx + 1) : '';
+
+    const hasBaseOption =
+        options &&
+        typeof options === 'object' &&
+        Object.prototype.hasOwnProperty.call(options, 'baseUrl');
+    const pathPart = hasBaseOption ? resolveAppUrl(rawPathPart, options.baseUrl) : rawPathPart;
 
     const params = new URLSearchParams(queryPart);
     params.set('lang', normalized);

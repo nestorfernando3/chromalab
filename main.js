@@ -14,6 +14,7 @@ import { LightingSystem } from './src/lighting.js';
 import { UI } from './src/ui.js';
 import { appEvents } from './src/utils/events.js';
 import { parseRuntimeConfig } from './src/runtime.js';
+import { initPwa } from './src/pwa.js';
 
 export function createStudioRenderController({
     scene,
@@ -276,7 +277,10 @@ function initStudioApp() {
         renderController.requestRender();
     };
 
-    // PWA Service Worker Registration is handled centrally by vite-plugin-pwa auto injection.
+    const pwa = initPwa({
+        lang: runtimeConfig.language,
+        embed: runtimeConfig.embed
+    });
 
     renderController.requestRender();
 
@@ -286,6 +290,7 @@ function initStudioApp() {
         window.lightingSystem = lightingSystem;
         window.renderer = renderer;
         window.ui = ui;
+        window.pwa = pwa;
     }
 }
 
