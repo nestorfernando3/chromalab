@@ -686,7 +686,7 @@ function buildDoors(group, mats, B) {
         const roomDir = door.wall === 'west' || door.wall === 'north' ? 1 : -1;
         const face = isX ? sx + (sw / 2) * roomDir : sz + (sd / 2) * roomDir;
 
-        const slab = box(group, sw, sh, sd, mats.doorWood, sx, sy, sz, { name: `door-${id}` });
+        box(group, sw, sh, sd, mats.doorWood, sx, sy, sz, { name: `door-${id}` });
         for (const [jw, jh, jd, jx, jy, jz] of spec.jambs()) {
             box(group, jw, jh, jd, mats.trim, jx, jy, jz, { cast: false, name: 'door-jamb' });
         }

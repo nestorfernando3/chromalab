@@ -35,6 +35,7 @@ import {
     updateCrosshairSwitchPrompt,
     bindSwitchPromptInteraction,
     isTouchSwitchModeActive,
+    formatTouchSwitchPrompt,
     wireApartmentPwa
 } from '../src/apartment/apartment-main.js';
 
@@ -1000,5 +1001,302 @@ describe('W2-05: Touch-mode switch prompt within 3.2m & desktop pointer-lock par
 
         ui.applyLanguage('en');
         expect(setLanguage).toHaveBeenCalledWith('en');
+        res.dispose();
+    });
+});
+
+describe('W3-05: scheduler.pause() lifecycle, formatTouchSwitchPrompt locale normalization, wireApartmentPwa.dispose() & buildApartment onTextureReady', () => {
+    const originalWindow = globalThis.window;
+    const originalDocument = globalThis.document;
+    const originalMutationObserver = globalThis.MutationObserver;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        disposeApartmentTextures();
+        globalThis.window = originalWindow;
+        globalThis.document = originalDocument;
+        globalThis.MutationObserver = originalMutationObserver;
+    });
+
+    it('calls scheduler.pause() on doc.hidden and webglcontextlost to cancel queued rAF and set isActive = false immediately', () => {
+        const win = Object.assign(createMockEventTarget(), {
+            innerWidth: 1000,
+            innerHeight: 600,
+            devicePixelRatio: 2
+        });
+        const doc = Object.assign(createMockEventTarget(), { hidden: false });
+        const canvas = createMockEventTarget();
+        const camera = new THREE.PerspectiveCamera(72, 1000 / 600, 0.05, 140);
+        const renderer = createMockRenderer();
+        const { invalidateShadows } = configureOnDemandShadows(renderer);
+
+        const scene = new THREE.Scene();
+        const zones = createMockZones();
+        const lightingController = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 400
+        });
+        lightingController.setLesson('hsv', { durationMs: 0 });
+        lightingController.setLesson('triadic', { durationMs: 400 });
+
+        const controller = new WalkController();
+        const rafQueue = new Map();
+        let nextRafId = 1;
+        const cancelFrame = vi.fn((id) => rafQueue.delete(id));
+        const stateChanges = [];
+
+        const scheduler = createRenderScheduler({
+            requestFrame: (cb) => {
+                const id = nextRafId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame,
+            onStateChange: (active) => stateChanges.push(active),
+            onFrame: () => !controller.isIdle || lightingController.isTransitioning
+        });
+        const pauseSpy = vi.spyOn(scheduler, 'pause');
+
+        const lifecycle = bindViewportLifecycle({
+            win,
+            doc,
+            canvas,
+            camera,
+            renderer,
+            scheduler,
+            controller,
+            lightingController,
+            invalidateShadows,
+            requestFrame: (cb) => {
+                const id = nextRafId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame
+        });
+
+        // Queue a render frame, then hide the document
+        scheduler.requestRender();
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        expect(rafQueue.size).toBe(1);
+
+        doc.hidden = true;
+        doc.dispatch('visibilitychange');
+        expect(pauseSpy).toHaveBeenCalledTimes(1);
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+        expect(rafQueue.size).toBe(0);
+        expect(stateChanges).toEqual([true, false]);
+
+        // Returning visible with pending lighting transitions resumes rendering
+        doc.hidden = false;
+        doc.dispatch('visibilitychange');
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        expect(rafQueue.size).toBe(1);
+
+        // webglcontextlost immediately pauses the scheduler and cancels queued rAF
+        canvas.dispatch('webglcontextlost');
+        expect(pauseSpy).toHaveBeenCalledTimes(2);
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+        expect(rafQueue.size).toBe(0);
+        expect(stateChanges).toEqual([true, false, true, false]);
+
+        // webglcontextrestored resumes scheduling cleanly
+        canvas.dispatch('webglcontextrestored');
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+
+        lifecycle.dispose();
+        scheduler.dispose();
+    });
+
+    it('normalizes regional locale tags in formatTouchSwitchPrompt', () => {
+        expect(formatTouchSwitchPrompt('living', 'en-US')).toMatch(/^Tap to toggle /i);
+        expect(formatTouchSwitchPrompt('living', 'en-US')).toContain('Living Room');
+        expect(formatTouchSwitchPrompt('kitchen', 'EN')).toMatch(/^Tap to toggle /i);
+        expect(formatTouchSwitchPrompt('living', 'es-CO')).toMatch(/^Toca para alternar /i);
+    });
+
+    it('wireApartmentPwa().dispose() leaves 0 active window listeners or MutationObservers for both early and post-resolution teardown', async () => {
+        const winTarget = createMockEventTarget();
+        const activeObservers = new Set();
+
+        class MockMutationObserver {
+            constructor(cb) {
+                this.cb = cb;
+                this.connected = false;
+            }
+            observe() {
+                this.connected = true;
+                activeObservers.add(this);
+            }
+            disconnect() {
+                this.connected = false;
+                activeObservers.delete(this);
+            }
+        }
+
+        const createFakeEl = (tag) => {
+            const el = Object.assign(createMockEventTarget(), {
+                tagName: String(tag).toUpperCase(),
+                children: [],
+                style: {},
+                dataset: {},
+                className: '',
+                textContent: '',
+                id: '',
+                parentNode: null,
+                setAttribute: vi.fn(),
+                getAttribute: vi.fn(() => null),
+                appendChild(child) {
+                    if (child && typeof child === 'object') {
+                        child.parentNode = this;
+                        this.children.push(child);
+                    }
+                    return child;
+                },
+                remove() {
+                    if (this.parentNode) {
+                        const idx = this.parentNode.children.indexOf(this);
+                        if (idx >= 0) this.parentNode.children.splice(idx, 1);
+                        this.parentNode = null;
+                    }
+                }
+            });
+            return el;
+        };
+
+        const head = createFakeEl('head');
+        const body = createFakeEl('body');
+        const docEl = Object.assign(createFakeEl('html'), { lang: 'es' });
+        globalThis.window = Object.assign(winTarget, {
+            navigator: { onLine: true }
+        });
+        globalThis.document = {
+            documentElement: docEl,
+            head,
+            body,
+            createElement: createFakeEl,
+            createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+            getElementById: () => null
+        };
+        globalThis.MutationObserver = MockMutationObserver;
+
+        const { initPwa } = await import('../src/pwa.js');
+
+        // 1. Synchronous early dispose BEFORE loadPwa even runs
+        const syncLoad = vi.fn(async () => ({
+            initPwa: (opts) => initPwa({ ...opts, registerSW: null })
+        }));
+        const syncHandle = wireApartmentPwa({
+            runtime: { language: 'es', embed: false },
+            ui: { lang: 'es', applyLanguage: vi.fn() },
+            loadPwa: syncLoad
+        });
+        syncHandle.dispose();
+        expect(await syncHandle.promise).toBeNull();
+        expect(syncLoad).not.toHaveBeenCalled();
+
+        // 2. In-flight dispose AFTER loadPwa starts but BEFORE it resolves -> initPwa never mounts listeners or observers
+        let resolveEarlyLoad = null;
+        const earlyLoad = vi.fn(
+            () =>
+                new Promise((resolve) => {
+                    resolveEarlyLoad = () =>
+                        resolve({
+                            initPwa: (opts) => initPwa({ ...opts, registerSW: null })
+                        });
+                })
+        );
+        const origApplyEarly = vi.fn(function (next) {
+            this.lang = next;
+        });
+        const earlyUi = { lang: 'es', applyLanguage: origApplyEarly };
+        const earlyHandle = wireApartmentPwa({
+            runtime: { language: 'es', embed: false },
+            ui: earlyUi,
+            loadPwa: earlyLoad
+        });
+        expect(typeof earlyHandle.setLanguage).toBe('function');
+        expect(typeof earlyHandle.dispose).toBe('function');
+
+        // Wait one microtask so loadPwa() is in-flight, then dispose before it resolves
+        await Promise.resolve();
+        expect(typeof resolveEarlyLoad).toBe('function');
+        earlyHandle.dispose();
+        resolveEarlyLoad();
+        expect(await earlyHandle.promise).toBeNull();
+        expect(earlyHandle.getController()).toBeNull();
+        expect(earlyUi.applyLanguage).toBe(origApplyEarly);
+        expect(activeObservers.size).toBe(0);
+        expect(winTarget.listenerCount('online')).toBe(0);
+        expect(winTarget.listenerCount('offline')).toBe(0);
+
+        // 3. Late dispose AFTER resolution -> tears down real initPwa observers & listeners completely
+        const lateUi = {
+            lang: 'es',
+            applyLanguage(next) {
+                this.lang = next;
+            }
+        };
+        const lateHandle = wireApartmentPwa({
+            runtime: { language: 'es', embed: false },
+            ui: lateUi,
+            loadPwa: async () => ({
+                initPwa: (opts) => initPwa({ ...opts, registerSW: null })
+            })
+        });
+        const ctrl = await lateHandle.promise;
+        expect(ctrl).toBeTruthy();
+        expect(activeObservers.size).toBe(1);
+        expect(winTarget.listenerCount('online')).toBe(1);
+        expect(winTarget.listenerCount('offline')).toBe(1);
+
+        // Returned setLanguage forwards cleanly to controller
+        const setLangSpy = vi.spyOn(ctrl, 'setLanguage');
+        lateHandle.setLanguage('en');
+        expect(setLangSpy).toHaveBeenCalledWith('en');
+
+        // dispose() removes all listeners & disconnects MutationObserver (idempotent)
+        lateHandle.dispose();
+        lateHandle.dispose();
+        expect(lateHandle.getController()).toBeNull();
+        expect(activeObservers.size).toBe(0);
+        expect(winTarget.listenerCount('online')).toBe(0);
+        expect(winTarget.listenerCount('offline')).toBe(0);
+    });
+
+    it('forwards onTextureReady from buildApartment when PBR WebP maps finish loading', () => {
+        globalThis.document = {
+            createElement: () => ({
+                width: 0,
+                height: 0,
+                getContext: () => null
+            })
+        };
+        globalThis.window = {};
+
+        const pendingLoads = [];
+        vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(
+            (url, onLoad, _onProgress, onError) => {
+                pendingLoads.push({ url, onLoad, onError });
+                return new THREE.Texture();
+            }
+        );
+
+        const onTextureReady = vi.fn();
+        buildApartment(new THREE.Scene(), { onTextureReady });
+        expect(pendingLoads.length).toBeGreaterThan(0);
+
+        for (const req of pendingLoads) {
+            req.onLoad(new THREE.Texture());
+        }
+        expect(onTextureReady).toHaveBeenCalled();
     });
 });

@@ -23,7 +23,6 @@ import {
     createCityWindowsTexture,
     loadApartmentPbrMaps
 } from './textures.js';
-import { APARTMENT } from './config.js';
 
 export function createCityscape(scene, { onTextureReady } = {}) {
     const group = new Group();
@@ -176,5 +175,3 @@ function mulberry32(seed) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 }
-
-export const APARTMENT_BOUNDS = APARTMENT.bounds;

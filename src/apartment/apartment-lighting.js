@@ -222,6 +222,13 @@ export function createRenderScheduler({
                 rafId = requestFrame(tick);
             }
         },
+        pause() {
+            if (rafId !== null) {
+                cancelFrame(rafId);
+                rafId = null;
+            }
+            setActive(false);
+        },
         get isScheduled() {
             return rafId !== null;
         },

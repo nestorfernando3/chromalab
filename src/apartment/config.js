@@ -134,9 +134,8 @@ export const APARTMENT = {
  * continuos y las aberturas no requieren "tapones".
  */
 export function getWallColliders() {
-    const { bounds, walls } = APARTMENT;
+    const { bounds } = APARTMENT;
     const t = bounds.wallThickness;
-    const inner = t - 0.0; // banda exterior: grosor completo
     return [
         { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ, maxZ: bounds.minZ + t }, // norte
         { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.maxZ - t, maxZ: bounds.maxZ }, // sur

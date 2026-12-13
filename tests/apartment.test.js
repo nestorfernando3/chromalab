@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
     APARTMENT,
     getWallColliders,
     getFurnitureColliders,
     getAllColliders
 } from '../src/apartment/config.js';
-import { WalkController } from '../src/apartment/walk.js';
+import { WalkController, createKeyboardTracker } from '../src/apartment/walk.js';
 
 const overlaps = (a, b) => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 
@@ -298,5 +298,352 @@ describe('APARTMENT.viewpoints & WalkController.teleportTo', () => {
         expect(c.yaw).toBe(-0.45);
         expect(c.pitch).toBe(-0.08);
         expect(c.isIdle).toBe(true);
+    });
+});
+
+describe('config.js exact wall/opening interval partition, 17 furniture colliders & switch placement', () => {
+    it('partitions all 4 perimeter walls gaplessly and without overlap when merging solid segments, windows, and doors', () => {
+        const { bounds, walls, windows, doors } = APARTMENT;
+        const axisSpan = {
+            north: [bounds.minX, bounds.maxX],
+            south: [bounds.minX, bounds.maxX],
+            west: [bounds.minZ, bounds.maxZ],
+            east: [bounds.minZ, bounds.maxZ]
+        };
+
+        for (const dir of ['north', 'south', 'west', 'east']) {
+            const segments = walls[dir].map(([from, to]) => ({ from, to, kind: 'wall' }));
+            if (dir === 'north') {
+                for (const win of Object.values(windows)) {
+                    segments.push({ from: win.from, to: win.to, kind: 'window' });
+                }
+            }
+            for (const door of Object.values(doors)) {
+                if (door.wall === dir) {
+                    segments.push({ from: door.from, to: door.to, kind: 'door' });
+                }
+            }
+
+            segments.sort((a, b) => a.from - b.from);
+            const [expectedStart, expectedEnd] = axisSpan[dir];
+
+            expect(segments.length, `${dir} wall must have segments`).toBeGreaterThan(0);
+            expect(segments[0].from, `${dir} starts at ${expectedStart}`).toBeCloseTo(
+                expectedStart,
+                6
+            );
+            expect(segments.at(-1).to, `${dir} ends at ${expectedEnd}`).toBeCloseTo(expectedEnd, 6);
+
+            for (let i = 0; i < segments.length; i++) {
+                expect(segments[i].to).toBeGreaterThan(segments[i].from);
+                if (i > 0) {
+                    expect(
+                        segments[i].from,
+                        `${dir} gap/overlap between segment ${i - 1} and ${i}`
+                    ).toBeCloseTo(segments[i - 1].to, 6);
+                }
+            }
+        }
+    });
+
+    it('returns exactly 17 furniture colliders excluding rug and places all 3 wall switches flush to walls outside furniture', () => {
+        const furnitureColliders = getFurnitureColliders();
+        expect(furnitureColliders).toHaveLength(17);
+        expect(furnitureColliders.some((c) => c.id === 'rug')).toBe(false);
+        expect(APARTMENT.furniture.rug.collider).toBe(false);
+
+        const { bounds, switches } = APARTMENT;
+        const t = bounds.wallThickness;
+        expect(Object.keys(switches)).toEqual(['living', 'study', 'kitchen']);
+
+        for (const [zoneId, sw] of Object.entries(switches)) {
+            expect(sw.x).toBeGreaterThanOrEqual(bounds.minX + t);
+            expect(sw.x).toBeLessThanOrEqual(bounds.maxX - t);
+            expect(sw.z).toBeGreaterThanOrEqual(bounds.minZ + t);
+            expect(sw.z).toBeLessThanOrEqual(bounds.maxZ - t);
+            expect(sw.y).toBeGreaterThanOrEqual(0.9);
+            expect(sw.y).toBeLessThanOrEqual(1.5);
+
+            // Flush to declared wall (within 0.05m of inner wall face)
+            if (sw.wall === 'west') expect(sw.x).toBeCloseTo(bounds.minX + t + 0.02, 2);
+            if (sw.wall === 'east') expect(sw.x).toBeCloseTo(bounds.maxX - t - 0.02, 2);
+            if (sw.wall === 'north') expect(sw.z).toBeCloseTo(bounds.minZ + t + 0.02, 2);
+            if (sw.wall === 'south') expect(sw.z).toBeCloseTo(bounds.maxZ - t - 0.02, 2);
+
+            for (const [fId, f] of Object.entries(APARTMENT.furniture)) {
+                if (f.collider === false) continue;
+                const b = f.box;
+                const overlapsXZ = sw.x > b.minX && sw.x < b.maxX && sw.z > b.minZ && sw.z < b.maxZ;
+                const reachesSwitchHeight = (f.height ?? 0) >= sw.y - 0.08;
+                expect(
+                    overlapsXZ && reachesSwitchHeight,
+                    `switch ${zoneId} blocked by ${fId} (height=${f.height})`
+                ).toBe(false);
+            }
+        }
+    });
+});
+
+describe('WalkController Z-axis collision, diagonal wall sliding, multi-collider nearest-hit, input clamping & createKeyboardTracker', () => {
+    const originalDocument = globalThis.document;
+
+    afterEach(() => {
+        globalThis.document = originalDocument;
+    });
+
+    it('stops cleanly against north (-Z) and south (+Z) walls', () => {
+        const northWall = { minX: -10, maxX: 10, minZ: -3, maxZ: -2 };
+        const northWalk = new WalkController({
+            x: 0,
+            z: 0,
+            yaw: 0,
+            colliders: [northWall],
+            keyboard: fakeKeyboard(new Set(['KeyA'])) // left at yaw=0 is -Z
+        });
+        step(northWalk, 5);
+        expect(northWalk.position.z).toBeGreaterThanOrEqual(
+            northWall.maxZ + northWalk.radius - 1e-6
+        );
+        expect(northWalk.position.z).toBeLessThanOrEqual(northWall.maxZ + northWalk.radius + 0.02);
+
+        const southWall = { minX: -10, maxX: 10, minZ: 2, maxZ: 3 };
+        const southWalk = new WalkController({
+            x: 0,
+            z: 0,
+            yaw: 0,
+            colliders: [southWall],
+            keyboard: fakeKeyboard(new Set(['KeyD'])) // right at yaw=0 is +Z
+        });
+        step(southWalk, 5);
+        expect(southWalk.position.z).toBeLessThanOrEqual(southWall.minZ - southWalk.radius + 1e-6);
+        expect(southWalk.position.z).toBeGreaterThanOrEqual(
+            southWall.minZ - southWalk.radius - 0.02
+        );
+    });
+
+    it('slides cleanly along the orthogonal axis when walking diagonally (W+D) into an east or south wall', () => {
+        // Blocked in +X by eastWall, slides freely along +Z
+        const eastWall = { minX: 1, maxX: 2, minZ: -20, maxZ: 20 };
+        const slideZ = new WalkController({
+            x: 0,
+            z: 0,
+            yaw: 0,
+            colliders: [eastWall],
+            keyboard: fakeKeyboard(new Set(['KeyW', 'KeyD']))
+        });
+        step(slideZ, 2);
+        expect(slideZ.position.x).toBeCloseTo(eastWall.minX - slideZ.radius, 4);
+        expect(slideZ.position.z).toBeGreaterThan(2.5);
+
+        // Blocked in +Z by southWall, slides freely along +X
+        const southWall = { minX: -20, maxX: 20, minZ: 1, maxZ: 2 };
+        const slideX = new WalkController({
+            x: 0,
+            z: 0,
+            yaw: 0,
+            colliders: [southWall],
+            keyboard: fakeKeyboard(new Set(['KeyW', 'KeyD']))
+        });
+        step(slideX, 2);
+        expect(slideX.position.z).toBeCloseTo(southWall.minZ - slideX.radius, 4);
+        expect(slideX.position.x).toBeGreaterThan(2.5);
+    });
+
+    it('treats non-positive/NaN dt as no-op and sanitizes non-finite setPointerLook deltas', () => {
+        const c = new WalkController({
+            x: 1,
+            z: -1,
+            yaw: 0.5,
+            pitch: 0.2,
+            keyboard: fakeKeyboard(new Set(['KeyW']))
+        });
+        c.update(0);
+        c.update(-0.5);
+        c.update(Number.NaN);
+        expect(c.position).toEqual({ x: 1, z: -1 });
+        expect(c.velocity).toEqual({ x: 0, z: 0 });
+
+        c.setPointerLook(Number.NaN, Number.POSITIVE_INFINITY);
+        c.setPointerLook(Number.NEGATIVE_INFINITY, Number.NaN);
+        expect(Number.isFinite(c.yaw)).toBe(true);
+        expect(Number.isFinite(c.pitch)).toBe(true);
+        expect(c.yaw).toBe(0.5);
+        expect(c.pitch).toBe(0.2);
+    });
+
+    it('clamps to the nearest collider when multiple colliders [nearBox, farBox] overlap a step (no tunneling)', () => {
+        const nearBoxPos = { minX: 1.0, maxX: 2.0, minZ: -5, maxZ: 5 };
+        const farBoxPos = { minX: 1.5, maxX: 2.5, minZ: -5, maxZ: 5 };
+
+        // Positive X step with [nearBox, farBox] and reversed [farBox, nearBox]
+        for (const ordered of [
+            [nearBoxPos, farBoxPos],
+            [farBoxPos, nearBoxPos]
+        ]) {
+            const c = new WalkController({ x: 0.5, z: 0, radius: 0.32, colliders: ordered });
+            c._moveAxis('x', 0.8); // next = 1.3 -> overlaps both nearBoxPos [1,2] and farBoxPos [1.5,2.5]
+            expect(c.position.x).toBeCloseTo(nearBoxPos.minX - 0.32, 6);
+        }
+
+        // Negative X step with [nearBox, farBox] and reversed [farBox, nearBox]
+        const nearBoxNeg = { minX: -2.0, maxX: -1.0, minZ: -5, maxZ: 5 };
+        const farBoxNeg = { minX: -2.5, maxX: -1.5, minZ: -5, maxZ: 5 };
+        for (const ordered of [
+            [nearBoxNeg, farBoxNeg],
+            [farBoxNeg, nearBoxNeg]
+        ]) {
+            const c = new WalkController({ x: -0.5, z: 0, radius: 0.32, colliders: ordered });
+            c._moveAxis('x', -0.8); // next = -1.3 -> overlaps both nearBoxNeg and farBoxNeg
+            expect(c.position.x).toBeCloseTo(nearBoxNeg.maxX + 0.32, 6);
+        }
+
+        // Positive Z step with [nearBox, farBox]
+        const nearBoxZ = { minX: -5, maxX: 5, minZ: 1.0, maxZ: 2.0 };
+        const farBoxZ = { minX: -5, maxX: 5, minZ: 1.5, maxZ: 2.5 };
+        const cz = new WalkController({
+            x: 0,
+            z: 0.5,
+            radius: 0.32,
+            colliders: [nearBoxZ, farBoxZ]
+        });
+        cz._moveAxis('z', 0.8);
+        expect(cz.position.z).toBeCloseTo(nearBoxZ.minZ - 0.32, 6);
+    });
+
+    it('clamps duplicate/combined keyboard + virtual inputs, cancels opposing keys, and supports arrow + ShiftRight aliases', () => {
+        // KeyW + ArrowUp clamps fx to 1 (identical displacement to KeyW alone)
+        const single = new WalkController({ yaw: 0, keyboard: fakeKeyboard(new Set(['KeyW'])) });
+        const doubled = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['KeyW', 'ArrowUp']))
+        });
+        step(single, 1);
+        step(doubled, 1);
+        expect(doubled.position.x).toBeCloseTo(single.position.x, 6);
+
+        // Opposing KeyW + KeyS cancels to 0
+        const cancelled = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['KeyW', 'KeyS']))
+        });
+        step(cancelled, 1);
+        expect(cancelled.position).toEqual({ x: 0, z: 0 });
+
+        // ArrowDown, ArrowLeft, ArrowRight, ShiftRight aliases
+        const arrowBack = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['ArrowDown', 'ShiftRight']))
+        });
+        step(arrowBack, 1);
+        expect(arrowBack.position.x).toBeLessThan(-3.0);
+
+        const arrowLeft = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['ArrowLeft']))
+        });
+        const arrowRight = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['ArrowRight']))
+        });
+        step(arrowLeft, 1);
+        step(arrowRight, 1);
+        expect(arrowLeft.position.z).toBeLessThan(-1.5);
+        expect(arrowRight.position.z).toBeGreaterThan(1.5);
+
+        // Simultaneous keyboard + virtual input clamps to [-1, 1] and ORs sprint
+        const combined = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['KeyW']))
+        });
+        combined.setVirtualInput(1, 0, true);
+        const sprintOnly = new WalkController({
+            yaw: 0,
+            keyboard: fakeKeyboard(new Set(['KeyW', 'ShiftRight']))
+        });
+        step(combined, 1);
+        step(sprintOnly, 1);
+        expect(combined.position.x).toBeCloseTo(sprintOnly.position.x, 6);
+    });
+
+    it('createKeyboardTracker handles null target, Arrow/Space preventDefault, onActivity lifecycle, contenteditable attribute, and dispose()', () => {
+        // 1. Null target returns safe no-op
+        const noop = createKeyboardTracker(null);
+        expect(noop.pressed('KeyW')).toBe(false);
+        expect(() => noop.dispose()).not.toThrow();
+
+        // 2. Full listener lifecycle with options.onActivity
+        const listeners = new Map();
+        const target = {
+            addEventListener: vi.fn((type, fn) => {
+                if (!listeners.has(type)) listeners.set(type, new Set());
+                listeners.get(type).add(fn);
+            }),
+            removeEventListener: vi.fn((type, fn) => {
+                listeners.get(type)?.delete(fn);
+            }),
+            dispatch(type, evt = {}) {
+                for (const fn of [...(listeners.get(type) || [])]) fn(evt);
+            }
+        };
+
+        globalThis.document = { querySelector: () => null };
+        const onActivity = vi.fn();
+        const tracker = createKeyboardTracker(target, { onActivity });
+
+        // Arrow & Space call preventDefault; KeyW does not
+        const preventW = vi.fn();
+        target.dispatch('keydown', {
+            code: 'KeyW',
+            target: { tagName: 'CANVAS' },
+            preventDefault: preventW
+        });
+        expect(preventW).not.toHaveBeenCalled();
+        expect(tracker.pressed('KeyW')).toBe(true);
+        expect(onActivity).toHaveBeenLastCalledWith('KeyW', true);
+
+        const preventArrow = vi.fn();
+        target.dispatch('keydown', {
+            code: 'ArrowUp',
+            target: { tagName: 'CANVAS' },
+            preventDefault: preventArrow
+        });
+        expect(preventArrow).toHaveBeenCalledTimes(1);
+
+        const preventSpace = vi.fn();
+        target.dispatch('keydown', {
+            code: 'Space',
+            target: { tagName: 'CANVAS' },
+            preventDefault: preventSpace
+        });
+        expect(preventSpace).toHaveBeenCalledTimes(1);
+
+        // contenteditable attribute on element blocks keydown & onActivity
+        onActivity.mockClear();
+        target.dispatch('keydown', {
+            code: 'KeyE',
+            target: {
+                tagName: 'DIV',
+                isContentEditable: false,
+                getAttribute: (name) => (name === 'contenteditable' ? 'true' : null)
+            }
+        });
+        expect(tracker.pressed('KeyE')).toBe(false);
+        expect(onActivity).not.toHaveBeenCalled();
+
+        // keyup fires onActivity only when key was previously held (had === true)
+        target.dispatch('keyup', { code: 'KeyZ' });
+        expect(onActivity).not.toHaveBeenCalled();
+        target.dispatch('keyup', { code: 'KeyW' });
+        expect(tracker.pressed('KeyW')).toBe(false);
+        expect(onActivity).toHaveBeenCalledTimes(1);
+        expect(onActivity).toHaveBeenCalledWith('KeyW', false);
+
+        // dispose() removes all 3 listeners and clears held keys
+        expect(tracker.pressed('ArrowUp')).toBe(true);
+        tracker.dispose();
+        expect(tracker.pressed('ArrowUp')).toBe(false);
+        expect(listeners.get('keydown').size).toBe(0);
+        expect(listeners.get('keyup').size).toBe(0);
+        expect(listeners.get('blur').size).toBe(0);
     });
 });

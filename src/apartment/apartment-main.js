@@ -27,7 +27,8 @@ import {
 } from './apartment-lighting.js';
 import { ApartmentUI } from './apartment-ui.js';
 import { getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
-import { parseRuntimeConfig } from '../runtime.js';
+import { parseRuntimeConfig, normalizeLanguage } from '../runtime.js';
+import { isEditableOrDialogTarget } from '../utils/dom.js';
 
 const TOUCH_SWITCH_PROMPT_FALLBACK = {
     es: 'Toca para alternar {zone}',
@@ -58,11 +59,12 @@ export function isTouchSwitchModeActive({
  * Formats touch-appropriate prompt copy for a 3D wall switch zone.
  */
 export function formatTouchSwitchPrompt(zoneId, lang = 'es') {
-    const copy = getApartmentCopy(lang);
-    const zoneName = getZoneLabel(zoneId, lang).name;
+    const normalized = normalizeLanguage(lang);
+    const copy = getApartmentCopy(normalized);
+    const zoneName = getZoneLabel(zoneId, normalized).name;
     const template =
         copy?.hud?.switchPromptTouch ||
-        TOUCH_SWITCH_PROMPT_FALLBACK[lang === 'en' ? 'en' : 'es'] ||
+        TOUCH_SWITCH_PROMPT_FALLBACK[normalized] ||
         TOUCH_SWITCH_PROMPT_FALLBACK.es;
     return template.replace('{zone}', zoneName);
 }
@@ -208,38 +210,78 @@ export function wireApartmentPwa({
     loadPwa = () => import('../pwa.js')
 } = {}) {
     if (runtime?.embed) {
-        return { promise: Promise.resolve(null), getController: () => null };
-    }
-
-    let pwaController = null;
-    if (ui && typeof ui.applyLanguage === 'function') {
-        const origApplyLanguage = ui.applyLanguage.bind(ui);
-        ui.applyLanguage = (nextLang) => {
-            const result = origApplyLanguage(nextLang);
-            pwaController?.setLanguage?.(ui.lang || nextLang);
-            return result;
+        return {
+            promise: Promise.resolve(null),
+            getController: () => null,
+            setLanguage() {},
+            dispose() {}
         };
     }
 
-    const initialBootLang = ui?.lang || runtime?.language || 'es';
+    let pwaController = null;
+    let disposed = false;
+    let latestLang = ui?.lang || runtime?.language || 'es';
+    let restoreApplyLanguage = null;
+
+    const setLanguage = (nextLang) => {
+        if (disposed) return;
+        latestLang = nextLang;
+        pwaController?.setLanguage?.(nextLang);
+    };
+
+    if (ui && typeof ui.applyLanguage === 'function') {
+        const origApplyLanguage = ui.applyLanguage;
+        const boundApplyLanguage = origApplyLanguage.bind(ui);
+        const wrappedApplyLanguage = (nextLang) => {
+            const result = boundApplyLanguage(nextLang);
+            setLanguage(ui.lang || nextLang);
+            return result;
+        };
+        ui.applyLanguage = wrappedApplyLanguage;
+        restoreApplyLanguage = () => {
+            if (ui.applyLanguage === wrappedApplyLanguage) {
+                ui.applyLanguage = origApplyLanguage;
+            }
+        };
+    }
+
+    const initialBootLang = latestLang;
     const promise = Promise.resolve()
-        .then(() => loadPwa())
+        .then(() => (disposed ? null : loadPwa()))
         .then((mod) => {
-            if (typeof mod?.initPwa !== 'function') return null;
-            pwaController = mod.initPwa({
+            if (disposed || typeof mod?.initPwa !== 'function') return null;
+            const controller = mod.initPwa({
                 lang: initialBootLang,
                 embed: Boolean(runtime?.embed)
             });
-            if (ui?.lang && ui.lang !== initialBootLang) {
-                pwaController?.setLanguage?.(ui.lang);
+            if (disposed) {
+                controller?.destroy?.();
+                return null;
+            }
+            pwaController = controller;
+            if (latestLang && latestLang !== initialBootLang) {
+                pwaController?.setLanguage?.(latestLang);
             }
             return pwaController;
         })
         .catch(() => null);
 
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        restoreApplyLanguage?.();
+        restoreApplyLanguage = null;
+        if (pwaController) {
+            pwaController.destroy?.();
+            pwaController = null;
+        }
+    };
+
     return {
         promise,
-        getController: () => pwaController
+        getController: () => pwaController,
+        setLanguage,
+        dispose
     };
 }
 
@@ -310,6 +352,7 @@ export function bindViewportLifecycle({
         }
         controller?.setVirtualInput(0, 0, false);
         lightingController?.pauseTransitions?.();
+        scheduler?.pause?.();
         onHidden?.();
     };
 
@@ -329,6 +372,7 @@ export function bindViewportLifecycle({
         if (doc.hidden) {
             controller?.setVirtualInput(0, 0, false);
             lightingController?.pauseTransitions?.();
+            scheduler?.pause?.();
             onHidden?.();
         } else {
             const hasPending = Boolean(lightingController?.resumeTransitions?.());
@@ -696,7 +740,11 @@ function initApartmentApp() {
     const requestLockIfDesktop = () => {
         const touchActive = isTouchSwitchModeActive({ win: window, doc: document });
         if (touchActive || pointerLocked) return;
-        canvas.requestPointerLock?.();
+        try {
+            Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+        } catch {
+            // Ignore synchronous pointer lock errors
+        }
     };
 
     function getCanvasPointerNdc(clientX, clientY) {
@@ -746,15 +794,7 @@ function initApartmentApp() {
 
     document.addEventListener('keydown', (event) => {
         if (event.code !== 'KeyE' || event.repeat || !pointerLocked) return;
-        const target = event.target;
-        const tag = target?.tagName?.toUpperCase?.();
-        if (
-            tag === 'INPUT' ||
-            tag === 'TEXTAREA' ||
-            tag === 'SELECT' ||
-            target?.isContentEditable ||
-            document.querySelector('dialog[open]')
-        ) {
+        if (isEditableOrDialogTarget(event.target)) {
             return;
         }
         const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });

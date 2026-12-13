@@ -9,6 +9,8 @@
  * Convención de orientación: yaw = 0 mira hacia +X (este).
  *   forward = (cos yaw, sin yaw)   right = (-sin yaw, cos yaw)
  */
+import { isEditableOrDialogTarget } from '../utils/dom.js';
+
 const KEY_FORWARD = new Set(['KeyW', 'ArrowUp']);
 const KEY_BACK = new Set(['KeyS', 'ArrowDown']);
 const KEY_LEFT = new Set(['KeyA', 'ArrowLeft']);
@@ -193,22 +195,12 @@ export class WalkController {
             const minOther = box[axis === 'x' ? 'minZ' : 'minX'];
             const maxOther = box[axis === 'x' ? 'maxZ' : 'maxX'];
             if (otherPos <= minOther || otherPos >= maxOther) continue;
-            if (next + r <= min || next - r >= max) continue;
-            resolved = delta > 0 ? min - r : max + r;
+            if (resolved + r <= min || resolved - r >= max) continue;
+            resolved = delta > 0 ? Math.min(resolved, min - r) : Math.max(resolved, max + r);
         }
 
         this.position[axis] = resolved;
     }
-}
-
-function isEditableOrDialogTarget(el) {
-    if (!el) return false;
-    const tag = el.tagName?.toUpperCase?.();
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-    if (el.isContentEditable) return true;
-    if (typeof el.closest === 'function' && el.closest('dialog[open]')) return true;
-    if (typeof document !== 'undefined' && document.querySelector?.('dialog[open]')) return true;
-    return false;
 }
 
 /**

@@ -590,6 +590,53 @@ describe('createRenderScheduler on-demand smart render', () => {
         expect(scheduler.isActive).toBe(false);
         expect(queued.size).toBe(0);
     });
+
+    it('pause() cancels any queued rAF immediately, emits onStateChange(false), and allows later resume via requestRender()', () => {
+        let nextId = 1;
+        const queued = new Map();
+        const cancelFrame = vi.fn((id) => queued.delete(id));
+        const onStateChange = vi.fn();
+        const onFrame = vi.fn(() => true);
+
+        const scheduler = createRenderScheduler({
+            requestFrame: (cb) => {
+                const id = nextId++;
+                queued.set(id, cb);
+                return id;
+            },
+            cancelFrame,
+            onStateChange,
+            onFrame
+        });
+
+        scheduler.requestRender();
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        expect(onStateChange).toHaveBeenLastCalledWith(true);
+        expect(queued.size).toBe(1);
+
+        // pause() cancels the queued rAF and flips active -> false immediately
+        scheduler.pause();
+        expect(cancelFrame).toHaveBeenCalledTimes(1);
+        expect(queued.size).toBe(0);
+        expect(scheduler.isScheduled).toBe(false);
+        expect(scheduler.isActive).toBe(false);
+        expect(onStateChange).toHaveBeenLastCalledWith(false);
+        expect(onFrame).not.toHaveBeenCalled();
+
+        // Calling pause() again while already paused is a safe idempotent no-op
+        scheduler.pause();
+        expect(onStateChange).toHaveBeenCalledTimes(2);
+
+        // Unlike dispose(), pause() allows resuming via requestRender()
+        scheduler.requestRender();
+        expect(scheduler.isScheduled).toBe(true);
+        expect(scheduler.isActive).toBe(true);
+        expect(onStateChange).toHaveBeenLastCalledWith(true);
+        expect(queued.size).toBe(1);
+
+        scheduler.dispose();
+    });
 });
 
 describe('R1 Universal Non-Exclusivity Check (Apartment)', () => {
@@ -752,6 +799,88 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
         }
 
         expect(controller.toggleZone('nonexistent', { durationMs: 0 })).toBe(false);
+    });
+
+    it('enforces single shadow-casting light (moon-light), pairwise-disjoint zone emissive materials, scene.environment preservation, updateSwitchVisual guards, and bounded instanced books', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+
+        // 1. Single shadow-casting light out of 16 total lights
+        const allLights = [];
+        const shadowCasters = [];
+        apt.group.traverse((obj) => {
+            if (obj.isLight) {
+                allLights.push(obj);
+                if (obj.castShadow) shadowCasters.push(obj.name);
+            }
+        });
+        expect(allLights).toHaveLength(16);
+        expect(shadowCasters).toEqual(['moon-light']);
+        expect(apt.ambient.moon.target.parent).toBe(apt.group);
+
+        // 2. Pairwise-disjoint zone emissive material sets & expected counts
+        expect(apt.zones.living.lights).toHaveLength(5);
+        expect(apt.zones.living.emissives).toHaveLength(6);
+        expect(apt.zones.study.lights).toHaveLength(3);
+        expect(apt.zones.study.emissives).toHaveLength(5);
+        expect(apt.zones.kitchen.lights).toHaveLength(5);
+        expect(apt.zones.kitchen.emissives).toHaveLength(6);
+
+        const zoneMaterials = Object.fromEntries(
+            ZONE_IDS.map((id) => [id, new Set(apt.zones[id].emissives.map((e) => e.material))])
+        );
+        for (let i = 0; i < ZONE_IDS.length; i++) {
+            for (let j = i + 1; j < ZONE_IDS.length; j++) {
+                const a = ZONE_IDS[i];
+                const b = ZONE_IDS[j];
+                for (const mat of zoneMaterials[a]) {
+                    expect(
+                        zoneMaterials[b].has(mat),
+                        `Material shared between zones "${a}" and "${b}"`
+                    ).toBe(false);
+                }
+            }
+        }
+
+        // 3. scene.environment created when null, preserved when pre-set
+        expect(scene.environment).toBeTruthy();
+
+        const presetEnv = new THREE.Texture();
+        const sceneWithEnv = new THREE.Scene();
+        sceneWithEnv.environment = presetEnv;
+        buildApartment(sceneWithEnv);
+        expect(sceneWithEnv.environment).toBe(presetEnv);
+
+        // 4. updateSwitchVisual prototype-pollution & unknown-zone guards
+        expect(apt.updateSwitchVisual('__proto__', false)).toBe(false);
+        expect(apt.updateSwitchVisual('constructor', false)).toBe(false);
+        expect(apt.updateSwitchVisual('toString', true)).toBe(false);
+        expect(apt.updateSwitchVisual('unknown', true)).toBe(false);
+
+        // 5. Instanced books count and finite matrix bounds inside bookshelf.box
+        const books = apt.group.getObjectByName('books');
+        expect(books).toBeInstanceOf(THREE.InstancedMesh);
+        expect(books.count).toBeGreaterThan(0);
+        expect(books.count).toBeLessThanOrEqual(300);
+
+        const shelfBox = APARTMENT.furniture.bookshelf.box;
+        const mat4 = new THREE.Matrix4();
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        for (let i = 0; i < books.count; i++) {
+            books.getMatrixAt(i, mat4);
+            for (const el of mat4.elements) {
+                expect(Number.isFinite(el)).toBe(true);
+            }
+            mat4.decompose(pos, quat, scale);
+            expect(pos.x).toBeGreaterThanOrEqual(shelfBox.minX);
+            expect(pos.x).toBeLessThanOrEqual(shelfBox.maxX);
+            expect(pos.z).toBeGreaterThanOrEqual(shelfBox.minZ);
+            expect(pos.z).toBeLessThanOrEqual(shelfBox.maxZ);
+            expect(pos.y).toBeGreaterThan(0);
+            expect(pos.y).toBeLessThan(APARTMENT.furniture.bookshelf.height);
+        }
     });
 });
 
