@@ -1,12 +1,14 @@
 # ChromaLab · Apartment 4A
 
-ChromaLab is an open educational virtual laboratory for anyone. Use the three independently controlled lighting zones and the studio rig to compare how matte and metallic surfaces respond to changes in illumination.
+> **Optional Companion / Proyecto opcional:** The ChromaLab browser laboratory (`index.html` and `apartment.html`) runs **100% standalone** in modern desktop and mobile browsers without Unity or a Unity license. No lesson, workshop prompt, or assessment criterion requires installing Unity. This `unity/Apartment4A` URP project is an optional companion for learners and educators who already have their own Unity Hub and Unity Editor installation under Unity's licensing terms and want to explore exported JSON lighting presets in a real-time engine.
 
-ChromaLab es un laboratorio virtual educativo abierto a cualquier persona. Entra al apartamento, cambia la iluminación desde los interruptores y observa la esfera mate y el cilindro metálico en la mesa de centro.
+ChromaLab is an open educational virtual laboratory for anyone. Use the three independently controlled lighting zones and the studio rig to compare how the coffee-table calibration trio (matte diffuse sphere, brushed metal cylinder, and neutral gray card) responds to changes in illumination.
+
+ChromaLab es un laboratorio virtual educativo abierto a cualquier persona. Entra al apartamento, cambia la iluminación desde los interruptores y observa cómo responden los tres testigos de calibración sobre la mesa de centro (esfera difusa mate, cilindro de metal cepillado y tarjeta gris neutra).
 
 ## Open the project on macOS
 
-The evaluation host has neither Unity Hub nor Unity Editor preinstalled. Homebrew encountered a sandbox TLS certificate failure (curl error 60). The Editor and WebGL Build Support require a multi-GB download. Use the following commands in a normal macOS terminal, starting in the repository root.
+The Unity Editor and WebGL Build Support require a multi-GB download and your own Unity ID and license. Starting from the repository root in a macOS terminal:
 
 ```sh
 brew install --cask unity-hub
@@ -15,7 +17,7 @@ open -a "Unity Hub"
 
 In Hub, select **Sign in** and complete the Unity ID flow in your browser. Under **Preferences → Licenses → Add**, activate Unity Personal if eligible, or activate your assigned Pro license. Complete the interactive license workflow before starting the Editor.
 
-Install the pinned Apple Silicon Editor and WebGL toolchain with the Hub CLI.
+Install the pinned Apple Silicon Editor and WebGL toolchain with the Hub CLI:
 
 ```sh
 HUB="/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"
@@ -23,7 +25,7 @@ VERSION=2022.3.55f1
 "$HUB" -- --headless install --version "$VERSION" --changeset 9f374180d209 --architecture arm64 --module webgl --childModules
 ```
 
-Open the project using Hub’s default Editor installation path.
+Open the project using Hub’s default Editor installation path:
 
 ```sh
 PROJECT="$PWD/unity/Apartment4A"
@@ -31,9 +33,9 @@ EDITOR="/Applications/Unity/Hub/Editor/2022.3.55f1/Unity.app/Contents/MacOS/Unit
 "$EDITOR" -projectPath "$PROJECT"
 ```
 
-The first graphical import creates the Universal Render Pipeline asset, materials and scene from the layout. Open **Assets/Scenes/Apartment4A.unity** and press Play. To regenerate after editing the manifest, choose **ChromaLab → Build Apartment 4A Scene**. Rebuilding replaces that scene. To try Unity 6, open a copy with a Unity 6 Editor and allow the Editor and Package Manager to upgrade the project and its rendering packages.
+The first graphical import creates the Universal Render Pipeline asset, materials, and scene from the layout manifest (`Assets/Data/apartment4a-layout.json`). Open **Assets/Scenes/Apartment4A.unity** and press Play. To regenerate after editing the manifest, choose **ChromaLab → Build Apartment 4A Scene**. Rebuilding replaces that scene. To try Unity 6, open a copy with a Unity 6 Editor and allow the Editor and Package Manager to upgrade the project and its rendering packages.
 
-Close the graphical Editor before launching the command-line build for the same project. The output is written under **Builds/WebGL** inside the project and the process exits with an error if Unity reports a failed build.
+Close the graphical Editor before launching the command-line build for the same project. The output is written under **Builds/WebGL** inside the project and the process exits with an error if Unity reports a failed build:
 
 ```sh
 PROJECT="$PWD/unity/Apartment4A"
@@ -45,32 +47,35 @@ EDITOR="/Applications/Unity/Hub/Editor/2022.3.55f1/Unity.app/Contents/MacOS/Unit
 
 The interactive equivalent is **ChromaLab → Build WebGL**. Version and platform downloads are listed in the [Unity release archive](https://unity.com/releases/editor/whats-new/2022.3.55f1).
 
-## Walk and interact · Recorrido
+## Unity Editor / Player controls · Controles en Unity Editor / Player
 
-| Input                                  | Action / Acción                                                     |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| W A S D, Shift                         | Walk, sprint / caminar, correr                                      |
-| Right-drag                             | Look around / mirar                                                 |
-| Click a switch, or face it and press E | Toggle its zone / encender o apagar la zona                         |
-| 1, 2, 3, 4                             | Entry, living room, study, kitchen / entrada, sala, estudio, cocina |
+These controls apply inside the **Unity Editor and Unity Player** build (they differ from the standalone browser Apartment 4A controls, which use pointer-lock look, `W A S D` or Arrow keys, and mobile dual touch pads).
 
-## Coordinates and presets
+| Unity Editor / Player Input                                                            | Action / Acción                                                     |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `W A S D`, `Left Shift` / `Right Shift`                                                | Walk, sprint / caminar, correr                                      |
+| Right-drag (or locked cursor look)                                                     | Look around / mirar                                                 |
+| Face a switch and press `E` or left-click (`≤ 3.2 m` locked / `≤ 4.0 m` pointer click) | Toggle its zone / encender o apagar la zona                         |
+| `1`, `2`, `3`, `4`                                                                     | Entry, living room, study, kitchen / entrada, sala, estudio, cocina |
 
-Both scenes use metres. Inputs to the JavaScript exporter use Three.js coordinates, including the nested camera form with angles in degrees. The JSON preset stores Unity coordinates. Pass its camera directly to the Unity walker.
+## Coordinates, calibration manifest, and presets
 
-| Three.js source               | Unity target                             |
-| ----------------------------- | ---------------------------------------- |
-| x, east                       | x                                        |
-| y, up                         | y                                        |
-| z, south                      | −z, north positive                       |
-| Camera yaw and pitch, radians | Negate each angle and convert to degrees |
-| Camera yaw and pitch, degrees | Negate each angle                        |
+Both scenes use metres. Inputs to the JavaScript exporter use Three.js coordinates (where `yaw = 0` faces `+X` east with `forward = (cos yaw, 0, sin yaw)`). The JSON preset stores Unity left-handed coordinates (`+Z` north). Pass its camera directly to the Unity walker.
 
-From the repository root, the following ESM example creates a preset, recovers its lighting state, and reads the geometry manifest.
+| Three.js source                       | Unity target                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `x`, east                             | `x`                                                                                               |
+| `y`, up                               | `y`                                                                                               |
+| `z`, south                            | `-z`, north positive                                                                              |
+| Camera `yaw` (radians, `0 = +X` east) | `yawDeg = (yaw * 180 / Math.PI) + 90` (normalized so Unity forward matches `(cos yaw, -sin yaw)`) |
+| Camera `pitch` (radians)              | `-pitch * 180 / Math.PI` (negated degrees; degree inputs negate pitch directly)                   |
+
+From the repository root, the following ESM example creates a preset, safely parses raw JSON, recovers its lighting and camera state, and reads the geometry manifest:
 
 ```js
 import {
   exportApartmentToUnityPreset,
+  parseUnityPresetJson,
   importUnityPresetToApartment,
   buildUnitySceneManifest
 } from "./src/apartment/unity-bridge.js";
@@ -80,8 +85,18 @@ const preset = exportApartmentToUnityPreset({
   cameraPose: { x: -4.55, y: 1.62, z: 1.7, yaw: 0, pitch: 0 }
 });
 const json = JSON.stringify(preset);
-const lightingState = importUnityPresetToApartment(JSON.parse(json));
+const parsed = parseUnityPresetJson(json);
+const lightingState = importUnityPresetToApartment(parsed);
 const layout = buildUnitySceneManifest();
 ```
 
-Schema **1.0.0** includes the scene name, lesson ID, export timestamp, rig enable state, intensity and focal point, three named zones, and camera pose. Each zone carries an enable state, intensity from 0 to 3, a six-digit hex color, and a nullable Kelvin value. Kelvin takes precedence for rendering when present. In Unity, call **ApartmentZoneController.ImportPreset(json)** to apply the lighting and camera, or **ExportPreset()** to read the current preset. In JavaScript the importer returns the zone and rig controls.
+### Schema `1.0.0` & Validation Bounds
+
+- **Scene & metadata:** Schema `1.0.0` includes `sceneName` (validated against `"Apartment4A"` when present in both JavaScript `importUnityPresetToApartment` and C# `ApartmentZoneController.ImportPreset`), `lessonId`, export timestamp, studio `rig` state, three named `zones` (`living`, `study`, `kitchen`), and `camera` pose.
+- **Intensity ranges:**
+  - **Zones (`living`, `study`, `kitchen`):** clamped to `[0, 2]` in both JavaScript (`unity-bridge.js`, `apartment-lighting.js`, web UI sliders) and Unity C# (`ApartmentZoneController`).
+  - **Studio rig (`rig.intensity`):** clamped to `[0, 3]` in the bridge schema (the browser Apartment 4A slider spans `0` to `2.5`).
+- **Color & Kelvin precedence:** Each zone carries `enabled`, `intensity` (`0` to `2`), a six-digit hex `color`, and a nullable `kelvin` (`1800`–`10000`). When `kelvin` is present, Kelvin takes precedence for rendering in both JavaScript import and Unity `ApartmentZoneController.Tint()`; invalid hex strings fall back to warm `2700K` (`#ffc98a`).
+- **Safe JSON parsing (`parseUnityPresetJson`):** Enforces a `64 KiB` (`65536` bytes) payload limit, a maximum nesting depth of `16`, plain-object root validation, and prototype-pollution key stripping (`__proto__`, `constructor`, `prototype`).
+- **Calibration trio & layout manifest:** `Assets/Data/apartment4a-layout.json` maintains 1:1 parity with `buildUnitySceneManifest()`, including all three coffee-table calibration witnesses (**matte diffuse sphere**, **brushed metal cylinder**, and **neutral gray card**) alongside the practical fixtures for each zone.
+- **Unity & JS entry points:** In Unity, call `ApartmentZoneController.ImportPreset(json)` to apply lighting and camera pose, or `ExportPreset()` to serialize the active state. In JavaScript, `importUnityPresetToApartment(parsed)` returns the sanitized zone/rig controls along with converted camera pose and `lessonId` when present.
