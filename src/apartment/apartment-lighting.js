@@ -286,10 +286,22 @@ export class ApartmentLightingController {
         this.rigIntensity = rigIntensity;
         this.syncZonesWithLesson = syncZonesWithLesson;
         this._zoneTransitions = [];
+        this._transitionsPaused = false;
     }
 
     get isTransitioning() {
+        if (this._transitionsPaused) return false;
         return this._zoneTransitions.length > 0 || Boolean(this.lightingSystem?.isTransitioning);
+    }
+
+    pauseTransitions() {
+        this._transitionsPaused = true;
+    }
+
+    resumeTransitions() {
+        if (!this._transitionsPaused) return false;
+        this._transitionsPaused = false;
+        return this.isTransitioning;
     }
 
     _notify() {
@@ -538,19 +550,92 @@ export class ApartmentLightingController {
         return true;
     }
 
+    _resolvePresetLightKey(cfg) {
+        if (!cfg) return '';
+        return (
+            cfg.id || (typeof cfg.name === 'string' ? cfg.name : cfg.name?.es || cfg.name?.en || '')
+        );
+    }
+
+    _canUpdateRigInPlace() {
+        if (!this.lightingSystem || !this.currentPreset?.lights?.length) return false;
+        const presetLights = this.currentPreset.lights;
+        const activeLights = this.lightingSystem.lights;
+        if (!Array.isArray(activeLights) || activeLights.length !== presetLights.length) {
+            return false;
+        }
+        for (let i = 0; i < presetLights.length; i++) {
+            const key = this._resolvePresetLightKey(presetLights[i]);
+            if (!key || !this.lightingSystem.getLight(key)) return false;
+        }
+        return true;
+    }
+
+    _applyRigIntensityInPlace() {
+        const presetLights = this.currentPreset.lights;
+        const rigEnabled = this.rigEnabled;
+        const rigIntensity = this.rigIntensity;
+
+        for (let i = 0; i < presetLights.length; i++) {
+            const cfg = presetLights[i];
+            const key = this._resolvePresetLightKey(cfg);
+            const light = this.lightingSystem.getLight(key);
+            if (!light) continue;
+
+            const baseIntensity = typeof cfg.intensity === 'number' ? cfg.intensity : 1;
+            const enabled = rigEnabled && cfg.enabled !== false;
+            const nextIntensity = rigEnabled ? baseIntensity * rigIntensity : 0;
+
+            light.intensity = nextIntensity;
+            light.visible = enabled;
+
+            if (light.userData) {
+                light.userData.enabled = enabled;
+                if (light.userData.config) {
+                    light.userData.config.intensity = nextIntensity;
+                    light.userData.config.enabled = enabled;
+                }
+            }
+
+            const helperData = this.lightingSystem.helperMap?.get(key);
+            if (helperData) {
+                const show = Boolean(this.lightingSystem.showHelpers && enabled);
+                if (helperData.group) helperData.group.visible = show;
+                if (helperData.line) helperData.line.visible = show;
+            }
+        }
+
+        if (this.lightingSystem._transitionState?.entries) {
+            for (const entry of this.lightingSystem._transitionState.entries) {
+                if (entry?.light) {
+                    entry.fromIntensity = entry.light.intensity;
+                    entry.toIntensity = entry.light.intensity;
+                }
+            }
+        }
+    }
+
     setRigEnabled(enabled, { durationMs = 350 } = {}) {
         this.rigEnabled = Boolean(enabled);
-        const adapted = adaptPresetForApartment(this.currentPreset, {
-            target: this.studioTarget,
-            maxRigY: this.maxRigY,
-            rigEnabled: this.rigEnabled,
-            rigIntensity: this.rigIntensity
-        });
 
         if (this.lightingSystem) {
             if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
                 this.lightingSystem.transitionToPreset(adapted, durationMs);
+            } else if (this._canUpdateRigInPlace()) {
+                this._applyRigIntensityInPlace();
             } else {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
                 this.lightingSystem.loadPreset(adapted);
             }
         }
@@ -559,16 +644,24 @@ export class ApartmentLightingController {
 
     setRigIntensity(intensityScale, { durationMs = 0 } = {}) {
         this.rigIntensity = clamp(Number(intensityScale) || 0, 0, 3);
-        const adapted = adaptPresetForApartment(this.currentPreset, {
-            target: this.studioTarget,
-            maxRigY: this.maxRigY,
-            rigEnabled: this.rigEnabled,
-            rigIntensity: this.rigIntensity
-        });
         if (this.lightingSystem) {
             if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
                 this.lightingSystem.transitionToPreset(adapted, durationMs);
+            } else if (this._canUpdateRigInPlace()) {
+                this._applyRigIntensityInPlace();
             } else {
+                const adapted = adaptPresetForApartment(this.currentPreset, {
+                    target: this.studioTarget,
+                    maxRigY: this.maxRigY,
+                    rigEnabled: this.rigEnabled,
+                    rigIntensity: this.rigIntensity
+                });
                 this.lightingSystem.loadPreset(adapted);
             }
         }
@@ -602,6 +695,7 @@ export class ApartmentLightingController {
     }
 
     update(dt) {
+        if (this._transitionsPaused) return false;
         const safeDt = Math.max(Number(dt) || 0, 0);
 
         if (this.lightingSystem?.isTransitioning) {

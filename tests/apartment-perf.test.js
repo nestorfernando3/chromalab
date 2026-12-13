@@ -1,0 +1,765 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as THREE from 'three';
+
+import { APARTMENT } from '../src/apartment/config.js';
+import { WalkController } from '../src/apartment/walk.js';
+import {
+    ApartmentLightingController,
+    createRenderScheduler
+} from '../src/apartment/apartment-lighting.js';
+import { buildApartment } from '../src/apartment/builder.js';
+import {
+    createFabricTexture,
+    createFloorTexture,
+    createCounterTexture,
+    createRugTexture,
+    createCityWindowsTexture,
+    createSkyTexture,
+    createMoonTexture,
+    createWhiteboardTexture,
+    createMonitorTexture,
+    createTvScreenTexture,
+    createAbstractArtTexture,
+    createTakeoutTexture,
+    createChessTexture,
+    createPlaqueTexture,
+    createCerealTexture,
+    loadApartmentPbrMaps,
+    resolveApartmentTextureUrl,
+    disposeApartmentTextures
+} from '../src/apartment/textures.js';
+import {
+    configureOnDemandShadows,
+    bindViewportLifecycle,
+    bindCanvasTouchControls
+} from '../src/apartment/apartment-main.js';
+
+function createMockRenderer() {
+    return {
+        shadowMap: {
+            enabled: false,
+            type: null,
+            autoUpdate: true,
+            needsUpdate: false
+        },
+        setSize: vi.fn(),
+        setPixelRatio: vi.fn(),
+        render: vi.fn(),
+        domElement: {
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+            classList: {
+                add: vi.fn(),
+                remove: vi.fn()
+            }
+        }
+    };
+}
+
+function createMockZones() {
+    const makeZone = (id, baseColor) => ({
+        id,
+        lights: [
+            {
+                id: `${id}-practical`,
+                light: new THREE.PointLight(baseColor, 4, 6, 2),
+                baseIntensity: 4,
+                baseColor,
+                role: 'practical'
+            }
+        ],
+        emissives: [
+            {
+                id: `${id}-shade`,
+                material: new THREE.MeshStandardMaterial({
+                    color: '#1a1208',
+                    emissive: baseColor,
+                    emissiveIntensity: 1.2
+                }),
+                baseIntensity: 1.2,
+                baseColor
+            }
+        ]
+    });
+
+    return {
+        living: makeZone('living', '#ffc98a'),
+        study: makeZone('study', '#ffc27a'),
+        kitchen: makeZone('kitchen', '#ffc98a')
+    };
+}
+
+function createMockEventTarget() {
+    const listeners = new Map();
+    return {
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, new Set());
+            listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+            listeners.get(type)?.delete(fn);
+        },
+        dispatch(type, event = {}) {
+            const evt = { type, preventDefault: vi.fn(), ...event };
+            for (const fn of [...(listeners.get(type) || [])]) {
+                fn(evt);
+            }
+            return evt;
+        },
+        listenerCount(type) {
+            return listeners.get(type)?.size || 0;
+        }
+    };
+}
+
+describe('W1-02 Req 1: ApartmentLightingController.setRigIntensity() in-place updates', () => {
+    it('updates existing rig lights in-place with 0 loadPreset/clearLights/createLight calls and preserves Light object identity', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            studioTarget: APARTMENT.studioFocal,
+            maxRigY: 2.45
+        });
+
+        controller.setLesson('hsv', { durationMs: 0 });
+        const initialLights = [...controller.lightingSystem.getLights()];
+        expect(initialLights.length).toBeGreaterThan(0);
+
+        const loadPresetSpy = vi.spyOn(controller.lightingSystem, 'loadPreset');
+        const clearLightsSpy = vi.spyOn(controller.lightingSystem, 'clearLights');
+        const createLightSpy = vi.spyOn(controller.lightingSystem, 'createLight');
+        const sceneAddSpy = vi.spyOn(scene, 'add');
+
+        for (let i = 1; i <= 20; i++) {
+            const scale = Number((0.1 + i * 0.1).toFixed(2));
+            controller.setRigIntensity(scale);
+
+            const currentLights = controller.lightingSystem.getLights();
+            expect(currentLights).toHaveLength(initialLights.length);
+            for (let j = 0; j < initialLights.length; j++) {
+                expect(currentLights[j]).toBe(initialLights[j]);
+                const presetCfg = controller.currentPreset.lights[j];
+                expect(currentLights[j].intensity).toBeCloseTo(presetCfg.intensity * scale, 5);
+                expect(currentLights[j].visible).toBe(presetCfg.enabled !== false);
+            }
+        }
+
+        expect(loadPresetSpy).not.toHaveBeenCalled();
+        expect(clearLightsSpy).not.toHaveBeenCalled();
+        expect(createLightSpy).not.toHaveBeenCalled();
+        expect(sceneAddSpy).not.toHaveBeenCalled();
+
+        // While rig is disabled, setRigIntensity still mutates in-place without reallocating
+        controller.setRigEnabled(false, { durationMs: 0 });
+        controller.setRigIntensity(2.0);
+        for (const light of controller.lightingSystem.getLights()) {
+            expect(light.intensity).toBe(0);
+            expect(light.visible).toBe(false);
+        }
+        expect(loadPresetSpy).not.toHaveBeenCalled();
+        expect(clearLightsSpy).not.toHaveBeenCalled();
+        expect(createLightSpy).not.toHaveBeenCalled();
+    });
+
+    it('pauses and resumes active lighting transitions cleanly', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 400
+        });
+        controller.setLesson('hsv', { durationMs: 0 });
+        controller.setLesson('complementary', { durationMs: 400 });
+        expect(controller.isTransitioning).toBe(true);
+
+        controller.update(0.1);
+        const midIntensity = zones.living.lights[0].light.intensity;
+
+        controller.pauseTransitions();
+        expect(controller.isTransitioning).toBe(false);
+        expect(controller.update(0.2)).toBe(false);
+        expect(zones.living.lights[0].light.intensity).toBe(midIntensity);
+
+        controller.resumeTransitions();
+        expect(controller.isTransitioning).toBe(true);
+        for (let i = 0; i < 30; i++) controller.update(1 / 60);
+        expect(controller.isTransitioning).toBe(false);
+    });
+});
+
+describe('W1-02 Req 2: On-demand shadow maps & builder shadow hygiene', () => {
+    const originalWindow = globalThis.window;
+
+    afterEach(() => {
+        globalThis.window = originalWindow;
+    });
+
+    it('configureOnDemandShadows disables autoUpdate and enables one-shot needsUpdate invalidation', () => {
+        const renderer = createMockRenderer();
+        const { invalidateShadows } = configureOnDemandShadows(renderer);
+
+        expect(renderer.shadowMap.enabled).toBe(true);
+        expect(renderer.shadowMap.autoUpdate).toBe(false);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+
+        // Simulate Three.js clearing needsUpdate after initial shadow pass
+        renderer.shadowMap.needsUpdate = false;
+        expect(renderer.shadowMap.needsUpdate).toBe(false);
+
+        invalidateShadows();
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+    });
+
+    it('downscales moon.shadow.mapSize to 1024x1024 on <768px viewports and keeps 2048x2048 on desktop', () => {
+        globalThis.window = { innerWidth: 390 };
+        const mobileApt = buildApartment(new THREE.Scene());
+        expect(mobileApt.ambient.moon.shadow.mapSize.width).toBe(1024);
+        expect(mobileApt.ambient.moon.shadow.mapSize.height).toBe(1024);
+
+        globalThis.window = { innerWidth: 1280 };
+        const desktopApt = buildApartment(new THREE.Scene());
+        expect(desktopApt.ambient.moon.shadow.mapSize.width).toBe(2048);
+        expect(desktopApt.ambient.moon.shadow.mapSize.height).toBe(2048);
+    });
+
+    it('disables castShadow on tiny decorative/flush props while preserving structural and furniture shadows', () => {
+        const apt = buildApartment(new THREE.Scene());
+
+        const disabledNames = [
+            'baseboard',
+            'window-mullion',
+            'door-jamb',
+            'door-handle',
+            'cabinet-handle',
+            'fridge-handle',
+            'console-handle',
+            'dna-rung',
+            'whiteboard-wheel',
+            'fruit-orange'
+        ];
+
+        const counts = Object.fromEntries(disabledNames.map((n) => [n, 0]));
+        apt.group.traverse((obj) => {
+            if (!obj.isMesh) return;
+            if (Object.hasOwn(counts, obj.name)) {
+                counts[obj.name]++;
+                expect(obj.castShadow, `${obj.name} should have castShadow === false`).toBe(false);
+            }
+        });
+
+        for (const name of disabledNames) {
+            expect(counts[name], `Expected at least one mesh named "${name}"`).toBeGreaterThan(0);
+        }
+
+        const preservedCasters = [
+            'wall-north',
+            'couch-base',
+            'coffee-table-top',
+            'desk-top',
+            'fridge',
+            'island-base',
+            'whiteboard-frame',
+            'books',
+            'calibration-matte-sphere'
+        ];
+        for (const name of preservedCasters) {
+            const mesh = apt.group.getObjectByName(name);
+            expect(mesh, `Missing expected shadow caster "${name}"`).toBeDefined();
+            expect(mesh.castShadow, `${name} must preserve castShadow === true`).toBe(true);
+        }
+    });
+});
+
+describe('W1-02 Req 3: Resize coalescing, DPR refresh, WebGL context recovery, visibilitychange & touch capture', () => {
+    it('coalesces multiple resize events into a single rAF, caps DPR at 2, invalidates shadows, and requests render', () => {
+        const win = Object.assign(createMockEventTarget(), {
+            innerWidth: 1000,
+            innerHeight: 600,
+            devicePixelRatio: 3
+        });
+        const doc = Object.assign(createMockEventTarget(), { hidden: false });
+        const canvas = createMockEventTarget();
+        const camera = new THREE.PerspectiveCamera(72, 1000 / 600, 0.05, 140);
+        const updateProjSpy = vi.spyOn(camera, 'updateProjectionMatrix');
+        const renderer = createMockRenderer();
+        const { invalidateShadows } = configureOnDemandShadows(renderer);
+        renderer.shadowMap.needsUpdate = false;
+
+        const scheduler = { requestRender: vi.fn() };
+        const controller = new WalkController();
+        const lightingController = {
+            isTransitioning: false,
+            pauseTransitions: vi.fn(),
+            resumeTransitions: vi.fn()
+        };
+
+        const rafQueue = new Map();
+        let nextRafId = 1;
+        const requestFrame = vi.fn((cb) => {
+            const id = nextRafId++;
+            rafQueue.set(id, cb);
+            return id;
+        });
+        const cancelFrame = vi.fn((id) => rafQueue.delete(id));
+
+        const lifecycle = bindViewportLifecycle({
+            win,
+            doc,
+            canvas,
+            camera,
+            renderer,
+            scheduler,
+            controller,
+            lightingController,
+            invalidateShadows,
+            requestFrame,
+            cancelFrame
+        });
+
+        // Fire 5 rapid resizes in one frame
+        for (let i = 0; i < 5; i++) {
+            win.innerWidth = 800 + i * 20;
+            win.innerHeight = 500 + i * 10;
+            win.dispatch('resize');
+        }
+
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+        expect(renderer.setSize).not.toHaveBeenCalled();
+
+        // Flush the single coalesced rAF
+        for (const [id, cb] of [...rafQueue.entries()]) {
+            rafQueue.delete(id);
+            cb(16);
+        }
+
+        expect(renderer.setPixelRatio).toHaveBeenCalledTimes(1);
+        expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
+        expect(renderer.setSize).toHaveBeenCalledTimes(1);
+        expect(renderer.setSize).toHaveBeenCalledWith(880, 540);
+        expect(camera.aspect).toBeCloseTo(880 / 540, 5);
+        expect(updateProjSpy).toHaveBeenCalledTimes(1);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        expect(scheduler.requestRender).toHaveBeenCalledTimes(1);
+
+        // Moving to a 1.5x display refreshes DPR downwards cleanly
+        win.devicePixelRatio = 1.5;
+        win.dispatch('resize');
+        for (const [id, cb] of [...rafQueue.entries()]) {
+            rafQueue.delete(id);
+            cb(32);
+        }
+        expect(renderer.setPixelRatio).toHaveBeenLastCalledWith(1.5);
+
+        lifecycle.dispose();
+    });
+
+    it('handles webglcontextlost/webglcontextrestored and visibilitychange pause/resume cleanly', () => {
+        const win = Object.assign(createMockEventTarget(), {
+            innerWidth: 1000,
+            innerHeight: 600,
+            devicePixelRatio: 2
+        });
+        const doc = Object.assign(createMockEventTarget(), { hidden: false });
+        const canvas = createMockEventTarget();
+        const camera = new THREE.PerspectiveCamera(72, 1000 / 600, 0.05, 140);
+        const renderer = createMockRenderer();
+        const { invalidateShadows } = configureOnDemandShadows(renderer);
+        renderer.shadowMap.needsUpdate = false;
+
+        const scene = new THREE.Scene();
+        const zones = createMockZones();
+        const lightingController = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 400
+        });
+        lightingController.setLesson('hsv', { durationMs: 0 });
+        lightingController.setLesson('triadic', { durationMs: 400 });
+
+        const controller = new WalkController();
+        controller.setVirtualInput(0.8, 0.2, true);
+        expect(controller.hasActiveInput()).toBe(true);
+
+        const rafQueue = new Map();
+        let nextRafId = 1;
+        const scheduler = createRenderScheduler({
+            requestFrame: (cb) => {
+                const id = nextRafId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame: (id) => rafQueue.delete(id),
+            onFrame: () => !controller.isIdle || lightingController.isTransitioning
+        });
+        const requestRenderSpy = vi.spyOn(scheduler, 'requestRender');
+
+        const lifecycle = bindViewportLifecycle({
+            win,
+            doc,
+            canvas,
+            camera,
+            renderer,
+            scheduler,
+            controller,
+            lightingController,
+            invalidateShadows,
+            requestFrame: (cb) => {
+                const id = nextRafId++;
+                rafQueue.set(id, cb);
+                return id;
+            },
+            cancelFrame: (id) => rafQueue.delete(id)
+        });
+
+        // 1. visibilitychange -> hidden: clears virtual input & pauses transitions
+        doc.hidden = true;
+        doc.dispatch('visibilitychange');
+        expect(controller.hasActiveInput()).toBe(false);
+        expect(lightingController.isTransitioning).toBe(false);
+
+        // 2. visibilitychange -> visible: resumes pending transitions & requests render
+        requestRenderSpy.mockClear();
+        renderer.shadowMap.needsUpdate = false;
+        doc.hidden = false;
+        doc.dispatch('visibilitychange');
+        expect(lightingController.isTransitioning).toBe(true);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        expect(requestRenderSpy).toHaveBeenCalledTimes(1);
+
+        // 3. webglcontextlost prevents default and marks context lost
+        const lostEvt = canvas.dispatch('webglcontextlost');
+        expect(lostEvt.preventDefault).toHaveBeenCalledTimes(1);
+        expect(lifecycle.isContextLost()).toBe(true);
+
+        // 4. webglcontextrestored invalidates shadows, refreshes DPR, and requests render
+        renderer.shadowMap.needsUpdate = false;
+        requestRenderSpy.mockClear();
+        canvas.dispatch('webglcontextrestored');
+        expect(lifecycle.isContextLost()).toBe(false);
+        expect(renderer.setPixelRatio).toHaveBeenCalledWith(2);
+        expect(renderer.shadowMap.needsUpdate).toBe(true);
+        expect(requestRenderSpy).toHaveBeenCalledTimes(1);
+
+        lifecycle.dispose();
+        scheduler.dispose();
+    });
+
+    it('captures and releases pointer on canvas touch look/tap so sliding off-canvas never leaves canvasTouchId stuck', () => {
+        const captured = new Set();
+        const canvas = Object.assign(createMockEventTarget(), {
+            setPointerCapture: vi.fn((id) => captured.add(id)),
+            releasePointerCapture: vi.fn((id) => captured.delete(id)),
+            hasPointerCapture: vi.fn((id) => captured.has(id))
+        });
+        const controller = new WalkController();
+        const requestRender = vi.fn();
+        const onLook = vi.fn();
+        const onTap = vi.fn();
+
+        const touch = bindCanvasTouchControls({
+            canvas,
+            controller,
+            onLook,
+            requestRender,
+            onTap
+        });
+
+        // Primary touch starts and captures pointer
+        canvas.dispatch('pointerdown', {
+            pointerType: 'touch',
+            pointerId: 7,
+            clientX: 100,
+            clientY: 100
+        });
+        expect(canvas.setPointerCapture).toHaveBeenCalledWith(7);
+        expect(touch.getActivePointerId()).toBe(7);
+
+        // Secondary touch is ignored while primary is active
+        canvas.dispatch('pointerdown', {
+            pointerType: 'touch',
+            pointerId: 8,
+            clientX: 200,
+            clientY: 200
+        });
+        expect(touch.getActivePointerId()).toBe(7);
+
+        // Dragging updates look and suppresses tap
+        const initialYaw = controller.yaw;
+        canvas.dispatch('pointermove', {
+            pointerType: 'touch',
+            pointerId: 7,
+            clientX: 140,
+            clientY: 105
+        });
+        expect(controller.yaw).not.toBe(initialYaw);
+        expect(onLook).toHaveBeenCalledTimes(1);
+        expect(requestRender).toHaveBeenCalledTimes(1);
+
+        // pointercancel releases capture and resets active pointer ID
+        canvas.dispatch('pointercancel', {
+            pointerType: 'touch',
+            pointerId: 7,
+            clientX: 140,
+            clientY: 105
+        });
+        expect(canvas.releasePointerCapture).toHaveBeenCalledWith(7);
+        expect(touch.getActivePointerId()).toBeNull();
+        expect(onTap).not.toHaveBeenCalled();
+
+        // Subsequent tap works cleanly (proving touch state is never stuck)
+        canvas.dispatch('pointerdown', {
+            pointerType: 'touch',
+            pointerId: 9,
+            clientX: 120,
+            clientY: 120
+        });
+        expect(canvas.setPointerCapture).toHaveBeenCalledWith(9);
+        canvas.dispatch('pointerup', {
+            pointerType: 'touch',
+            pointerId: 9,
+            clientX: 121,
+            clientY: 121
+        });
+        expect(canvas.releasePointerCapture).toHaveBeenCalledWith(9);
+        expect(touch.getActivePointerId()).toBeNull();
+        expect(onTap).toHaveBeenCalledTimes(1);
+
+        touch.dispose();
+    });
+});
+
+describe('W1-02 Req 4: Apartment textures cache keys, 2D context null guard, shared loader, dedup, disposal & BASE_URL', () => {
+    const originalDocument = globalThis.document;
+    const originalWindow = globalThis.window;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        disposeApartmentTextures();
+        globalThis.document = originalDocument;
+        globalThis.window = originalWindow;
+    });
+
+    it('includes all visual parameters in procedural cache keys', () => {
+        const fabA = createFabricTexture('#6f4a2e', 7);
+        const fabASame = createFabricTexture('#6f4a2e', 7);
+        const fabB = createFabricTexture('#6f4a2e', 24);
+        expect(fabA).toBe(fabASame);
+        expect(fabA).not.toBe(fabB);
+
+        const cityA = createCityWindowsTexture(1, { litRatio: 0.4, coolRatio: 0.45 });
+        const cityASame = createCityWindowsTexture(1, { litRatio: 0.4, coolRatio: 0.45 });
+        const cityB = createCityWindowsTexture(1, { litRatio: 0.85, coolRatio: 0.45 });
+        const cityC = createCityWindowsTexture(1, { litRatio: 0.4, coolRatio: 0.9 });
+        expect(cityA).toBe(cityASame);
+        expect(cityA).not.toBe(cityB);
+        expect(cityA).not.toBe(cityC);
+
+        const cerealA = createCerealTexture('OATS', '#b3252e', '#7a1820');
+        const cerealASame = createCerealTexture('OATS', '#b3252e', '#7a1820');
+        const cerealB = createCerealTexture('OATS', '#25549e', '#7a1820');
+        const cerealC = createCerealTexture('OATS', '#b3252e', '#ffffff');
+        expect(cerealA).toBe(cerealASame);
+        expect(cerealA).not.toBe(cerealB);
+        expect(cerealA).not.toBe(cerealC);
+    });
+
+    it('falls back cleanly to DataTexture when document exists but canvas.getContext("2d") returns null (jsdom)', () => {
+        globalThis.document = {
+            createElement: () => ({
+                width: 0,
+                height: 0,
+                getContext: () => null
+            })
+        };
+
+        const textures = [
+            createFabricTexture('#6f4a2e', 7),
+            createFloorTexture(),
+            createCounterTexture(),
+            createRugTexture(),
+            createCityWindowsTexture(1, { litRatio: 0.4 }),
+            createSkyTexture(),
+            createMoonTexture(),
+            createWhiteboardTexture(),
+            createMonitorTexture(),
+            createTvScreenTexture(),
+            createAbstractArtTexture(1),
+            createTakeoutTexture(),
+            createChessTexture(),
+            createPlaqueTexture('4A'),
+            createCerealTexture('OATS', '#b3252e', '#7a1820')
+        ];
+
+        for (const tex of textures) {
+            expect(tex).toBeInstanceOf(THREE.DataTexture);
+        }
+
+        // Full apartment build succeeds cleanly in jsdom-like DOM without 2D canvas
+        expect(() => buildApartment(new THREE.Scene())).not.toThrow();
+    });
+
+    it('resolves WebP URLs via BASE_URL with "./" fallback', () => {
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', undefined)).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', null)).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', '')).toBe(
+            './textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', '/')).toBe(
+            '/textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', '/chromalab/')).toBe(
+            '/chromalab/textures/apartment/floor_albedo.webp'
+        );
+        expect(resolveApartmentTextureUrl('floor_albedo.webp', '/chromalab')).toBe(
+            '/chromalab/textures/apartment/floor_albedo.webp'
+        );
+        // Default 1-arg resolution uses import.meta.env?.BASE_URL (or './' in plain Node)
+        expect(resolveApartmentTextureUrl('floor_albedo.webp')).toMatch(
+            /^(\.|\/.*)?\/textures\/apartment\/floor_albedo\.webp$/
+        );
+    });
+
+    it('shares a single TextureLoader, deduplicates in-flight WebP loads, and disposes replaced CanvasTexture placeholders', () => {
+        globalThis.document = {
+            createElement: () => ({
+                width: 0,
+                height: 0,
+                getContext: () => null
+            })
+        };
+        globalThis.window = {};
+
+        const pendingLoads = [];
+        const loaderInstances = new Set();
+        vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(
+            function (url, onLoad, _onProgress, onError) {
+                loaderInstances.add(this);
+                pendingLoads.push({ url, onLoad, onError });
+                return new THREE.Texture();
+            }
+        );
+
+        const floorPlaceholderA = new THREE.CanvasTexture({ width: 1, height: 1 });
+        const floorDisposeSpyA = vi.spyOn(floorPlaceholderA, 'dispose');
+        const floorPlaceholderB = new THREE.CanvasTexture({ width: 1, height: 1 });
+        const floorDisposeSpyB = vi.spyOn(floorPlaceholderB, 'dispose');
+        const skyPlaceholder = new THREE.CanvasTexture({ width: 1, height: 1 });
+        const skyDisposeSpy = vi.spyOn(skyPlaceholder, 'dispose');
+
+        const floorMatA = new THREE.MeshStandardMaterial({ map: floorPlaceholderA });
+        const floorMatB = new THREE.MeshStandardMaterial({ map: floorPlaceholderB });
+        const skyMat = new THREE.MeshBasicMaterial({ map: skyPlaceholder });
+        const onReadyA = vi.fn();
+        const onReadyB = vi.fn();
+
+        // Trigger two concurrent loads of the same floor WebP maps + sky WebP
+        loadApartmentPbrMaps({ floorMat: floorMatA, skyMat, onTextureReady: onReadyA });
+        loadApartmentPbrMaps({ floorMat: floorMatB, onTextureReady: onReadyB });
+
+        // Single shared TextureLoader instance across all requests
+        expect(loaderInstances.size).toBe(1);
+
+        // Only 1 request per unique URL (floor_albedo, floor_normal, floor_roughness, city_horizon = 4 total, NOT 7!)
+        const requestedUrls = pendingLoads.map((p) => p.url);
+        expect(requestedUrls).toHaveLength(4);
+        expect(new Set(requestedUrls).size).toBe(4);
+
+        // Complete all in-flight loads
+        const loadedMap = new Map();
+        for (const req of pendingLoads) {
+            const tex = new THREE.Texture();
+            loadedMap.set(req.url, tex);
+            req.onLoad(tex);
+        }
+
+        // Both concurrent callers received the exact same loaded WebP texture
+        expect(floorMatA.map).toBe(floorMatB.map);
+        expect(floorMatA.map).not.toBe(floorPlaceholderA);
+        expect(skyMat.map).not.toBe(skyPlaceholder);
+        expect(onReadyA).toHaveBeenCalled();
+        expect(onReadyB).toHaveBeenCalled();
+
+        // Replaced CanvasTexture placeholders were disposed
+        expect(floorDisposeSpyA).toHaveBeenCalledTimes(1);
+        expect(floorDisposeSpyB).toHaveBeenCalledTimes(1);
+        expect(skyDisposeSpy).toHaveBeenCalledTimes(1);
+
+        // Subsequent call hits webpCache immediately with 0 additional loader.load calls
+        const floorMatC = new THREE.MeshStandardMaterial();
+        loadApartmentPbrMaps({ floorMat: floorMatC });
+        expect(pendingLoads).toHaveLength(4);
+        expect(floorMatC.map).toBe(floorMatA.map);
+    });
+});
+
+describe('W1-02 Req 5: WalkController 12% radial deadzone in setVirtualInput', () => {
+    it('zeros inputs inside the 12% radial deadzone so resting a thumb never moves the player', () => {
+        const walk = new WalkController({ x: 0, z: 0, yaw: 0 });
+
+        for (const [fx, fz] of [
+            [0.05, 0],
+            [0, -0.11],
+            [0.12, 0],
+            [0.08, 0.08], // hypot = 0.1131 <= 0.12
+            [-0.084, 0.084] // hypot = 0.1188 <= 0.12
+        ]) {
+            walk.setVirtualInput(fx, fz, false);
+            expect(walk.virtualInput).toEqual({ fx: 0, fz: 0, sprint: false });
+            expect(walk.hasActiveInput()).toBe(false);
+            expect(walk.isIdle).toBe(true);
+        }
+
+        walk.update(1 / 60);
+        expect(walk.position).toEqual({ x: 0, z: 0 });
+    });
+
+    it('smoothly rescales [0.12, 1.0] to [0, 1] while preserving direction and full deflection', () => {
+        const walk = new WalkController({ x: 0, z: 0, yaw: 0 });
+
+        // Just past deadzone: tiny smooth ramp, no lurch
+        walk.setVirtualInput(0.13, 0, false);
+        expect(walk.virtualInput.fx).toBeCloseTo(0.01 / 0.88, 5);
+        expect(walk.virtualInput.fz).toBe(0);
+        expect(walk.hasActiveInput()).toBe(true);
+
+        // Exact midpoint of [0.12, 1.0] is 0.56 -> 0.5
+        walk.setVirtualInput(0.56, 0, false);
+        expect(walk.virtualInput.fx).toBeCloseTo(0.5, 5);
+        expect(walk.virtualInput.fz).toBe(0);
+
+        // Full deflection stays at 1.0
+        walk.setVirtualInput(1, 0, true);
+        expect(walk.virtualInput.fx).toBeCloseTo(1, 5);
+        expect(walk.virtualInput.fz).toBe(0);
+        expect(walk.virtualInput.sprint).toBe(true);
+
+        // Diagonal direction preserved and clamped to unit circle
+        walk.setVirtualInput(0.6, 0.8, false);
+        expect(walk.virtualInput.fx).toBeCloseTo(0.6, 5);
+        expect(walk.virtualInput.fz).toBeCloseTo(0.8, 5);
+
+        walk.setVirtualInput(1, 1, false);
+        expect(Math.hypot(walk.virtualInput.fx, walk.virtualInput.fz)).toBeCloseTo(1, 5);
+        expect(walk.virtualInput.fx).toBeCloseTo(walk.virtualInput.fz, 5);
+    });
+});

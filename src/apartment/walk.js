@@ -15,6 +15,8 @@ const KEY_LEFT = new Set(['KeyA', 'ArrowLeft']);
 const KEY_RIGHT = new Set(['KeyD', 'ArrowRight']);
 const KEY_SPRINT = new Set(['ShiftLeft', 'ShiftRight']);
 
+export const VIRTUAL_INPUT_DEADZONE = 0.12;
+
 export function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
@@ -89,13 +91,24 @@ export class WalkController {
         return true;
     }
 
-    /** Define entrada analógica del joystick virtual en [-1, 1]. */
+    /** Define entrada analógica del joystick virtual en [-1, 1] con zona muerta radial del 12%. */
     setVirtualInput(fx = 0, fz = 0, sprint = false) {
         const safeFx = Number.isFinite(fx) ? clamp(fx, -1, 1) : 0;
         const safeFz = Number.isFinite(fz) ? clamp(fz, -1, 1) : 0;
+        const mag = Math.hypot(safeFx, safeFz);
+
+        if (mag <= VIRTUAL_INPUT_DEADZONE) {
+            this.virtualInput = { fx: 0, fz: 0, sprint: false };
+            return;
+        }
+
+        const clampedMag = Math.min(1, mag);
+        const scaledMag = (clampedMag - VIRTUAL_INPUT_DEADZONE) / (1 - VIRTUAL_INPUT_DEADZONE);
+        const scale = scaledMag / mag;
+
         this.virtualInput = {
-            fx: Math.abs(safeFx) < 1e-3 ? 0 : safeFx,
-            fz: Math.abs(safeFz) < 1e-3 ? 0 : safeFz,
+            fx: safeFx * scale,
+            fz: safeFz * scale,
             sprint: Boolean(sprint)
         };
     }

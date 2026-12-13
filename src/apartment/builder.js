@@ -113,14 +113,15 @@ function plane(parent, w, h, material, x, y, z, { ry = 0, rz = 0, rx = 0, name =
 }
 
 /** Cilindro orientado entre dos puntos (para los peldaños del ADN). */
-function tubeBetween(parent, a, b, radius, material) {
+function tubeBetween(parent, a, b, radius, material, { cast = false, name = 'dna-rung' } = {}) {
     const dir = new Vector3().subVectors(b, a);
     const length = dir.length();
     const mid = new Vector3().addVectors(a, b).multiplyScalar(0.5);
     const mesh = new Mesh(new CylinderGeometry(radius, radius, length, 10), material);
     mesh.position.copy(mid);
     mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
-    mesh.castShadow = true;
+    mesh.castShadow = cast;
+    if (name) mesh.name = name;
     parent.add(mesh);
     return mesh;
 }
@@ -548,10 +549,16 @@ function buildShell(group, mats, B) {
             const c = (a + b) / 2;
             if (wallName === 'north' || wallName === 'south') {
                 const z = wallName === 'north' ? B.minZ + t + 0.005 : B.maxZ - t - 0.005;
-                box(group, len, 0.13, 0.025, mats.baseboard, c, 0.065, z, { name: 'baseboard' });
+                box(group, len, 0.13, 0.025, mats.baseboard, c, 0.065, z, {
+                    cast: false,
+                    name: 'baseboard'
+                });
             } else {
                 const x = wallName === 'west' ? B.minX + t + 0.005 : B.maxX - t - 0.005;
-                box(group, 0.025, 0.13, len, mats.baseboard, x, 0.065, c, { name: 'baseboard' });
+                box(group, 0.025, 0.13, len, mats.baseboard, x, 0.065, c, {
+                    cast: false,
+                    name: 'baseboard'
+                });
             }
         }
     };
@@ -601,10 +608,16 @@ function buildWindows(group, mats, B) {
         });
 
         // Montantes: 2 columnas × 3 filas de vidrio
-        box(group, 0.03, height - 0.08, 0.1, mats.trim, cx, cy, z, { name: 'window-mullion' });
+        box(group, 0.03, height - 0.08, 0.1, mats.trim, cx, cy, z, {
+            cast: false,
+            name: 'window-mullion'
+        });
         for (const fy of [1 / 3, 2 / 3]) {
             const y = win.sillY + height * fy;
-            box(group, span - 0.08, 0.03, 0.1, mats.trim, cx, y, z, { name: 'window-mullion' });
+            box(group, span - 0.08, 0.03, 0.1, mats.trim, cx, y, z, {
+                cast: false,
+                name: 'window-mullion'
+            });
         }
 
         // Alféizar
@@ -675,7 +688,7 @@ function buildDoors(group, mats, B) {
 
         const slab = box(group, sw, sh, sd, mats.doorWood, sx, sy, sz, { name: `door-${id}` });
         for (const [jw, jh, jd, jx, jy, jz] of spec.jambs()) {
-            box(group, jw, jh, jd, mats.trim, jx, jy, jz, { name: 'door-jamb' });
+            box(group, jw, jh, jd, mats.trim, jx, jy, jz, { cast: false, name: 'door-jamb' });
         }
 
         // Paneles decorativos del slab (dos rectángulos rebajados, lado sala)
@@ -704,6 +717,7 @@ function buildDoors(group, mats, B) {
         cylinder(group, 0.016, 0.016, 0.12, mats.steelDark, handleX, sy, handleZ, {
             rx: isX ? 0 : Math.PI / 2,
             rz: isX ? Math.PI / 2 : 0,
+            cast: false,
             name: 'door-handle'
         });
 
@@ -756,6 +770,7 @@ function buildKitchen(group, mats) {
         });
         cylinder(group, 0.012, 0.012, 0.16, mats.steelDark, c.minX + 0.01, 0.62, zC, {
             ry: Math.PI / 2,
+            cast: false,
             name: 'cabinet-handle'
         });
     }
@@ -834,7 +849,7 @@ function buildKitchen(group, mats) {
         f.minX - 0.012,
         1.05,
         fz + (f.maxZ - f.minZ) * 0.32,
-        { name: 'fridge-handle' }
+        { cast: false, name: 'fridge-handle' }
     );
     cylinder(
         group,
@@ -845,7 +860,7 @@ function buildKitchen(group, mats) {
         f.minX - 0.012,
         0.32,
         fz + (f.maxZ - f.minZ) * 0.32,
-        { name: 'fridge-handle' }
+        { cast: false, name: 'fridge-handle' }
     );
 
     // Microondas y cafetera sobre la encimera (ventana en cara frontal -X)
@@ -890,7 +905,8 @@ function buildKitchen(group, mats) {
     ]) {
         const orange = new Mesh(new SphereGeometry(r, 12, 10), mats.terracotta);
         orange.position.set(ix + 0.05 + dx, 0.97 + r * 0.7, iz + dz);
-        orange.castShadow = true;
+        orange.castShadow = false;
+        orange.name = 'fruit-orange';
         group.add(orange);
     }
 
@@ -1184,6 +1200,7 @@ function buildTv(group, mats) {
     for (const dz of [-0.75, 0.75]) {
         cylinder(group, 0.014, 0.014, 0.22, mats.steelDark, c.maxX - 0.06, 0.3, cz + dz, {
             ry: Math.PI / 2,
+            cast: false,
             name: 'console-handle'
         });
     }
@@ -1599,7 +1616,8 @@ function buildStudyCorner(group, mats) {
         const wheel = new Mesh(new CylinderGeometry(0.035, 0.035, 0.02, 12), mats.plasticBlack);
         wheel.rotation.z = Math.PI / 2;
         wheel.position.set(lx, 0.04, lz);
-        wheel.castShadow = true;
+        wheel.castShadow = false;
+        wheel.name = 'whiteboard-wheel';
         wbGroup.add(wheel);
     }
     group.add(wbGroup);
@@ -1671,7 +1689,8 @@ function buildLights(group, mats, B) {
     const moon = new DirectionalLight(0x9db8ff, 0.55);
     moon.position.set(mx, my, mz);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(2048, 2048);
+    const moonShadowSize = typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048;
+    moon.shadow.mapSize.set(moonShadowSize, moonShadowSize);
     moon.shadow.camera.left = -10;
     moon.shadow.camera.right = 10;
     moon.shadow.camera.top = 10;

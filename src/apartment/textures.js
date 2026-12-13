@@ -37,6 +37,47 @@ function mulberry32(seed) {
 
 const cache = new Map();
 const webpCache = new Map();
+const inFlightWebp = new Map();
+let sharedTextureLoader = null;
+
+function getTextureLoader() {
+    if (!sharedTextureLoader) {
+        sharedTextureLoader = new TextureLoader();
+    }
+    return sharedTextureLoader;
+}
+
+export function resolveApartmentTextureUrl(filename, baseUrl) {
+    const resolvedBase = arguments.length >= 2 ? baseUrl : import.meta.env?.BASE_URL;
+    const rawBase =
+        typeof resolvedBase === 'string' && resolvedBase.length > 0 ? resolvedBase : './';
+    const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    const cleanFile = String(filename || '').replace(/^\/+/, '');
+    return `${normalizedBase}textures/apartment/${cleanFile}`;
+}
+
+function disposeAndEvictProceduralTexture(cacheKey, tex) {
+    if (!tex) return;
+    if (cache.get(cacheKey) === tex) {
+        cache.delete(cacheKey);
+    }
+    if (typeof tex.dispose === 'function') {
+        tex.dispose();
+    }
+}
+
+export function disposeApartmentTextures() {
+    for (const tex of cache.values()) {
+        if (typeof tex?.dispose === 'function') tex.dispose();
+    }
+    cache.clear();
+    for (const tex of webpCache.values()) {
+        if (typeof tex?.dispose === 'function') tex.dispose();
+    }
+    webpCache.clear();
+    inFlightWebp.clear();
+    sharedTextureLoader = null;
+}
 
 function cached(key, factory) {
     if (!cache.has(key)) cache.set(key, factory());
@@ -66,10 +107,18 @@ function makeDataTextureStub({
 }
 
 function makeCanvas(w, h) {
+    if (isNodeLikeEnv()) return null;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
-    return { canvas, ctx: canvas.getContext('2d') };
+    let ctx = null;
+    try {
+        ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    } catch {
+        ctx = null;
+    }
+    if (!ctx) return null;
+    return { canvas, ctx };
 }
 
 function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace } = {}) {
@@ -85,12 +134,13 @@ function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace } = {})
 
 // ── Tela con ruido sutil ────────────────────────────────────────────────
 export function createFabricTexture(base = '#6f4a2e', variation = 7) {
-    const key = `fabric:${base}`;
+    const key = `fabric:${base}:${variation}`;
     return cached(key, () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(128, 128);
+        if (!surface) {
             return makeDataTextureStub({ r: 111, g: 74, b: 46, repeat: true });
         }
-        const { canvas, ctx } = makeCanvas(128, 128);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(1234);
         ctx.fillStyle = base;
         ctx.fillRect(0, 0, 128, 128);
@@ -116,7 +166,8 @@ export function createFabricTexture(base = '#6f4a2e', variation = 7) {
 // ── Suelo de tablones de madera ─────────────────────────────────────────
 export function createFloorTexture() {
     return cached('floor', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(512, 512);
+        if (!surface) {
             return makeDataTextureStub({
                 r: 138,
                 g: 106,
@@ -126,7 +177,7 @@ export function createFloorTexture() {
                 repeatY: 4
             });
         }
-        const { canvas, ctx } = makeCanvas(512, 512);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(77);
         const plankH = 64;
         for (let y = 0; y < 512; y += plankH) {
@@ -167,10 +218,11 @@ export function createFloorTexture() {
 // ── Encimera de cocina (mármol claro) ───────────────────────────────────
 export function createCounterTexture() {
     return cached('counter', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
             return makeDataTextureStub({ r: 233, g: 225, b: 207, repeat: true });
         }
-        const { canvas, ctx } = makeCanvas(256, 256);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(555);
         ctx.fillStyle = '#e9e1cf';
         ctx.fillRect(0, 0, 256, 256);
@@ -200,10 +252,11 @@ export function createCounterTexture() {
 // ── Alfombra estampada ──────────────────────────────────────────────────
 export function createRugTexture() {
     return cached('rug', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(512, 512);
+        if (!surface) {
             return makeDataTextureStub({ r: 179, g: 161, b: 131 });
         }
-        const { canvas, ctx } = makeCanvas(512, 512);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(987);
         ctx.fillStyle = '#b3a183';
         ctx.fillRect(0, 0, 512, 512);
@@ -242,12 +295,13 @@ export function createRugTexture() {
 
 // ── Fachada nocturna con ventanas encendidas ────────────────────────────
 export function createCityWindowsTexture(seed = 1, { litRatio = 0.38, coolRatio = 0.45 } = {}) {
-    const key = `city:${seed}`;
+    const key = `city:${seed}:${litRatio}:${coolRatio}`;
     return cached(key, () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(128, 256);
+        if (!surface) {
             return makeDataTextureStub({ r: 18, g: 24, b: 42, repeat: true });
         }
-        const { canvas, ctx } = makeCanvas(128, 256);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(seed * 1000 + 42);
         ctx.fillStyle = '#0b0f1a';
         ctx.fillRect(0, 0, 128, 256);
@@ -281,10 +335,11 @@ export function createCityWindowsTexture(seed = 1, { litRatio = 0.38, coolRatio 
 // ── Cielo nocturno con estrellas y bruma de horizonte ───────────────────
 export function createSkyTexture() {
     return cached('sky', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(1024, 512);
+        if (!surface) {
             return makeDataTextureStub({ r: 14, g: 22, b: 44 });
         }
-        const { canvas, ctx } = makeCanvas(1024, 512);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(2024);
         const grad = ctx.createLinearGradient(0, 0, 0, 512);
         grad.addColorStop(0, '#04060d');
@@ -308,10 +363,11 @@ export function createSkyTexture() {
 // ── Luna con halo (para sprite aditivo) ─────────────────────────────────
 export function createMoonTexture() {
     return cached('moon', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(128, 128);
+        if (!surface) {
             return makeDataTextureStub({ r: 230, g: 238, b: 255 });
         }
-        const { canvas, ctx } = makeCanvas(128, 128);
+        const { canvas, ctx } = surface;
         const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
         grad.addColorStop(0, 'rgba(240,244,255,1)');
         grad.addColorStop(0.18, 'rgba(215,226,248,0.95)');
@@ -326,10 +382,11 @@ export function createMoonTexture() {
 // ── Pizarra blanca con ecuaciones, espectro óptico y diagrama de Feynman ─
 export function createWhiteboardTexture() {
     return cached('whiteboard', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(1024, 640);
+        if (!surface) {
             return makeDataTextureStub({ r: 244, g: 242, b: 234 });
         }
-        const { canvas, ctx } = makeCanvas(1024, 640);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(31415);
         ctx.fillStyle = '#f4f2ea';
         ctx.fillRect(0, 0, 1024, 640);
@@ -441,10 +498,11 @@ export function createWhiteboardTexture() {
 // ── Pantalla de monitor con código ──────────────────────────────────────
 export function createMonitorTexture() {
     return cached('monitor', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(512, 320);
+        if (!surface) {
             return makeDataTextureStub({ r: 22, g: 38, b: 64 });
         }
-        const { canvas, ctx } = makeCanvas(512, 320);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(2718);
         ctx.fillStyle = '#0a0c14';
         ctx.fillRect(0, 0, 512, 320);
@@ -469,10 +527,11 @@ export function createMonitorTexture() {
 // ── Pantalla de TV apagada con brillo tenue ─────────────────────────────
 export function createTvScreenTexture() {
     return cached('tv', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(512, 288);
+        if (!surface) {
             return makeDataTextureStub({ r: 14, g: 22, b: 40 });
         }
-        const { canvas, ctx } = makeCanvas(512, 288);
+        const { canvas, ctx } = surface;
         ctx.fillStyle = '#05070b';
         ctx.fillRect(0, 0, 512, 288);
         const grad = ctx.createRadialGradient(256, 144, 20, 256, 144, 300);
@@ -492,10 +551,11 @@ export function createTvScreenTexture() {
 export function createAbstractArtTexture(seed = 1) {
     const key = `art:${seed}`;
     return cached(key, () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(256, 320);
+        if (!surface) {
             return makeDataTextureStub({ r: 210, g: 190, b: 160 });
         }
-        const { canvas, ctx } = makeCanvas(256, 320);
+        const { canvas, ctx } = surface;
         const rand = mulberry32(seed * 777 + 13);
         const palettes = [
             ['#d8c4a0', '#8a2e2e', '#2e4a6a'],
@@ -528,10 +588,11 @@ export function createAbstractArtTexture(seed = 1) {
 // ── Caja de comida para llevar ──────────────────────────────────────────
 export function createTakeoutTexture() {
     return cached('takeout', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(64, 64);
+        if (!surface) {
             return makeDataTextureStub({ r: 236, g: 232, b: 220 });
         }
-        const { canvas, ctx } = makeCanvas(64, 64);
+        const { canvas, ctx } = surface;
         ctx.fillStyle = '#ece8dc';
         ctx.fillRect(0, 0, 64, 64);
         ctx.fillStyle = '#c4252e';
@@ -560,10 +621,11 @@ export function createTakeoutTexture() {
 // ── Tablero de ajedrez ──────────────────────────────────────────────────
 export function createChessTexture() {
     return cached('chess', () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(128, 128);
+        if (!surface) {
             return makeDataTextureStub({ r: 160, g: 150, b: 136 });
         }
-        const { canvas, ctx } = makeCanvas(128, 128);
+        const { canvas, ctx } = surface;
         for (let y = 0; y < 8; y++) {
             for (let x = 0; x < 8; x++) {
                 ctx.fillStyle = (x + y) % 2 ? '#3b342b' : '#d8d2c4';
@@ -581,10 +643,11 @@ export function createChessTexture() {
 export function createPlaqueTexture(text = '4A') {
     const key = `plaque:${text}`;
     return cached(key, () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(128, 64);
+        if (!surface) {
             return makeDataTextureStub({ r: 107, g: 85, b: 38 });
         }
-        const { canvas, ctx } = makeCanvas(128, 64);
+        const { canvas, ctx } = surface;
         ctx.fillStyle = '#6b5526';
         ctx.fillRect(0, 0, 128, 64);
         ctx.strokeStyle = '#d8c488';
@@ -601,12 +664,13 @@ export function createPlaqueTexture(text = '4A') {
 
 // ── Caja de cereales ────────────────────────────────────────────────────
 export function createCerealTexture(label, bg, fg) {
-    const key = `cereal:${label}`;
+    const key = `cereal:${label}:${bg}:${fg}`;
     return cached(key, () => {
-        if (isNodeLikeEnv()) {
+        const surface = makeCanvas(96, 128);
+        if (!surface) {
             return makeDataTextureStub({ r: 179, g: 58, b: 64 });
         }
-        const { canvas, ctx } = makeCanvas(96, 128);
+        const { canvas, ctx } = surface;
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, 96, 128);
         ctx.fillStyle = 'rgba(255,255,255,0.88)';
@@ -674,7 +738,7 @@ function loadWebpTexture(
     { colorSpace = NoColorSpace, repeat = true, repeatX = 1, repeatY = 1, onLoad = null } = {}
 ) {
     if (isNodeLikeEnv() || typeof window === 'undefined') return;
-    const url = `./textures/apartment/${filename}`;
+    const url = resolveApartmentTextureUrl(filename);
     const cacheKey = `${url}:${colorSpace}:${repeat}:${repeatX}:${repeatY}`;
 
     if (webpCache.has(cacheKey)) {
@@ -683,8 +747,18 @@ function loadWebpTexture(
         return;
     }
 
+    if (inFlightWebp.has(cacheKey)) {
+        if (typeof onLoad === 'function') {
+            inFlightWebp.get(cacheKey).push(onLoad);
+        }
+        return;
+    }
+
+    const listeners = typeof onLoad === 'function' ? [onLoad] : [];
+    inFlightWebp.set(cacheKey, listeners);
+
     try {
-        const loader = new TextureLoader();
+        const loader = getTextureLoader();
         loader.load(
             url,
             (tex) => {
@@ -700,14 +774,20 @@ function loadWebpTexture(
                 }
                 tex.needsUpdate = true;
                 webpCache.set(cacheKey, tex);
-                onLoad?.(tex);
+                const pending = inFlightWebp.get(cacheKey) || [];
+                inFlightWebp.delete(cacheKey);
+                for (const cb of pending) {
+                    cb(tex);
+                }
             },
             undefined,
             () => {
+                inFlightWebp.delete(cacheKey);
                 // Silencioso si está offline o falla la decodificación: mantiene CanvasTexture
             }
         );
     } catch {
+        inFlightWebp.delete(cacheKey);
         // Degradación silenciosa
     }
 }
@@ -732,8 +812,16 @@ export function loadApartmentPbrMaps({
             repeatX: 6,
             repeatY: 4,
             onLoad: (tex) => {
+                const previousMap = floorMat.map;
                 floorMat.map = tex;
                 floorMat.needsUpdate = true;
+                if (
+                    previousMap &&
+                    previousMap !== tex &&
+                    (previousMap.isCanvasTexture || previousMap instanceof CanvasTexture)
+                ) {
+                    disposeAndEvictProceduralTexture('floor', previousMap);
+                }
                 notify();
             }
         });
@@ -801,8 +889,16 @@ export function loadApartmentPbrMaps({
             colorSpace: SRGBColorSpace,
             repeat: false,
             onLoad: (tex) => {
+                const previousMap = skyMat.map;
                 skyMat.map = tex;
                 skyMat.needsUpdate = true;
+                if (
+                    previousMap &&
+                    previousMap !== tex &&
+                    (previousMap.isCanvasTexture || previousMap instanceof CanvasTexture)
+                ) {
+                    disposeAndEvictProceduralTexture('sky', previousMap);
+                }
                 notify();
             }
         });
