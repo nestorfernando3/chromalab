@@ -1,23 +1,63 @@
-// color.js — Utilities for color conversion (HSL, OKLab, OKLCH), harmonies, contrast, and rig geometry
-// Synchronous, pure functions. No Three.js dependency.
+// color.js — Utilities for color conversion (HSL, OKLab, OKLCH), harmonies, contrast, Kelvin ramp, and rig geometry
+// Synchronous, pure functions. No Three.js or DOM dependency.
+
+import { clamp } from './math.js';
+import { normalizeLanguage } from '../runtime.js';
 
 function finiteOrZero(v) {
     return Number.isFinite(v) ? v : 0;
 }
 
-function clamp01(v) {
+export function clamp01(v) {
     if (!Number.isFinite(v)) return 0;
     return Math.max(0, Math.min(1, v));
 }
 
-function clamp255(v) {
+export function clamp255(v) {
     if (!Number.isFinite(v)) return 0;
     return Math.max(0, Math.min(255, Math.round(v)));
 }
 
-function normalizeHue(h) {
+export function normalizeHue(h) {
     if (!Number.isFinite(h)) return 0;
     return ((h % 360) + 360) % 360;
+}
+
+/**
+ * Canonical 5-stop Kelvin-to-sRGB anchor ramp [1800K..10000K] shared by
+ * Apartment lighting and Unity Bridge exports.
+ * @type {Array<[number, [number, number, number]]>}
+ */
+export const KELVIN_STOPS = [
+    [1800, [255, 158, 66]],
+    [2700, [255, 201, 138]],
+    [4000, [255, 241, 224]],
+    [6500, [201, 224, 255]],
+    [10000, [166, 200, 255]]
+];
+
+/**
+ * Convert correlated color temperature in Kelvin to a 6-digit hex color string,
+ * clamping inputs to [1800, 10000] (non-finite defaults to 4000K).
+ * @param {number} kelvin
+ * @returns {string}
+ */
+export function kelvinToHex(kelvin) {
+    const num = Number(kelvin);
+    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
+
+    for (let i = 0; i < KELVIN_STOPS.length - 1; i++) {
+        const [k0, c0] = KELVIN_STOPS[i];
+        const [k1, c1] = KELVIN_STOPS[i + 1];
+        if (k <= k1) {
+            const t = (k - k0) / (k1 - k0);
+            const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
+            const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
+            const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
+            return rgbToHex(r, g, b);
+        }
+    }
+    return '#a6c8ff';
 }
 
 /**
@@ -620,15 +660,6 @@ export function hueTemperature(hue) {
     return 'neutral';
 }
 
-function normalizeHueLang(lang) {
-    return String(lang || 'es')
-        .trim()
-        .toLowerCase()
-        .startsWith('en')
-        ? 'en'
-        : 'es';
-}
-
 function closestCircularHueName(hue, list) {
     const h = normalizeHue(hue);
     let best = list[0];
@@ -712,7 +743,7 @@ const OKLCH_HUE_NAMES = {
  * @returns {string}
  */
 export function oklchHueName(hue, lang = 'es') {
-    const normalized = normalizeHueLang(lang);
+    const normalized = normalizeLanguage(lang);
     return closestCircularHueName(hue, OKLCH_HUE_NAMES[normalized] || OKLCH_HUE_NAMES.es);
 }
 
@@ -724,7 +755,7 @@ export function oklchHueName(hue, lang = 'es') {
  * @returns {string}
  */
 export function hueName(hue, lang = 'es', space = 'hsl') {
-    const normalized = normalizeHueLang(lang);
+    const normalized = normalizeLanguage(lang);
     if (String(space).toLowerCase() === 'oklch') {
         return oklchHueName(hue, normalized);
     }

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+    clamp01,
+    clamp255,
+    normalizeHue,
     srgbToLinear,
     linearToSrgb,
     rgbToOklab,
@@ -450,6 +453,21 @@ describe('Color Vision Deficiency (CVD) & Monochrome simulation', () => {
                 expect(ch).toBeLessThanOrEqual(255);
             }
         }
+    });
+
+    it('shares clamp01, clamp255, and normalizeHue exports from color.js', () => {
+        expect(clamp01(-1)).toBe(0);
+        expect(clamp01(0.5)).toBe(0.5);
+        expect(clamp01(2)).toBe(1);
+        expect(clamp01(NaN)).toBe(0);
+
+        expect(clamp255(-1)).toBe(0);
+        expect(clamp255(128.4)).toBe(128);
+        expect(clamp255(300)).toBe(255);
+        expect(clamp255(Infinity)).toBe(0);
+
+        expect(normalizeHue(-45)).toBe(315);
+        expect(normalizeHue(405)).toBe(45);
     });
 });
 

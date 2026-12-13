@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { clamp, easeOutCubic, mulberry32 } from '../src/utils/math.js';
 import {
+    clamp01,
+    clamp255,
+    normalizeHue,
+    KELVIN_STOPS,
+    kelvinToHex,
     hslToRgb,
     rgbToHsl,
     hexToRgb,
@@ -200,5 +206,93 @@ describe('color utilities', () => {
             expect(hueName(109, 'en', 'oklch')).toBe('Yellow');
             expect(hueName(60, 'es', 'oklch')).toBe('Naranja');
         });
+    });
+
+    describe('normalizeHue, clamp01, clamp255', () => {
+        it('normalizes positive, negative, >360, and non-finite hues to [0, 360)', () => {
+            expect(normalizeHue(0)).toBe(0);
+            expect(normalizeHue(360)).toBe(0);
+            expect(normalizeHue(-30)).toBe(330);
+            expect(normalizeHue(750)).toBe(30);
+            expect(normalizeHue(NaN)).toBe(0);
+            expect(normalizeHue(Infinity)).toBe(0);
+            expect(normalizeHue(-Infinity)).toBe(0);
+        });
+
+        it('clamps unit and 8-bit channels safely including non-finite values', () => {
+            expect(clamp01(-0.5)).toBe(0);
+            expect(clamp01(0.42)).toBe(0.42);
+            expect(clamp01(1.5)).toBe(1);
+            expect(clamp01(NaN)).toBe(0);
+            expect(clamp01(Infinity)).toBe(0);
+
+            expect(clamp255(-10)).toBe(0);
+            expect(clamp255(127.6)).toBe(128);
+            expect(clamp255(300)).toBe(255);
+            expect(clamp255(NaN)).toBe(0);
+            expect(clamp255(-Infinity)).toBe(0);
+        });
+    });
+
+    describe('KELVIN_STOPS and kelvinToHex', () => {
+        it('exposes the 5 canonical Kelvin anchor stops [1800, 2700, 4000, 6500, 10000]', () => {
+            expect(KELVIN_STOPS.map(([k]) => k)).toEqual([1800, 2700, 4000, 6500, 10000]);
+        });
+
+        it('maps exact Kelvin stops, clamps bounds, interpolates midpoints, and handles non-finite inputs', () => {
+            expect(kelvinToHex(1800)).toBe('#ff9e42');
+            expect(kelvinToHex(2700)).toBe('#ffc98a');
+            expect(kelvinToHex(4000)).toBe('#fff1e0');
+            expect(kelvinToHex(6500)).toBe('#c9e0ff');
+            expect(kelvinToHex(10000)).toBe('#a6c8ff');
+
+            // Clamped outside [1800, 10000]
+            expect(kelvinToHex(900)).toBe('#ff9e42');
+            expect(kelvinToHex(20000)).toBe('#a6c8ff');
+
+            // Midpoint interpolation between 2700K and 4000K (3350K)
+            expect(kelvinToHex(3350)).toBe('#ffddb5');
+
+            // Non-finite falls back to 4000K neutral
+            expect(kelvinToHex(NaN)).toBe('#fff1e0');
+            expect(kelvinToHex(undefined)).toBe('#fff1e0');
+            expect(kelvinToHex(Infinity)).toBe('#fff1e0');
+        });
+    });
+});
+
+describe('math utilities (src/utils/math.js)', () => {
+    it('clamp bounds values to [min, max]', () => {
+        expect(clamp(5, 0, 10)).toBe(5);
+        expect(clamp(-3, 0, 10)).toBe(0);
+        expect(clamp(15, 0, 10)).toBe(10);
+        expect(clamp(0, 0, 10)).toBe(0);
+        expect(clamp(10, 0, 10)).toBe(10);
+    });
+
+    it('easeOutCubic computes 1 - (1 - t)^3 and clamps t to [0, 1]', () => {
+        expect(easeOutCubic(0)).toBe(0);
+        expect(easeOutCubic(1)).toBe(1);
+        expect(easeOutCubic(0.5)).toBeCloseTo(0.875, 10);
+        expect(easeOutCubic(-0.5)).toBe(0);
+        expect(easeOutCubic(1.5)).toBe(1);
+    });
+
+    it('mulberry32 produces the exact deterministic PRNG sequence for seed 42', () => {
+        const rngA = mulberry32(42);
+        const rngB = mulberry32(42);
+        const seqA = [rngA(), rngA(), rngA()];
+        const seqB = [rngB(), rngB(), rngB()];
+
+        expect(seqA).toEqual(seqB);
+        expect(seqA).toEqual([0.6011037519201636, 0.44829055899754167, 0.8524657934904099]);
+
+        const rngOther = mulberry32(99);
+        expect(rngOther()).not.toBe(seqA[0]);
+        for (let i = 0; i < 20; i++) {
+            const v = rngOther();
+            expect(v).toBeGreaterThanOrEqual(0);
+            expect(v).toBeLessThan(1);
+        }
     });
 });

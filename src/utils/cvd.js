@@ -1,7 +1,7 @@
 // cvd.js — Linear-light Color Vision Deficiency (Viénot 1999 / Machado 2009) & ITU-R BT.709 Monochrome simulation
 // Zero DOM / Three.js dependencies. Testable directly in Node.
 
-import { srgbToLinear, linearToSrgb, hexToRgb, rgbToHex } from './color.js';
+import { clamp01, clamp255, srgbToLinear, linearToSrgb, hexToRgb, rgbToHex } from './color.js';
 
 export const CVD_MODES = ['normal', 'protanopia', 'deuteranopia', 'tritanopia', 'monochrome'];
 
@@ -40,16 +40,6 @@ export const CVD_MATRICES = {
 export function getCvdFilterValues(mode) {
     const matrix = CVD_MATRICES[mode] || CVD_MATRICES.normal;
     return matrix.join(' ');
-}
-
-function clamp01(v) {
-    if (!Number.isFinite(v)) return 0;
-    return Math.max(0, Math.min(1, v));
-}
-
-function clamp255(v) {
-    if (!Number.isFinite(v)) return 0;
-    return Math.max(0, Math.min(255, Math.round(v)));
 }
 
 /**

@@ -4,18 +4,39 @@
  */
 
 const DANGEROUS_ATTR_KEYS = new Set(['innerhtml', 'outerhtml', 'srcdoc']);
-const URL_ATTR_KEYS = new Set(['href', 'src', 'formaction', 'xlink:href']);
-const UNSAFE_URI_RE = /^(?:javascript:|vbscript:|data:text\/html)/i;
+const URL_ATTR_KEYS = new Set([
+    'href',
+    'src',
+    'formaction',
+    'action',
+    'srcset',
+    'poster',
+    'xlink:href'
+]);
+const UNSAFE_URI_RE =
+    /^(?:javascript:|vbscript:|data:(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|text\/javascript|application\/javascript))/i;
 
 function isUnsafeUri(value) {
     const normalized = String(value ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, '');
     return UNSAFE_URI_RE.test(normalized);
 }
 
+function isUnsafeUrlAttr(lowerKey, value) {
+    if (isUnsafeUri(value)) {
+        return true;
+    }
+    if (lowerKey === 'srcset') {
+        return String(value ?? '')
+            .split(',')
+            .some((entry) => isUnsafeUri(entry.trim().split(/\s+/)[0]));
+    }
+    return false;
+}
+
 /**
  * Create a DOM element with optional attributes and children.
  * Silently ignores dangerous HTML/script sinks (`innerHTML`, `outerHTML`, `srcdoc`, `on*`)
- * and unsafe URI schemes (`javascript:`, `vbscript:`, `data:text/html`) on URL attributes.
+ * and unsafe URI schemes (`javascript:`, `vbscript:`, script-capable `data:` URIs) on URL attributes.
  * @param {string} tag - HTML tag name
  * @param {Object} [attrs] - key/value attributes (class, id, style, dataset.*, aria-*, etc.)
  * @param {Array<Node|string>} [children] - child nodes or text strings
@@ -30,7 +51,7 @@ export function createElement(tag, attrs = {}, children = []) {
             if (DANGEROUS_ATTR_KEYS.has(lowerKey) || /^on/i.test(key)) {
                 continue;
             }
-            if (URL_ATTR_KEYS.has(lowerKey) && isUnsafeUri(value)) {
+            if (URL_ATTR_KEYS.has(lowerKey) && isUnsafeUrlAttr(lowerKey, value)) {
                 continue;
             }
 

@@ -67,6 +67,9 @@ class MockNode {
         this.onclick = null;
         this.href = '';
         this.src = '';
+        this.action = '';
+        this.srcset = '';
+        this.poster = '';
         this.formAction = '';
         this.dataset = {};
         this.style = {};
@@ -229,6 +232,73 @@ describe('src/utils/dom.js — security hardening & shared helpers', () => {
         expect(safeDataImg.src).toBe('data:image/png;base64,iVBORw0KGgo=');
     });
 
+    it('createElement blocks action/srcset/poster unsafe URIs and script-capable data: URIs while allowing safe raster data: URIs', () => {
+        restoreDoc = installMockDocument();
+
+        const badForm = domUtils.createElement('form', { action: 'javascript:alert(1)' });
+        expect(badForm.action).toBe('');
+        expect(badForm.getAttribute('action')).toBeNull();
+
+        const badSvgLink = domUtils.createElement('a', {
+            href: 'data:image/svg+xml,<svg onload=alert(1)>'
+        });
+        expect(badSvgLink.href).toBe('');
+        expect(badSvgLink.getAttribute('href')).toBeNull();
+
+        for (const unsafeDataUri of [
+            'data:text/html,<script>alert(1)</script>',
+            'data:application/xhtml+xml,<html/>',
+            'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+            'data:text/xml,<root/>',
+            'data:text/javascript,alert(1)',
+            'data:application/javascript,alert(1)'
+        ]) {
+            const el = domUtils.createElement('a', { href: unsafeDataUri });
+            expect(el.href, `Expected ${unsafeDataUri} to be blocked`).toBe('');
+            expect(el.getAttribute('href')).toBeNull();
+        }
+
+        const badPoster = domUtils.createElement('video', {
+            poster: 'data:image/svg+xml,<svg/>'
+        });
+        expect(badPoster.poster).toBe('');
+        expect(badPoster.getAttribute('poster')).toBeNull();
+
+        const badSrcset = domUtils.createElement('img', {
+            srcset: 'safe.png 1x, javascript:alert(1) 2x'
+        });
+        expect(badSrcset.srcset).toBe('');
+        expect(badSrcset.getAttribute('srcset')).toBeNull();
+
+        const badSrcsetSvg = domUtils.createElement('img', {
+            srcset: 'data:image/svg+xml,<svg/> 1x'
+        });
+        expect(badSrcsetSvg.srcset).toBe('');
+        expect(badSrcsetSvg.getAttribute('srcset')).toBeNull();
+
+        // Safe raster data: URIs and normal URLs pass through
+        for (const safeUri of [
+            'data:image/png;base64,iVBORw0KGgo=',
+            'data:image/jpeg;base64,/9j/4AAQ=',
+            'data:image/webp;base64,UklGRh4=',
+            'data:image/gif;base64,R0lGODlh'
+        ]) {
+            const img = domUtils.createElement('img', { src: safeUri });
+            expect(img.src).toBe(safeUri);
+        }
+
+        const safeForm = domUtils.createElement('form', { action: './submit' });
+        expect(safeForm.action).toBe('./submit');
+
+        const safePoster = domUtils.createElement('video', { poster: 'https://example.org/p.jpg' });
+        expect(safePoster.poster).toBe('https://example.org/p.jpg');
+
+        const safeSrcset = domUtils.createElement('img', {
+            srcset: './thumb-1x.webp 1x, ./thumb-2x.webp 2x'
+        });
+        expect(safeSrcset.srcset).toBe('./thumb-1x.webp 1x, ./thumb-2x.webp 2x');
+    });
+
     it('exports attachDialogLightDismiss and closes only on full outside pointerdown+pointerup', () => {
         expect(typeof domUtils.attachDialogLightDismiss).toBe('function');
 
@@ -386,6 +456,63 @@ describe('src/runtime.js — storage safety & URL sync', () => {
         );
         expect(runtime.buildLocalizedPageHref('/chromalab/apartment.html', 'en')).toBe(
             '/chromalab/apartment.html?lang=en'
+        );
+        expect(
+            runtime.buildLocalizedPageHref('./', 'es', { baseUrl: '/chromalab/', embed: '1' })
+        ).toBe('/chromalab/?lang=es&embed=1');
+        expect(
+            runtime.buildLocalizedPageHref('./', 'en', { baseUrl: '/chromalab/', embed: true })
+        ).toBe('/chromalab/?lang=en&embed=1');
+        expect(
+            runtime.buildLocalizedPageHref('./?embed=1', 'en', {
+                baseUrl: '/chromalab/',
+                embed: '1'
+            })
+        ).toBe('/chromalab/?lang=en&embed=1');
+        expect(
+            runtime.buildLocalizedPageHref('./?embed=1', 'en', {
+                baseUrl: '/chromalab/',
+                embed: false
+            })
+        ).toBe('/chromalab/?lang=en');
+    });
+
+    it('localizeValue resolves bilingual objects with normalizeLanguage, fallback, and preserveUnknown', () => {
+        expect(runtime.localizeValue({ es: 'Hola', en: 'Hello' }, 'es')).toBe('Hola');
+        expect(runtime.localizeValue({ es: 'Hola', en: 'Hello' }, 'en')).toBe('Hello');
+        expect(runtime.localizeValue({ es: 'Hola', en: 'Hello' }, 'en-US')).toBe('Hello');
+        expect(runtime.localizeValue({ es: 'Solo ES' }, 'en')).toBe('Solo ES');
+        expect(runtime.localizeValue({ en: 'Only EN' }, 'es')).toBe('Only EN');
+        expect(runtime.localizeValue('Plain text', 'en')).toBe('Plain text');
+        expect(runtime.localizeValue(null, 'en')).toBe('');
+        expect(runtime.localizeValue(undefined, 'en', { fallback: 'N/A' })).toBe('N/A');
+        expect(runtime.localizeValue({}, 'en', { fallback: 'none' })).toBe('none');
+
+        const unknownObj = { fr: 'Bonjour' };
+        expect(runtime.localizeValue(unknownObj, 'en')).toBe('');
+        expect(runtime.localizeValue(unknownObj, 'en', { preserveUnknown: true })).toBe(unknownObj);
+        expect(runtime.localizeValue(null, 'en', { preserveUnknown: true })).toBeNull();
+    });
+
+    it('resolveAppUrl hardens leading ///./ paths while passing through valid protocol/data/blob URLs', () => {
+        expect(runtime.resolveAppUrl('///./floor_albedo.webp', '')).toBe('./floor_albedo.webp');
+        expect(runtime.resolveAppUrl('///./floor_albedo.webp', '/chromalab/')).toBe(
+            '/chromalab/floor_albedo.webp'
+        );
+        expect(runtime.resolveAppUrl('/././models/head.glb', '/chromalab')).toBe(
+            '/chromalab/models/head.glb'
+        );
+        expect(runtime.resolveAppUrl('//cdn.example.com/tex/floor.webp', '/chromalab/')).toBe(
+            '//cdn.example.com/tex/floor.webp'
+        );
+        expect(runtime.resolveAppUrl('https://cdn.example.com/tex/floor.webp', '/chromalab/')).toBe(
+            'https://cdn.example.com/tex/floor.webp'
+        );
+        expect(runtime.resolveAppUrl('data:image/png;base64,abc', '/chromalab/')).toBe(
+            'data:image/png;base64,abc'
+        );
+        expect(runtime.resolveAppUrl('blob:https://example.org/123', '/chromalab/')).toBe(
+            'blob:https://example.org/123'
         );
     });
 });

@@ -9,6 +9,32 @@ export function normalizeLanguage(value) {
     return 'es';
 }
 
+/**
+ * Resolve a bilingual `{ es, en }` object or scalar value for the given language.
+ * @param {*} value
+ * @param {string} [lang=DEFAULT_LANGUAGE]
+ * @param {{ fallback?: *, preserveUnknown?: boolean }} [options]
+ * @returns {*}
+ */
+export function localizeValue(
+    value,
+    lang = DEFAULT_LANGUAGE,
+    { fallback = '', preserveUnknown = false } = {}
+) {
+    const normalized = normalizeLanguage(lang);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const resolved = value[normalized] || value[DEFAULT_LANGUAGE] || value.en || value.es;
+        if (resolved !== undefined && resolved !== null && resolved !== '') {
+            return resolved;
+        }
+        return preserveUnknown ? value : fallback;
+    }
+    if (value === null || value === undefined || value === '') {
+        return preserveUnknown ? value : fallback;
+    }
+    return value;
+}
+
 function safeStorageGet(key) {
     try {
         if (typeof localStorage === 'undefined' || !localStorage) return null;
@@ -106,7 +132,7 @@ export function resolveAppUrl(relativePath, baseUrl) {
     }
 
     const trimmedPath = relativePath.trim();
-    if (/^(?:https?:)?\/\//i.test(trimmedPath) || /^(?:data|blob):/i.test(trimmedPath)) {
+    if (/^(?:https?:\/\/|\/\/[^/])/i.test(trimmedPath) || /^(?:data|blob):/i.test(trimmedPath)) {
         return trimmedPath;
     }
 
@@ -119,7 +145,7 @@ export function resolveAppUrl(relativePath, baseUrl) {
     const trimmedBase = typeof candidateBase === 'string' ? candidateBase.trim() : '';
     const rawBase = trimmedBase.length > 0 ? trimmedBase : './';
     const normalizedBase = `${rawBase.replace(/\/+$/, '')}/`;
-    const cleanPath = trimmedPath.replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+    const cleanPath = trimmedPath.replace(/^(?:\.\/|\/)+/, '');
     return `${normalizedBase}${cleanPath}`;
 }
 
@@ -127,9 +153,10 @@ export function resolveAppUrl(relativePath, baseUrl) {
  * Build a localized cross-page link (`index.html` <-> `apartment.html`) with `?lang=`,
  * preserving relative paths, existing query parameters, and hash fragments.
  * When `{ baseUrl }` is provided, anchors relative path segments via `resolveAppUrl()`.
+ * When `{ embed }` is provided, appends `embed` after `lang` (or removes it when falsy).
  * @param {string} baseHref
  * @param {string} lang
- * @param {{ baseUrl?: string|null }} [options]
+ * @param {{ baseUrl?: string|null, embed?: boolean|string|number|null }} [options]
  * @returns {string}
  */
 export function buildLocalizedPageHref(baseHref = './', lang = DEFAULT_LANGUAGE, options = {}) {
@@ -142,13 +169,25 @@ export function buildLocalizedPageHref(baseHref = './', lang = DEFAULT_LANGUAGE,
     const rawPathPart = queryIdx >= 0 ? beforeHash.slice(0, queryIdx) : beforeHash;
     const queryPart = queryIdx >= 0 ? beforeHash.slice(queryIdx + 1) : '';
 
-    const hasBaseOption =
-        options &&
-        typeof options === 'object' &&
-        Object.prototype.hasOwnProperty.call(options, 'baseUrl');
-    const pathPart = hasBaseOption ? resolveAppUrl(rawPathPart, options.baseUrl) : rawPathPart;
+    const opts = options && typeof options === 'object' ? options : {};
+    const hasBaseOption = Object.prototype.hasOwnProperty.call(opts, 'baseUrl');
+    const pathPart = hasBaseOption ? resolveAppUrl(rawPathPart, opts.baseUrl) : rawPathPart;
 
     const params = new URLSearchParams(queryPart);
+    const hasEmbedOption = Object.prototype.hasOwnProperty.call(opts, 'embed');
+    const embedVal =
+        opts.embed === true || opts.embed === 1
+            ? '1'
+            : typeof opts.embed === 'string' && opts.embed.trim().length > 0
+              ? opts.embed.trim()
+              : null;
+
+    if (hasEmbedOption) {
+        params.delete('embed');
+    }
     params.set('lang', normalized);
+    if (embedVal !== null) {
+        params.set('embed', embedVal);
+    }
     return `${pathPart}?${params.toString()}${hash}`;
 }
