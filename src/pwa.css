@@ -1,0 +1,208 @@
+/* ==========================================================
+   ChromaLab — Bundled PWA Update Banner & Status Toasts
+   Shared across Main Studio (style.css) and Apartamento 4A (apartment.css)
+   ========================================================== */
+
+.chromalab-pwa-stack {
+  position: fixed;
+  top: var(
+    --pwa-top,
+    calc(
+      var(--header-h, var(--apt-header-h, 64px)) + var(--space-md, 12px) +
+        env(safe-area-inset-top, 0px)
+    )
+  );
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm, 8px);
+  width: min(
+    380px,
+    calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  pointer-events: none;
+  font-family: inherit;
+}
+
+.chromalab-pwa-banner,
+.chromalab-pwa-toast {
+  pointer-events: auto;
+  width: 100%;
+  background: var(--bg-panel-solid, var(--apt-panel-solid, rgba(14, 17, 27, 0.94)));
+  color: var(--text, var(--apt-text, #eef0f6));
+  border: 1px solid var(--border, var(--apt-border, rgba(255, 255, 255, 0.12)));
+  box-shadow: var(--shadow-pwa, var(--shadow-lg, 0 14px 36px rgba(0, 0, 0, 0.48)));
+}
+
+.chromalab-pwa-banner {
+  border-radius: var(--radius-lg, 16px);
+  padding: var(--space-md, 12px) var(--space-lg, 16px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md, 12px);
+}
+
+.chromalab-pwa-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs, 4px);
+}
+
+.chromalab-pwa-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text, var(--apt-text, #eef0f6));
+}
+
+.chromalab-pwa-body {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary, var(--apt-text-muted, #b8bfd1));
+  margin: 0;
+}
+
+.chromalab-pwa-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm, 8px);
+  flex-wrap: wrap;
+}
+
+.chromalab-pwa-btn {
+  min-height: var(--target-min, 44px);
+  min-width: var(--target-min, 44px);
+  padding: var(--space-sm, 8px) var(--space-lg, 16px);
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 100ms ease-out;
+}
+
+.chromalab-pwa-btn-primary {
+  background: var(--accent-brass, var(--apt-warm, #e5b978));
+  color: var(--bg, var(--apt-bg, #0f0f12));
+}
+
+.chromalab-pwa-btn-secondary {
+  background: var(--surface, var(--apt-surface, rgba(255, 255, 255, 0.06)));
+  color: var(--text, var(--apt-text, #eef0f6));
+  border-color: var(--border-strong, var(--apt-border-strong, rgba(255, 255, 255, 0.22)));
+}
+
+.chromalab-pwa-btn:active:not(:disabled),
+.chromalab-pwa-close:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chromalab-pwa-btn:disabled,
+.chromalab-pwa-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chromalab-pwa-toast {
+  border-radius: var(--radius-md, 12px);
+  padding: var(--space-xs, 4px) var(--space-xs, 4px) var(--space-xs, 4px) var(--space-md, 12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm, 8px);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.chromalab-pwa-toast-content {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm, 8px);
+  min-width: 0;
+}
+
+.chromalab-pwa-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill, 999px);
+  flex-shrink: 0;
+  background: var(--accent-brass, var(--apt-warm, #e5b978));
+}
+
+.chromalab-pwa-toast-online .chromalab-pwa-dot {
+  background: var(--apt-green, #4ade80);
+}
+
+.chromalab-pwa-close {
+  min-height: var(--target-min, 44px);
+  min-width: var(--target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  color: var(--text-secondary, var(--apt-text-muted, #b8bfd1));
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+  transition:
+    background 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 100ms ease-out;
+}
+
+.chromalab-pwa-close svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.chromalab-pwa-btn:focus-visible,
+.chromalab-pwa-close:focus-visible {
+  outline: 2px solid var(--accent-brass, var(--apt-warm, #e5b978));
+  outline-offset: 2px;
+}
+
+.chromalab-pwa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chromalab-pwa-btn-primary:not(:disabled):hover {
+    background: color-mix(in oklch, var(--accent-brass, var(--apt-warm, #e5b978)) 86%, white);
+  }
+
+  .chromalab-pwa-btn-secondary:not(:disabled):hover {
+    background: var(--surface-hover, var(--apt-surface-hover, rgba(255, 255, 255, 0.12)));
+    border-color: var(--border-strong, var(--apt-border-strong, rgba(255, 255, 255, 0.22)));
+  }
+
+  .chromalab-pwa-close:not(:disabled):hover {
+    background: var(--surface-hover, var(--apt-surface-hover, rgba(255, 255, 255, 0.12)));
+    color: var(--text, var(--apt-text, #eef0f6));
+  }
+}
+
+@media (max-width: 600px) {
+  .chromalab-pwa-stack {
+    width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+}

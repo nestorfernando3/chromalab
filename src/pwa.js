@@ -1,7 +1,8 @@
+import './pwa.css';
 import { normalizeLanguage } from './runtime.js';
 import { createElement } from './utils/dom.js';
 
-const STYLE_ELEMENT_ID = 'chromalab-pwa-styles';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULT_AUTO_DISMISS_MS = 4500;
 const DEFAULT_UPDATE_FALLBACK_MS = 4000;
 const PRELOAD_RELOAD_GUARD_KEY = 'chromalab:pwa:preload-reload-at';
@@ -40,193 +41,36 @@ export const PWA_COPY = {
     }
 };
 
-const PWA_STYLES = `
-.chromalab-pwa-stack {
-  position: fixed;
-  right: max(16px, env(safe-area-inset-right, 0px));
-  bottom: max(16px, env(safe-area-inset-bottom, 0px));
-  z-index: 1200;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-  max-width: min(380px, calc(100vw - 32px));
-  pointer-events: none;
-  font-family: inherit;
-}
-
-.chromalab-pwa-banner,
-.chromalab-pwa-toast {
-  pointer-events: auto;
-  width: 100%;
-  background: var(--bg-panel, rgba(14, 17, 27, 0.94));
-  color: var(--text, #eef0f6);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-}
-
-.chromalab-pwa-banner {
-  border-radius: 16px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.chromalab-pwa-banner-text {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.chromalab-pwa-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text, #eef0f6);
-}
-
-.chromalab-pwa-body {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--text-secondary, #b8bfd1);
-  margin: 0;
-}
-
-.chromalab-pwa-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.chromalab-pwa-btn {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 10px 16px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.chromalab-pwa-btn-primary {
-  background: #e5b978;
-  color: #0f0f12;
-}
-
-.chromalab-pwa-btn-primary:hover {
-  background: #edc88f;
-}
-
-.chromalab-pwa-btn-secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text, #eef0f6);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.chromalab-pwa-btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.chromalab-pwa-toast {
-  border-radius: 12px;
-  padding: 6px 8px 6px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.chromalab-pwa-toast-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.chromalab-pwa-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: #e5b978;
-}
-
-.chromalab-pwa-toast-online .chromalab-pwa-dot {
-  background: #6ee7b7;
-}
-
-.chromalab-pwa-close {
-  min-height: 44px;
-  min-width: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-secondary, #b8bfd1);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-  flex-shrink: 0;
-}
-
-.chromalab-pwa-close:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text, #eef0f6);
-}
-
-.chromalab-pwa-btn:focus-visible,
-.chromalab-pwa-close:focus-visible {
-  outline: 2px solid var(--accent-brass, #e5b978);
-  outline-offset: 2px;
-}
-
-.chromalab-pwa-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-@media (max-width: 960px) {
-  .chromalab-pwa-stack {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media (max-width: 600px) {
-  .chromalab-pwa-stack {
-    left: max(12px, env(safe-area-inset-left, 0px));
-    right: max(12px, env(safe-area-inset-right, 0px));
-    max-width: none;
-  }
-}
-`;
-
 function getCopy(lang) {
     return PWA_COPY[normalizeLanguage(lang)] || PWA_COPY.es;
 }
 
-function ensureStyles(doc) {
-    if (!doc?.head || doc.getElementById(STYLE_ELEMENT_ID)) return;
-    const styleEl = doc.createElement('style');
-    styleEl.id = STYLE_ELEMENT_ID;
-    styleEl.textContent = PWA_STYLES;
-    doc.head.appendChild(styleEl);
+function createCloseIconSvg(doc) {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const line1 = doc.createElementNS(SVG_NS, 'line');
+    line1.setAttribute('x1', '18');
+    line1.setAttribute('y1', '6');
+    line1.setAttribute('x2', '6');
+    line1.setAttribute('y2', '18');
+
+    const line2 = doc.createElementNS(SVG_NS, 'line');
+    line2.setAttribute('x1', '6');
+    line2.setAttribute('y1', '6');
+    line2.setAttribute('x2', '18');
+    line2.setAttribute('y2', '18');
+
+    svg.append(line1, line2);
+    return svg;
 }
 
 async function registerVirtualPwa(callbacks) {
@@ -307,14 +151,6 @@ export function initPwa({
         }
     }
 
-    function readPreloadGuard() {
-        try {
-            return window.sessionStorage?.getItem(PRELOAD_RELOAD_GUARD_KEY) || null;
-        } catch {
-            return null;
-        }
-    }
-
     function writePreloadGuard() {
         try {
             window.sessionStorage?.setItem(PRELOAD_RELOAD_GUARD_KEY, String(Date.now()));
@@ -373,7 +209,6 @@ export function initPwa({
 
     function getRoot() {
         if (destroyed || !document.body) return null;
-        ensureStyles(document);
         if (!rootEl || !rootEl.isConnected) {
             rootEl = createElement('div', {
                 className: 'chromalab-pwa-stack',
@@ -667,7 +502,7 @@ export function initPwa({
                 'data-pwa-action': 'close-toast',
                 'aria-label': copy.closeAria
             },
-            ['×']
+            [createCloseIconSvg(document)]
         );
         closeBtn.addEventListener('click', () => onClose({ restoreFocus: true }));
 
@@ -775,9 +610,8 @@ export function initPwa({
     const handlePreloadError = (event) => {
         if (destroyed || embed) return;
         event?.preventDefault?.();
-        // One-shot sessionStorage loop guard: never auto-reload in a loop;
-        // always surface a non-destructive reload prompt so unsaved work is preserved.
-        readPreloadGuard();
+        // Never auto-reload in a loop; always surface a non-destructive reload prompt
+        // so unsaved work is preserved until the user confirms.
         showUpdateBanner('stale-chunk');
     };
 

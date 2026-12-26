@@ -29,11 +29,11 @@ colors:
   emerald-active: "oklch(0.78 0.17 150)"
   emerald-active-fallback: "#4ade80"
   idle-slate: "#64748b"
-  kelvin-candle: "#ff9e42"
-  kelvin-warm: "#ffc98a"
-  kelvin-neutral: "#fff1e0"
-  kelvin-cool: "#c9e0ff"
-  kelvin-sky: "#a6c8ff"
+  kelvin-candle: "#ff7e00"
+  kelvin-warm: "#ffa757"
+  kelvin-neutral: "#ffcea6"
+  kelvin-daylight: "#fffefa"
+  kelvin-sky: "#cadaff"
 typography:
   font-sans: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
   font-mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
@@ -159,25 +159,25 @@ ChromaLab is an open, offline-first 3D laboratory for color theory, OKLCH percep
 
 ## 2. Unified Design Tokens (8 Categories)
 
-Every token below maps directly to CSS custom properties in [style.css](file:///Users/nestor/Documents/ChromaLab/style.css) (Main Studio), [src/apartment/apartment.css](file:///Users/nestor/Documents/ChromaLab/src/apartment/apartment.css) (Apartamento 4A), and [src/pwa.js](file:///Users/nestor/Documents/ChromaLab/src/pwa.js) (PWA UI).
+Every token below maps directly to CSS custom properties in [style.css](style.css) (Main Studio), [src/apartment/apartment.css](src/apartment/apartment.css) (Apartamento 4A), and [src/pwa.css](src/pwa.css) / [src/pwa.js](src/pwa.js) (PWA UI).
 
 ### 2.1 Colors
 
 Low-chroma structural surfaces ensure illuminated 3D models and architectural walls remain the sole chromatic reference.
 
-| Role                            | Token (`style.css`)                                | Token (`apartment.css`)                | Value                                                                                              | Usage                                          |
-| ------------------------------- | -------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Canvas Void                     | `--bg`                                             | `--apt-bg`                             | `#0f0f12` / `#05070f`                                                                              | Full-bleed viewport & loading backdrop         |
-| Elevated Base                   | `--bg-elevated`                                    | —                                      | `#18181f`                                                                                          | Modal/card deep backing                        |
-| Panel Glass (Desktop)           | `--bg-panel`                                       | `--apt-panel`                          | `rgba(14, 17, 27, 0.88)`                                                                           | Floating HUD rails & desktop top bar           |
-| Panel Solid (Mobile)            | `rgba(14, 17, 27, 0.94)`                           | `rgba(14, 17, 27, 0.92)`               | `0.92–0.94` alpha                                                                                  | Mobile chrome with `backdrop-filter: none`     |
-| Surface Subtle / Hover / Active | `--surface`, `--surface-hover`, `--surface-active` | `--apt-surface`, `--apt-surface-hover` | `white @ 6% / 12% / 16%`                                                                           | Cards, chips, interactive state steps          |
-| Borders                         | `--border`, `--border-strong`, `--border-control`  | `--apt-border`, `--apt-border-strong`  | `white @ 12% / 22% / 40%`                                                                          | Hairlines, focused frames, control edges       |
-| Text Hierarchy                  | `--text`, `--text-secondary`, `--text-muted`       | `--apt-text`, `--apt-text-muted`       | `#eef0f6` / `#b8bfd1` / `#98a0b6`                                                                  | Primary, secondary, muted (`>= 4.5:1` AA)      |
-| Warm Studio Brass               | `--accent-brass`                                   | `--apt-warm`                           | `#e5b978` / `oklch(0.80 0.11 72)`                                                                  | Focus rings, active moods/viewpoints, readouts |
-| Lab Crimson                     | `--brand`                                          | `--apt-accent`                         | `#c41e3a` / `oklch(0.58 0.21 25)`                                                                  | Primary active states, switches, active lesson |
-| Active Render Emerald           | —                                                  | `--apt-green`                          | `#4ade80` / `oklch(0.78 0.17 150)`                                                                 | Active WebGL render dot only (`#64748b` idle)  |
-| Kelvin Blackbody Ramp           | Physical scale                                     | `.apt-kelvin-range`                    | `#ff9e42` (1800K) → `#ffc98a` (2700K) → `#fff1e0` (4000K) → `#c9e0ff` (6500K) → `#a6c8ff` (10000K) | Continuous Kelvin slider & warmth swatches     |
+| Role                            | Token (`style.css`)                                | Token (`apartment.css`)                                       | Value                                                                                                  | Usage                                                                      |
+| ------------------------------- | -------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Canvas Void                     | `--bg`                                             | `--apt-bg`                                                    | `#0f0f12` / `#05070f`                                                                                  | Full-bleed viewport & loading backdrop                                     |
+| Elevated Base                   | `--bg-elevated`                                    | —                                                             | `#18181f`                                                                                              | Modal/card deep backing                                                    |
+| Panel Glass (Desktop)           | `--bg-panel`                                       | `--apt-panel`                                                 | `rgba(14, 17, 27, 0.88)`                                                                               | Floating HUD rails & desktop top bar                                       |
+| Panel Solid (Mobile)            | `--bg-panel-solid` (`rgba(14, 17, 27, 0.94)`)      | `--apt-panel-solid` (`rgba(14, 17, 27, 0.92)`)                | `0.92–0.94` alpha                                                                                      | Mobile chrome with `backdrop-filter: none`                                 |
+| Surface Subtle / Hover / Active | `--surface`, `--surface-hover`, `--surface-active` | `--apt-surface`, `--apt-surface-hover`                        | `white @ 6% / 12% / 16%`                                                                               | Cards, chips, interactive state steps                                      |
+| Borders                         | `--border`, `--border-strong`, `--border-control`  | `--apt-border`, `--apt-border-strong`, `--apt-border-control` | `white @ 12% / 22% / 40%`                                                                              | Hairlines, focused frames, control edges & slider tracks (`>= 3:1`)        |
+| Text Hierarchy                  | `--text`, `--text-secondary`, `--text-muted`       | `--apt-text`, `--apt-text-muted`, `--apt-text-dim`            | `#eef0f6` / `#b8bfd1` / `#98a0b6`                                                                      | Primary, secondary, muted (`>= 4.5:1` AA)                                  |
+| Warm Studio Brass               | `--accent-brass`                                   | `--apt-warm`                                                  | `#e5b978` / `oklch(0.80 0.11 72)`                                                                      | Focus rings, active moods/viewpoints, readouts                             |
+| Lab Crimson & Hover             | `--brand`, `--brand-hover`                         | `--apt-accent`                                                | `#c41e3a` / `oklch(0.58 0.21 25)` (`--brand-hover` darkened for `>= 4.5:1` with `#fff`)                | Primary active states, CTA hover, switches, active lesson                  |
+| Active Render Emerald           | —                                                  | `--apt-green`                                                 | `#4ade80` / `oklch(0.78 0.17 150)`                                                                     | Active WebGL render dot & online toast (`--apt-idle-slate` `#64748b` idle) |
+| Kelvin Blackbody Ramp (D65)     | Physical scale                                     | `--apt-kelvin-1800`..`--apt-kelvin-10000`                     | `#ff7e00` (1800K) → `#ffa757` (2700K) → `#ffcea6` (4000K) → `#fffefa` (6500K D65) → `#cadaff` (10000K) | Continuous Kelvin slider & warmth swatches                                 |
 
 **The Neutral Surround Rule.** Structural surfaces never carry high saturation; chromatic accents are reserved for active control states, focus outlines, and physical Kelvin swatches so the UI never biases simultaneous contrast judgment.
 
@@ -213,8 +213,8 @@ Low-chroma structural surfaces ensure illuminated 3D models and architectural wa
 
 - **Full-Bleed 3D Canvas:** `#scene-canvas` and `#apartment-canvas` occupy `100vw × 100dvh` (`position: fixed; inset: 0`).
 - **Desktop Operate Rails (`>= 961px`):** 3-column translucent top bar (`64px` Studio / `56px` Apartamento 4A) framing two dockable side rails (`320px` Studio / `312px` 4A), preserving `~60%` central stage width at `1440px`.
-- **Tablet (`601px–960px`):** Single-layer compact top bar (`backdrop-filter: none`, opaque slate `>= 0.92`); side panels collapse into bottom drawers (`max-height: 62dvh` in Studio with 2-tab `#mobile-panel-bar`) or swipeable bottom sheets (`78dvh`, `collapsed / half / expanded` detents in 4A).
-- **Mobile (`<= 600px` & Narrow `<= 480px`):** Safe-area-aware edges (`env(safe-area-inset-*)`), single-row compact scrollable CVD strip (keeping mobile header height `<= 15%` of viewport), balanced `5 + 4` Studio lesson dots / `3×3` Apartamento 4A lesson grid (zero orphan rows), abbreviated back link / hidden secondary badges to prevent horizontal overflow, and dual virtual touch pads (`#apt-joy-move`, `#apt-touch-look`) cleared above sheets.
+- **Tablet (`601px–960px`):** Single-layer compact top bar (`backdrop-filter: none`, opaque slate `>= 0.92`); side panels collapse into bottom drawers (`max-height: 66dvh` in Studio with 2-tab `#mobile-panel-bar`) or swipeable bottom sheets (`78dvh`, `collapsed` `--apt-sheet-collapsed-h: 86px` / `half` / `expanded` detents in 4A).
+- **Mobile (`<= 600px` & Narrow `<= 480px`):** Safe-area-aware edges (`env(safe-area-inset-*)`), single-row compact scrollable CVD strip (keeping mobile header height `<= 112px`), single-row 9-dot Studio lesson strip (`44px` hitboxes via `::before` expansion) / `3×3` Apartamento 4A lesson grid (zero orphan rows), compact `24px` non-interactive render status indicator (4A), abbreviated back link / hidden secondary badges to prevent horizontal overflow, and dual virtual touch pads (`#apt-joy-move`, `#apt-touch-look`) cleared above the `86px` collapsed sheet.
 
 ### 2.5 Border Radius (Concentric Scale)
 
@@ -230,15 +230,15 @@ Low-chroma structural surfaces ensure illuminated 3D models and architectural wa
 
 ### 2.6 Elevation, Shadows & Blur Budget
 
-| Level             | Token            | Value                                                                    | Application                                    |
-| ----------------- | ---------------- | ------------------------------------------------------------------------ | ---------------------------------------------- |
-| Flat (Layer 0–1)  | `none`           | `none` + `1px solid var(--border)`                                       | Nested cards inside drawers (zero drop shadow) |
-| Raised (Layer 2)  | `--shadow-md`    | `0 8px 24px rgba(0, 0, 0, 0.35)`                                         | Floating mobile tabs, compact popovers         |
-| Overlay (Layer 3) | `--shadow-lg`    | `0 18px 48px rgba(0, 0, 0, 0.55)` (`0 18px 42px rgba(0,0,0,0.45)` in 4A) | Floating HUD drawers, modals, bottom sheets    |
-| Notification      | PWA toast/banner | `0 14px 36px rgba(0, 0, 0, 0.48)`                                        | Fixed bottom-right PWA stack (`z-index: 1200`) |
+| Level             | Token          | Value                                                                    | Application                                                        |
+| ----------------- | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Flat (Layer 0–1)  | `none`         | `none` + `1px solid var(--border)`                                       | Nested cards inside drawers (zero drop shadow)                     |
+| Raised (Layer 2)  | `--shadow-md`  | `0 8px 24px rgba(0, 0, 0, 0.35)`                                         | Floating mobile tabs, compact popovers                             |
+| Overlay (Layer 3) | `--shadow-lg`  | `0 18px 48px rgba(0, 0, 0, 0.55)` (`0 18px 42px rgba(0,0,0,0.45)` in 4A) | Floating HUD drawers, modals, bottom sheets                        |
+| Notification      | `--shadow-pwa` | `0 14px 36px rgba(0, 0, 0, 0.48)`                                        | Top-centered below-header PWA stack (`--pwa-top`, `z-index: 1200`) |
 
-- **Paired Prefix Rule:** Every `backdrop-filter` declaration MUST pair with an identical `-webkit-backdrop-filter`. Desktop rails use `blur(16px)`.
-- **The Mobile Blur Budget Rule (`<= 960px`):** Maintain `<= 1` active `backdrop-filter` layer over live WebGL on tablet/mobile viewports; top bars, HUD pills, touch pads, and closed drawers set `backdrop-filter: none` and raise opacity to `>= 0.92`.
+- **Paired Prefix Rule:** Every `backdrop-filter` declaration MUST pair with an identical `-webkit-backdrop-filter`. Desktop rails and `.app-header` use `blur(16px)`.
+- **The Mobile Blur Budget Rule (`<= 960px`):** Maintain `<= 1` active `backdrop-filter` layer over live WebGL on tablet/mobile viewports; top bars, HUD pills, touch pads, `dialog.modal::backdrop`, and closed drawers set `backdrop-filter: none` and raise opacity to `>= 0.92`.
 - **The Idle Stillness Rule:** Zero infinite CSS `@keyframes` animations run in steady-state HUD chrome. Spinners halt (`animation: none`) once `#loading` / `#apt-loading` receives `.hidden`.
 
 ### 2.7 Component Sizes
@@ -254,13 +254,13 @@ Low-chroma structural surfaces ensure illuminated 3D models and architectural wa
 
 ### 2.8 Responsive Breakpoints
 
-| Breakpoint       | Range                                 | M3 Size Class Equivalent | Primary Structural Shift                                                                      |
-| ---------------- | ------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
-| Narrow Phone     | `<= 480px` (`<= 384px` ultra-compact) | Compact (Small)          | Icon-only back button (4A), hidden app icon & tighter header gap (Studio)                     |
-| Mobile Compact   | `<= 600px`                            | Compact                  | Studio CVD bar wraps into balanced 2-row pill grid (`flex: 1 1 30%`)                          |
-| Tablet Medium    | `601px – 960px`                       | Medium                   | Bottom drawer/sheet mode, `backdrop-filter` stripped from chrome, `44px` touch targets active |
-| Desktop Expanded | `961px – 1279px`                      | Expanded                 | Docked left/right floating rails + 3-column translucent header                                |
-| Desktop Large    | `>= 1280px`                           | Large                    | Full spacious stage (`~60%+` unobstructed central 3D canvas)                                  |
+| Breakpoint       | Range                                 | M3 Size Class Equivalent | Primary Structural Shift                                                                                                      |
+| ---------------- | ------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Narrow Phone     | `<= 480px` (`<= 384px` ultra-compact) | Compact (Small)          | Icon-only back button (4A), hidden app icon & tighter header gap (Studio)                                                     |
+| Mobile Compact   | `<= 600px`                            | Compact                  | Single-row compact scrollable Studio CVD strip (keeping header `<= 112px`), `3×3` 4A lesson pills, compact onboarding spacing |
+| Tablet Medium    | `601px – 960px`                       | Medium                   | Bottom drawer/sheet mode, `backdrop-filter` stripped from chrome, `44px` touch targets active                                 |
+| Desktop Expanded | `961px – 1279px`                      | Expanded                 | Docked left/right floating rails + 3-column translucent header                                                                |
+| Desktop Large    | `>= 1280px`                           | Large                    | Full spacious stage (`~60%+` unobstructed central 3D canvas)                                                                  |
 
 ---
 

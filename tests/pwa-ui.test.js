@@ -136,13 +136,14 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         expect(updateBtn.textContent).toBe('Actualizar');
         expect(dismissBtn.textContent).toBe('Más tarde');
 
-        // Stylesheet injected with 44px touch targets, safe-area positioning, brass focus ring, zero idle animations
-        const styleEl = document.getElementById('chromalab-pwa-styles');
-        expect(styleEl).not.toBeNull();
-        expect(styleEl.textContent).toContain('44px');
-        expect(styleEl.textContent).toContain('safe-area-inset-bottom');
-        expect(styleEl.textContent).toContain('#e5b978');
-        expect(styleEl.textContent).not.toContain('@keyframes');
+        // Zero runtime <style> injection (strict CSP style-src 'self'); styles live in bundled src/pwa.css
+        expect(document.getElementById('chromalab-pwa-styles')).toBeNull();
+        expect(document.head.querySelectorAll('style')).toHaveLength(0);
+        const pwaCssText = readFileSync(resolve(process.cwd(), 'src/pwa.css'), 'utf8');
+        expect(pwaCssText).toContain('44px');
+        expect(pwaCssText).toContain('safe-area-inset-top');
+        expect(pwaCssText).toContain('#e5b978');
+        expect(pwaCssText).not.toContain('@keyframes');
 
         // Live language switch updates visible banner copy and region label
         activePwa.setLanguage('en');
@@ -184,6 +185,15 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         expect(toast.getAttribute('role')).toBe('status');
         expect(toast.getAttribute('aria-live')).toBe('polite');
         expect(toast.textContent).toContain('Listo para uso sin conexión');
+
+        // Close button uses crisp inline SVG icon (1.75 stroke) and never Unicode '×'
+        const closeBtn = toast.querySelector('[data-pwa-action="close-toast"]');
+        expect(closeBtn?.textContent).not.toContain('×');
+        const closeSvg = closeBtn?.querySelector('svg');
+        expect(closeSvg).not.toBeNull();
+        expect(closeSvg?.getAttribute('stroke')).toBe('currentColor');
+        expect(closeSvg?.getAttribute('stroke-width')).toBe('1.75');
+        expect(closeSvg?.getAttribute('aria-hidden')).toBe('true');
 
         activePwa.setLanguage('en');
         expect(toast.textContent).toContain('Ready for offline use');
@@ -288,7 +298,7 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
         }
     });
 
-    it('aligns injected PWA styles with DESIGN.md colors and radii', () => {
+    it('aligns bundled src/pwa.css with DESIGN.md colors, radii, and Fluent 2 6-state contract without runtime <style> injection', () => {
         let capturedCallbacks = null;
         activePwa = initPwa({
             lang: 'en',
@@ -301,28 +311,32 @@ describe('src/pwa.js — localized update prompt, offline-ready & online/offline
 
         capturedCallbacks.onNeedRefresh();
 
-        const styleEl = document.getElementById('chromalab-pwa-styles');
-        expect(styleEl).not.toBeNull();
-        expect(styleEl.textContent).toContain('#eef0f6');
-        expect(styleEl.textContent).toContain('#b8bfd1');
-        expect(styleEl.textContent).not.toContain('#f2f2f5');
-        expect(styleEl.textContent).not.toContain('#b2b2c2');
-        expect(styleEl.textContent).toContain('border-radius: 16px');
-        expect(styleEl.textContent).toContain('border-radius: 12px');
-        expect(styleEl.textContent).not.toContain('border-radius: 14px');
+        expect(document.getElementById('chromalab-pwa-styles')).toBeNull();
+        const pwaCss = readFileSync(resolve(process.cwd(), 'src/pwa.css'), 'utf8');
+        expect(pwaCss).toContain('#eef0f6');
+        expect(pwaCss).toContain('#b8bfd1');
+        expect(pwaCss).toContain('#4ade80');
+        expect(pwaCss).not.toContain('#6ee7b7');
+        expect(pwaCss).not.toContain('#f2f2f5');
+        expect(pwaCss).not.toContain('#b2b2c2');
+        expect(pwaCss).toContain('var(--radius-lg, 16px)');
+        expect(pwaCss).toContain('var(--radius-md, 12px)');
+        expect(pwaCss).toContain('var(--radius-sm, 8px)');
+        expect(pwaCss).not.toContain('border-radius: 14px');
+        expect(pwaCss).not.toContain('border-radius: 10px');
+        expect(pwaCss).toMatch(/@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/);
+        expect(pwaCss).toContain(':not(:disabled):hover');
+        expect(pwaCss).toContain(':disabled');
+        expect(pwaCss).toContain('transform: scale(0.96)');
     });
 
-    it('offsets .chromalab-pwa-stack above <=960px mobile bottom chrome', () => {
-        activePwa = initPwa({
-            lang: 'en',
-            embed: false,
-            registerFn: () => vi.fn()
-        });
-
-        const styleEl = document.getElementById('chromalab-pwa-styles');
-        expect(styleEl).not.toBeNull();
-        expect(styleEl.textContent).toMatch(/@media\s*\(max-width:\s*960px\)/);
-        expect(styleEl.textContent).toContain('calc(76px + env(safe-area-inset-bottom, 0px))');
+    it('anchors .chromalab-pwa-stack top-centered below header via --pwa-top so it never collides with rails, drawers, or touch pads', () => {
+        const pwaCss = readFileSync(resolve(process.cwd(), 'src/pwa.css'), 'utf8');
+        expect(pwaCss).toMatch(/\.chromalab-pwa-stack\s*\{[^}]*top:\s*var\(\s*--pwa-top/s);
+        expect(pwaCss).toMatch(
+            /\.chromalab-pwa-stack\s*\{[^}]*left:\s*50%;[^}]*transform:\s*translateX\(-50%\);/s
+        );
+        expect(pwaCss).not.toMatch(/\.chromalab-pwa-stack\s*\{[^}]*bottom:\s*max\(/s);
     });
 
     it('pre-mounts a persistent aria-live status node and restores keyboard focus when dismissing banner or toast', () => {

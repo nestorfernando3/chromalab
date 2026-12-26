@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <meta name="referrer" content="no-referrer" />
     <meta
@@ -16,11 +16,35 @@
       content="Explora un apartamento 3D recorrible como laboratorio abierto de teoría del color, armonías e iluminación arquitectónica."
     />
     <meta name="author" content="Néstor De León" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#05070f" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#05070f" />
+    <meta name="theme-color" content="#0F0F12" />
     <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="canonical" href="%VITE_SITE_URL%%BASE_URL%apartment.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%VITE_SITE_URL%%BASE_URL%apartment.html" />
+    <meta
+      property="og:title"
+      content="Apartamento 4A — Architectural Color & Lighting Lab | ChromaLab"
+    />
+    <meta
+      property="og:description"
+      content="Walkable 3D apartment laboratory for architectural lighting, Kelvin temperature, and perceptual color theory."
+    />
+    <meta property="og:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Apartamento 4A — Architectural Color & Lighting Lab | ChromaLab"
+    />
+    <meta
+      name="twitter:description"
+      content="Walkable 3D apartment laboratory for architectural lighting, Kelvin temperature, and perceptual color theory."
+    />
+    <meta name="twitter:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />
     <link rel="icon" type="image/png" href="%BASE_URL%icons/icon-192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <title>Apartamento 4A — Laboratorio Virtual de Color e Iluminación | ChromaLab</title>
@@ -318,7 +342,7 @@
               type="button"
               class="apt-panel-btn"
               id="apt-teach-snap-btn"
-              aria-expanded="false"
+              aria-expanded="true"
               aria-controls="apt-teach-body"
               data-i18n-aria="panels.teachToggleAria"
               aria-label="Colapsar o expandir panel de lecciones"
@@ -512,7 +536,7 @@
               type="button"
               class="apt-panel-btn"
               id="apt-controls-snap-btn"
-              aria-expanded="false"
+              aria-expanded="true"
               aria-controls="apt-controls-body"
               data-i18n-aria="panels.controlsToggleAria"
               aria-label="Colapsar o expandir panel de luces"
@@ -760,7 +784,7 @@
               class="apt-range"
               id="apt-rig-intensity"
               min="0"
-              max="2.5"
+              max="3"
               step="0.05"
               value="1.35"
               aria-valuetext="135%"

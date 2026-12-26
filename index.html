@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <meta name="referrer" content="no-referrer" />
     <meta
@@ -18,14 +18,27 @@
     <meta name="author" content="Néstor De León" />
     <meta name="theme-color" content="#0F0F12" />
     <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="canonical" href="%VITE_SITE_URL%%BASE_URL%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%VITE_SITE_URL%%BASE_URL%" />
     <meta property="og:title" content="ChromaLab — Color & Lighting Lab" />
     <meta
       property="og:description"
       content="Open interactive 3D laboratory for learning color theory, OKLCH harmony, and studio lighting."
     />
-    <meta property="og:image" content="%BASE_URL%og-image.png" />
+    <meta property="og:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ChromaLab — Color & Lighting Lab" />
+    <meta
+      name="twitter:description"
+      content="Open interactive 3D laboratory for learning color theory, OKLCH harmony, and studio lighting."
+    />
+    <meta name="twitter:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />
     <link rel="icon" type="image/png" href="%BASE_URL%icons/icon-192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <link rel="preload" href="%BASE_URL%models/head.glb" as="fetch" crossorigin />
@@ -351,7 +364,7 @@
           </button>
         </div>
 
-        <div class="panel-scroll" id="teach-panel-scroll">
+        <div class="panel-scroll" id="teach-panel-scroll" tabindex="-1">
           <div class="goal-section">
             <h3 class="section-label">
               <span class="icon" aria-hidden="true">
@@ -712,7 +725,7 @@
                       <path d="M19 12h2" />
                     </svg>
                   </span>
-                  <span class="add-label" data-i18n="sandbox.addPoint">Point</span>
+                  <span class="add-label" data-i18n="sandbox.addPoint">Puntual</span>
                 </button>
                 <button
                   type="button"
@@ -744,7 +757,7 @@
                       <path d="m19.07 4.93-1.41 1.41" />
                     </svg>
                   </span>
-                  <span class="add-label" data-i18n="sandbox.addDirectional">Directional</span>
+                  <span class="add-label" data-i18n="sandbox.addDirectional">Direccional</span>
                 </button>
                 <button
                   type="button"
@@ -831,6 +844,7 @@
         data-i18n-aria="a11y.controlsPanelLandmark"
         aria-label="Panel de controles"
       >
+        <h2 class="sr-only" data-i18n="sections.controls">Controles</h2>
         <button
           type="button"
           class="controls-toggle"
@@ -876,7 +890,7 @@
           </div>
 
           <div class="control-section" id="ab-compare-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
                   width="16"
@@ -894,7 +908,7 @@
                 </svg>
               </span>
               <span data-i18n="sections.abCompare">Comparación A/B</span>
-            </h2>
+            </h3>
             <div
               class="ab-compare-actions"
               role="group"
@@ -972,7 +986,7 @@
           </div>
 
           <div class="control-section" id="harmony-controls-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
                   width="16"
@@ -991,14 +1005,14 @@
                 </svg>
               </span>
               <span data-i18n="sections.harmony">Armonía Cromática</span>
-            </h2>
+            </h3>
             <div id="harmony-controls-content"></div>
           </div>
 
           <div class="control-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span data-i18n="sections.selectedLight">Luz Seleccionada</span>
-            </h2>
+            </h3>
             <div
               class="light-selector"
               id="light-selector"
@@ -1011,9 +1025,9 @@
           <div class="control-section" id="light-controls"></div>
 
           <div class="control-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span data-i18n="sections.ambient">Ambiente</span>
-            </h2>
+            </h3>
             <div class="control-row compact">
               <label
                 class="control-label"
@@ -1038,7 +1052,7 @@
           </div>
 
           <div class="control-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
                   width="16"
@@ -1057,7 +1071,7 @@
                 </svg>
               </span>
               <span data-i18n="sections.background">Fondo</span>
-            </h2>
+            </h3>
             <div
               class="bg-swatches"
               id="bg-swatches"
@@ -1075,7 +1089,7 @@
           </div>
 
           <div class="control-section">
-            <h2 class="section-label small">
+            <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
                   width="16"
@@ -1093,7 +1107,7 @@
                 </svg>
               </span>
               <span data-i18n="sections.model">Modelo</span>
-            </h2>
+            </h3>
             <div
               class="model-selector"
               id="model-selector"
@@ -1390,7 +1404,7 @@
               class="form-input"
               maxlength="120"
               data-i18n-placeholder="exportModal.authorPlaceholder"
-              placeholder="Ej. Estudio de retrato cálido-frío"
+              placeholder="Ej. Estudio de retrato cálido-frío — Ana Pérez"
             />
           </label>
 
@@ -1404,7 +1418,7 @@
               rows="4"
               maxlength="600"
               data-i18n-placeholder="exportModal.justificationPlaceholder"
-              placeholder="Explica por qué elegiste estos matices, ángulos de luz y contrastes..."
+              placeholder="Explica por qué elegiste estos matices, ángulos de luz y contrastes para comunicar la atmósfera o emoción deseada..."
             ></textarea>
           </label>
 

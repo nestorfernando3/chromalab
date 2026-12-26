@@ -153,13 +153,23 @@ function buildAuditScript({ minFont, minTarget, checkTouchTargets }) {
     const rect = el.getBoundingClientRect();
     visibleControlRects.push({ el, rect });
 
-    // Viewport clipping check (allow 2px subpixel tolerance)
-    if (rect.left < -2 || rect.right > vw + 2) {
+    // Viewport clipping check (horizontal on all visible controls; vertical on non-scrolled controls)
+    const inScrollContainer = Boolean(
+      el.closest('.panel-scroll, .controls-content, .apt-panel-body, .modal, .onboarding-card')
+    );
+    if (
+      rect.left < -2 ||
+      rect.right > vw + 2 ||
+      (!inScrollContainer && (rect.top < -2 || rect.bottom > vh + 2))
+    ) {
       clippedControls.push({
         element: describeEl(el),
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
         left: Math.round(rect.left),
         right: Math.round(rect.right),
-        viewportWidth: vw
+        viewportWidth: vw,
+        viewportHeight: vh
       });
     }
 
@@ -404,11 +414,14 @@ function main() {
             runAB(['screenshot', shotPath], session);
 
             const evalRaw = runAB(
-                ['eval', buildAuditScript({
-                    minFont: opts.minFont,
-                    minTarget: opts.minTarget,
-                    checkTouchTargets: vp.checkTouchTargets
-                })],
+                [
+                    'eval',
+                    buildAuditScript({
+                        minFont: opts.minFont,
+                        minTarget: opts.minTarget,
+                        checkTouchTargets: vp.checkTouchTargets
+                    })
+                ],
                 session
             );
             const metrics = parseEvalJson(evalRaw);
@@ -428,11 +441,14 @@ function main() {
                 const stateShot = resolve(outDir, `${opts.name}-${vp.name}-${st.label}.png`);
                 runAB(['screenshot', stateShot], session);
                 const stateEvalRaw = runAB(
-                    ['eval', buildAuditScript({
-                        minFont: opts.minFont,
-                        minTarget: opts.minTarget,
-                        checkTouchTargets: vp.checkTouchTargets
-                    })],
+                    [
+                        'eval',
+                        buildAuditScript({
+                            minFont: opts.minFont,
+                            minTarget: opts.minTarget,
+                            checkTouchTargets: vp.checkTouchTargets
+                        })
+                    ],
                     session
                 );
                 entry.states.push({
@@ -472,8 +488,10 @@ function main() {
         if (m.smallTouchTargetsCount > 0) issues.push(`smallTargets=${m.smallTouchTargetsCount}`);
         if (m.smallFontsCount > 0) issues.push(`smallFonts=${m.smallFontsCount}`);
         if (m.panelOverlaps?.length > 0) issues.push(`panelOverlaps=${m.panelOverlaps.length}`);
-        if (m.headerMetrics?.overlaps?.length > 0) issues.push(`headerOverlaps=${m.headerMetrics.overlaps.length}`);
-        if (m.headerMetrics?.heightPctOfViewport > 18) issues.push(`tallHeader=${m.headerMetrics.heightPctOfViewport}%`);
+        if (m.headerMetrics?.overlaps?.length > 0)
+            issues.push(`headerOverlaps=${m.headerMetrics.overlaps.length}`);
+        if (m.headerMetrics?.heightPctOfViewport > 18)
+            issues.push(`tallHeader=${m.headerMetrics.heightPctOfViewport}%`);
         if (m.hierarchy?.h1Px && m.hierarchy?.bodyPx && m.hierarchy.h1Px < m.hierarchy.bodyPx) {
             issues.push(`invertedH1=${m.hierarchy.h1Px}px<body${m.hierarchy.bodyPx}px`);
         }
@@ -481,16 +499,18 @@ function main() {
         if (issues.length > 0) failures += issues.length;
         console.log(
             `- ${v.viewport} (${m.viewport?.width}x${m.viewport?.height}): ` +
-            `${issues.length === 0 ? 'PASS' : 'ISSUES: ' + issues.join(', ')} | header=${m.headerMetrics?.height ?? 'n/a'}px (${m.headerMetrics?.heightPctOfViewport ?? 'n/a'}%)`
+                `${issues.length === 0 ? 'PASS' : 'ISSUES: ' + issues.join(', ')} | header=${m.headerMetrics?.height ?? 'n/a'}px (${m.headerMetrics?.heightPctOfViewport ?? 'n/a'}%)`
         );
         for (const st of v.states) {
             const sm = st.metrics || {};
             const sIssues = [];
             if (sm.horizontalOverflowPx > 0) sIssues.push(`overflowX=${sm.horizontalOverflowPx}px`);
             if (sm.clippedControlsCount > 0) sIssues.push(`clipped=${sm.clippedControlsCount}`);
-            if (sm.smallTouchTargetsCount > 0) sIssues.push(`smallTargets=${sm.smallTouchTargetsCount}`);
+            if (sm.smallTouchTargetsCount > 0)
+                sIssues.push(`smallTargets=${sm.smallTouchTargetsCount}`);
             if (sm.smallFontsCount > 0) sIssues.push(`smallFonts=${sm.smallFontsCount}`);
-            if (sm.panelOverlaps?.length > 0) sIssues.push(`panelOverlaps=${sm.panelOverlaps.length}`);
+            if (sm.panelOverlaps?.length > 0)
+                sIssues.push(`panelOverlaps=${sm.panelOverlaps.length}`);
             if (sIssues.length > 0) failures += sIssues.length;
             console.log(
                 `  └─ state:${st.label}: ${sIssues.length === 0 ? 'PASS' : 'ISSUES: ' + sIssues.join(', ')}`

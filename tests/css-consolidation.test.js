@@ -5,6 +5,9 @@ import { resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..');
 const styleCss = readFileSync(resolve(ROOT, 'style.css'), 'utf8');
 const apartmentCss = readFileSync(resolve(ROOT, 'src/apartment/apartment.css'), 'utf8');
+const pwaCss = readFileSync(resolve(ROOT, 'src/pwa.css'), 'utf8');
+const indexHtml = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+const apartmentHtml = readFileSync(resolve(ROOT, 'apartment.html'), 'utf8');
 
 /**
  * Strip CSS block comments so assertions inspect live rules only.
@@ -119,10 +122,16 @@ describe('Wave 3 CSS Consolidation — style.css invariants', () => {
     it('pairs every backdrop-filter with matching -webkit-backdrop-filter and reduces mobile blur <= 960px', () => {
         expect(findUnpairedBackdropFilters(styleCss)).toEqual([]);
 
-        // Desktop panels aligned to 16px blur (matching DESIGN.md and apartment.css)
+        // Desktop header & panels aligned to 16px blur (matching DESIGN.md and apartment.css)
+        expect(cleanStyle).toMatch(/\.app-header\s*\{[^}]*backdrop-filter:\s*blur\(16px\);/s);
         expect(cleanStyle).toMatch(/\.teach-panel\s*\{[^}]*backdrop-filter:\s*blur\(16px\);/s);
         expect(cleanStyle).toMatch(/\.controls-panel\s*\{[^}]*backdrop-filter:\s*blur\(16px\);/s);
-        expect(cleanStyle).not.toMatch(/blur\(20px\)/);
+        expect(cleanStyle).not.toMatch(/blur\((?:18|20)px\)/);
+
+        // --bg-panel-solid defines >= 0.92 opaque dark slate for mobile chrome
+        expect(cleanStyle).toMatch(
+            /--bg-panel-solid:\s*rgba\(\s*14,\s*17,\s*27,\s*0\.9[2-9]\s*\);/
+        );
 
         const mobileBlocks = extractAtRuleBlocks(
             styleCss,
@@ -131,17 +140,19 @@ describe('Wave 3 CSS Consolidation — style.css invariants', () => {
         expect(mobileBlocks.length).toBeGreaterThanOrEqual(1);
         const mobileBody = mobileBlocks.map((b) => b.body).join('\n');
 
-        // Strip blur on .app-header, .mobile-tab-btn, and closed drawers :not(.mobile-open)
+        // Strip blur on .app-header, .mobile-tab-btn, dialog.modal::backdrop, and closed drawers :not(.mobile-open)
         expect(mobileBody).toMatch(/\.app-header\s*\{[^}]*backdrop-filter:\s*none;/s);
         expect(mobileBody).toMatch(/\.app-header\s*\{[^}]*-webkit-backdrop-filter:\s*none;/s);
-        expect(mobileBody).toMatch(
-            /\.app-header\s*\{[^}]*rgba\(\s*14,\s*17,\s*27,\s*0\.9[2-9]\s*\)/s
-        );
+        expect(mobileBody).toMatch(/\.app-header\s*\{[^}]*background:\s*var\(--bg-panel-solid\);/s);
 
         expect(mobileBody).toMatch(/\.mobile-tab-btn\s*\{[^}]*backdrop-filter:\s*none;/s);
         expect(mobileBody).toMatch(/\.mobile-tab-btn\s*\{[^}]*-webkit-backdrop-filter:\s*none;/s);
         expect(mobileBody).toMatch(
-            /\.mobile-tab-btn\s*\{[^}]*rgba\(\s*14,\s*17,\s*27,\s*0\.9[2-9]\s*\)/s
+            /\.mobile-tab-btn\s*\{[^}]*background:\s*var\(--bg-panel-solid\);/s
+        );
+
+        expect(mobileBody).toMatch(
+            /dialog\.modal::backdrop\s*\{[^}]*backdrop-filter:\s*none;[^}]*-webkit-backdrop-filter:\s*none;/s
         );
 
         expect(mobileBody).toMatch(
@@ -323,7 +334,7 @@ describe('Wave 3 CSS Consolidation — src/apartment/apartment.css invariants', 
         const skipRule = cleanApt.match(/\.apt-skip-link\s*\{[^}]*\}/)?.[0] || '';
         expect(skipRule).toMatch(/display:\s*inline-flex;/);
         expect(skipRule).toMatch(/align-items:\s*center;/);
-        expect(skipRule).toMatch(/min-height:\s*44px;/);
+        expect(skipRule).toMatch(/min-height:\s*(?:44px|var\(--target-min\));/);
 
         const rootRule = cleanApt.match(/:root\s*\{[^}]*\}/)?.[0] || '';
         expect(rootRule).toMatch(/--apt-accent:\s*#[0-9a-f]{6};\s*--apt-accent:\s*oklch\(/i);
@@ -345,5 +356,104 @@ describe('Wave 3 CSS Consolidation — src/apartment/apartment.css invariants', 
             'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         expect(normalizeFont(styleCss)).toBe(expectedStack);
         expect(normalizeFont(apartmentCss)).toBe(expectedStack);
+    });
+});
+
+describe('Phase 2 UI/Design System & Strict CSP Invariants', () => {
+    const cleanStyle = stripComments(styleCss);
+    const cleanApt = stripComments(apartmentCss);
+    const cleanPwa = stripComments(pwaCss);
+
+    function findUnusedRootTokens(css, extraConsumers = '') {
+        const rootMatch = css.match(/:root\s*\{([^}]+)\}/);
+        if (!rootMatch) return [];
+        const defined = [
+            ...new Set([...rootMatch[1].matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]))
+        ];
+        const corpus = `${css}\n${extraConsumers}`;
+        return defined.filter((token) => !new RegExp(`var\\(\\s*${token}\\b`).test(corpus));
+    }
+
+    it('binds every declared :root token across style.css, apartment.css, and src/pwa.css (zero dead tokens)', () => {
+        expect(findUnusedRootTokens(cleanStyle, cleanPwa)).toEqual([]);
+        expect(findUnusedRootTokens(cleanApt, cleanPwa)).toEqual([]);
+        expect(cleanApt).toMatch(/\.apt-panel\s*\{[^}]*width:\s*var\(--apt-panel-w\);/s);
+        expect(cleanApt).toMatch(/--apt-panel-w:\s*312px;/);
+    });
+
+    it('enforces WCAG AA primary hover contrast, 4A slider track >= 3:1 contrast, and #app stacking-context fix', () => {
+        expect(cleanStyle).toMatch(
+            /--brand-hover:\s*color-mix\(in oklch,\s*var\(--brand\)\s+8\d%,\s*black\);/
+        );
+        expect(cleanStyle).toMatch(
+            /\.btn-primary:not\(:disabled\):hover,\s*\.cta-button:not\(:disabled\):hover\s*\{[^}]*background:\s*var\(--brand-hover\);/s
+        );
+        const appRule = cleanStyle.match(/#app\s*\{[^}]*\}/)?.[0] || '';
+        expect(appRule).not.toMatch(/z-index\s*:/);
+        expect(appRule).not.toMatch(/position\s*:\s*fixed/);
+
+        expect(cleanApt).toMatch(
+            /--apt-border-control:\s*rgba\(\s*255,\s*255,\s*255,\s*0\.4\s*\);/
+        );
+        expect(cleanApt).toMatch(
+            /\.apt-range::-webkit-slider-runnable-track\s*\{[^}]*background:\s*var\(--apt-border-control\);/s
+        );
+        expect(cleanApt).toMatch(
+            /\.apt-range::-moz-range-track\s*\{[^}]*background:\s*var\(--apt-border-control\);/s
+        );
+    });
+
+    it('fixes 4A collapsed mobile sheet height (86px), collapsed chevron rotation (180deg), compact 24px render status, and D65 Planckian Kelvin tokens', () => {
+        expect(cleanApt).toMatch(/--apt-sheet-collapsed-h:\s*86px;/);
+        expect(cleanApt).toMatch(/calc\(78dvh\s*-\s*var\(--apt-sheet-collapsed-h\)/);
+        expect(cleanApt).toMatch(
+            /\.apt-panel\[data-snap="collapsed"\]\s+\.apt-panel-btn\s+\.apt-chevron-icon\s*\{[^}]*transform:\s*rotate\(180deg\);/s
+        );
+        expect(cleanApt).toMatch(
+            /\.apt-render-status\s*\{[^}]*min-height:\s*var\(--space-xl\);[^}]*min-width:\s*var\(--space-xl\);/s
+        );
+        expect(cleanApt).toContain('--apt-kelvin-1800: #ff7e00;');
+        expect(cleanApt).toContain('--apt-kelvin-2700: #ffa757;');
+        expect(cleanApt).toContain('--apt-kelvin-4000: #ffcea6;');
+        expect(cleanApt).toContain('--apt-kelvin-6500: #fffefa;');
+        expect(cleanApt).toContain('--apt-kelvin-10000: #cadaff;');
+    });
+
+    it('enforces Fluent 2 6-state matrix in style.css, apartment.css, and bundled src/pwa.css', () => {
+        expect(cleanStyle).toMatch(/dialog\.modal\s*\{[^}]*border-radius:\s*var\(--radius-xl\);/s);
+        expect(cleanStyle).toMatch(/dialog\.modal\[open\]\s*\{[^}]*display:\s*flex;/s);
+        expect(cleanStyle).toMatch(/\.kbd-hint\s*\{[^}]*display:\s*none;/s);
+        expect(cleanStyle).toMatch(/\.ab-btn:active:not\(:disabled\)/);
+
+        expect(cleanPwa).toMatch(/top:\s*var\(\s*--pwa-top/);
+        expect(cleanPwa).toMatch(/@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/);
+        expect(cleanPwa).toMatch(/\.chromalab-pwa-btn-primary:not\(:disabled\):hover/);
+        expect(cleanPwa).toMatch(/\.chromalab-pwa-btn:disabled/);
+        expect(cleanPwa).toMatch(/transform:\s*scale\(0\.96\);/);
+        expect(cleanPwa).not.toContain('@keyframes');
+    });
+
+    it('enforces strict CSP (style-src self, worker-src self), absolute OG/Twitter URLs, mobile-web-app-capable, and HTML semantics on both pages', () => {
+        for (const [name, html] of [
+            ['index.html', indexHtml],
+            ['apartment.html', apartmentHtml]
+        ]) {
+            expect(html, `${name} strict style-src`).toContain("style-src 'self';");
+            expect(html, `${name} no unsafe-inline`).not.toContain("'unsafe-inline'");
+            expect(html, `${name} worker-src self`).toContain("worker-src 'self';");
+            expect(html, `${name} mobile-web-app-capable`).toContain(
+                'name="mobile-web-app-capable" content="yes"'
+            );
+            expect(html, `${name} canonical`).toContain('rel="canonical"');
+            expect(html, `${name} og:image`).toContain('%VITE_SITE_URL%%BASE_URL%og-image.png');
+            expect(html, `${name} twitter:card`).toContain('name="twitter:card"');
+        }
+
+        expect(indexHtml).toContain('id="teach-panel-scroll" tabindex="-1"');
+        expect(indexHtml).toContain('data-i18n="sandbox.addPoint">Puntual<');
+        expect(indexHtml).toContain('data-i18n="sandbox.addDirectional">Direccional<');
+        expect(apartmentHtml).toContain('name="theme-color" content="#0F0F12"');
+        expect(apartmentHtml).toContain('id="apt-rig-intensity"');
+        expect(apartmentHtml).toMatch(/id="apt-rig-intensity"[\s\S]*?max="3"/);
     });
 });
