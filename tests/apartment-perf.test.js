@@ -32,6 +32,7 @@ import {
     configureOnDemandShadows,
     bindViewportLifecycle,
     bindCanvasTouchControls,
+    bindApartmentShortcuts,
     updateCrosshairSwitchPrompt,
     bindSwitchPromptInteraction,
     isTouchSwitchModeActive,
@@ -1336,7 +1337,7 @@ describe('W4-01: Apartamento 4A geometry pooling & InstancedMesh draw-call reduc
         expect(tvScreen.geometry.parameters.height).toBeCloseTo(0.86, 5);
     });
 
-    it('reduces total Mesh + InstancedMesh renderables to <= 200 with finite matrices, valid boundingSpheres, and individual switches/emissives', () => {
+    it('reduces total Mesh + InstancedMesh renderables to <= 130 with finite matrices, valid boundingSpheres, and individual switches/emissives', () => {
         const scene = new THREE.Scene();
         const apt = buildApartment(scene);
 
@@ -1352,7 +1353,7 @@ describe('W4-01: Apartamento 4A geometry pooling & InstancedMesh draw-call reduc
         });
 
         const totalRenderables = regularMeshes + instancedMeshes.length;
-        expect(totalRenderables).toBeLessThanOrEqual(200);
+        expect(totalRenderables).toBeLessThanOrEqual(130);
         expect(instancedMeshes.length).toBeGreaterThanOrEqual(15);
 
         // Every InstancedMesh must have finite instance matrices and a valid finite boundingSphere
@@ -1478,5 +1479,79 @@ describe('W4-01: Apartamento 4A geometry pooling & InstancedMesh draw-call reduc
                 ).toBeLessThanOrEqual(1e-5);
             }
         }
+    });
+
+    it('exposes idempotent buildApartment().dispose() that releases geometries, materials, and owned scene.environment', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+        expect(scene.environment).toBeTruthy();
+
+        const floorMesh = apt.group.getObjectByName('floor');
+        const floorGeoSpy = vi.spyOn(floorMesh.geometry, 'dispose');
+        const floorMatSpy = vi.spyOn(floorMesh.material, 'dispose');
+
+        apt.dispose();
+        expect(apt.group.parent).toBeNull();
+        expect(scene.environment).toBeNull();
+        expect(floorGeoSpy).toHaveBeenCalledTimes(1);
+        expect(floorMatSpy).toHaveBeenCalledTimes(1);
+
+        // Idempotent second call
+        expect(() => apt.dispose()).not.toThrow();
+        expect(floorGeoSpy).toHaveBeenCalledTimes(1);
+
+        // Pre-existing scene.environment is NOT cleared or disposed by apt.dispose()
+        const presetEnv = new THREE.Texture();
+        const presetEnvSpy = vi.spyOn(presetEnv, 'dispose');
+        const scene2 = new THREE.Scene();
+        scene2.environment = presetEnv;
+        const apt2 = buildApartment(scene2);
+        apt2.dispose();
+        expect(scene2.environment).toBe(presetEnv);
+        expect(presetEnvSpy).not.toHaveBeenCalled();
+    });
+
+    it('bindApartmentShortcuts supports Numpad1-5, unlocked KeyE when aiming at a switch, and shortcuts from checkbox/range inputs', () => {
+        const doc = createMockEventTarget();
+        const ui = {
+            teleportToViewpoint: vi.fn(),
+            toggleMonoMode: vi.fn()
+        };
+        const raycastWallSwitch = vi.fn(() => 'kitchen');
+        const toggleWallSwitchZone = vi.fn();
+
+        const shortcuts = bindApartmentShortcuts({
+            doc,
+            ui,
+            isPointerLocked: () => false,
+            raycastWallSwitch,
+            toggleWallSwitchZone
+        });
+
+        // Numpad1-5 map to viewpoints 0..4
+        doc.dispatch('keydown', { code: 'Numpad1', target: { tagName: 'BODY' } });
+        doc.dispatch('keydown', { code: 'Numpad5', target: { tagName: 'BODY' } });
+        expect(ui.teleportToViewpoint).toHaveBeenNthCalledWith(1, 'spawn');
+        expect(ui.teleportToViewpoint).toHaveBeenNthCalledWith(2, 'calibration');
+
+        // Unlocked KeyE toggles switch when crosshair hits one
+        const keyEEvt = doc.dispatch('keydown', { code: 'KeyE', target: { tagName: 'BODY' } });
+        expect(raycastWallSwitch).toHaveBeenCalledWith({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
+        expect(toggleWallSwitchZone).toHaveBeenCalledWith('kitchen');
+        expect(keyEEvt.preventDefault).toHaveBeenCalledTimes(1);
+
+        // Non-text inputs (checkbox, range) do not block shortcuts
+        doc.dispatch('keydown', {
+            code: 'Digit2',
+            target: { tagName: 'INPUT', type: 'checkbox' }
+        });
+        doc.dispatch('keydown', {
+            code: 'KeyM',
+            target: { tagName: 'INPUT', type: 'range' }
+        });
+        expect(ui.teleportToViewpoint).toHaveBeenLastCalledWith('living');
+        expect(ui.toggleMonoMode).toHaveBeenCalledTimes(1);
+
+        shortcuts.dispose();
     });
 });

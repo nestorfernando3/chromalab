@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 
 import { APARTMENT } from '../src/apartment/config.js';
 import { kelvinToHex } from '../src/apartment/apartment-lighting.js';
+import { getPresetNames } from '../src/presets.js';
 import {
     UNITY_SCHEMA_VERSION,
     kelvinToUnityHex,
@@ -39,6 +40,8 @@ function extractMetaGuid(metaPath) {
 describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
     it('exposes UNITY_SCHEMA_VERSION === "1.0.0" and round-trips lighting presets safely', () => {
         expect(UNITY_SCHEMA_VERSION).toBe('1.0.0');
+        const warmHex = kelvinToUnityHex(2700);
+        const coolHex = kelvinToUnityHex(6500);
 
         const exported = exportApartmentToUnityPreset({
             lessonId: 'complementary',
@@ -47,8 +50,8 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
                 rigEnabled: true,
                 rigIntensity: 1.4,
                 zones: {
-                    living: { enabled: true, intensity: 1.1, color: '#ffc98a', kelvin: 2700 },
-                    study: { enabled: false, intensity: 0.85, color: '#c9e0ff', kelvin: 6500 },
+                    living: { enabled: true, intensity: 1.1, color: warmHex, kelvin: 2700 },
+                    study: { enabled: false, intensity: 0.85, color: coolHex, kelvin: 6500 },
                     kitchen: { enabled: true, intensity: 1.25, color: '#ff3399', kelvin: null }
                 }
             }
@@ -78,13 +81,23 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(imported.rigIntensity).toBe(1.4);
         expect(imported.lessonId).toBe('complementary');
         expect(imported.zones).toEqual({
-            living: { enabled: true, intensity: 1.1, color: '#ffc98a', kelvin: 2700 },
-            study: { enabled: false, intensity: 0.85, color: '#c9e0ff', kelvin: 6500 },
+            living: { enabled: true, intensity: 1.1, color: warmHex, kelvin: 2700 },
+            study: { enabled: false, intensity: 0.85, color: coolHex, kelvin: 6500 },
             kitchen: { enabled: true, intensity: 1.25, color: '#ff3399', kelvin: null }
         });
         expect(imported.camera.position).toEqual({ x: -1.1, y: 1.62, z: 1.6 });
         expect(imported.camera.yaw).toBeCloseTo(-0.45, 6);
         expect(imported.camera.pitch).toBeCloseTo(-0.08, 6);
+
+        // Symmetric pitch clamping on export as well as import
+        const clampedExport = exportApartmentToUnityPreset({
+            cameraPose: { position: { x: 0, y: 1.62, z: 0 }, yaw: 0, pitch: 99 }
+        });
+        expect(Math.abs(clampedExport.camera.pitchDeg)).toBeLessThanOrEqual(83.08);
+        const clampedNegExport = exportApartmentToUnityPreset({
+            cameraPose: { position: { x: 0, y: 1.62, z: 0 }, yaw: 0, pitch: -99 }
+        });
+        expect(Math.abs(clampedNegExport.camera.pitchDeg)).toBeLessThanOrEqual(83.08);
 
         // Intensity clamping (rig [0, 3], zones [0, 2]), Kelvin precedence, and invalid hex fallback
         const sanitized = importUnityPresetToApartment({
@@ -100,9 +113,9 @@ describe('Unity Bridge Schema, Round-Trip & Manifest Parity', () => {
         expect(sanitized.rigEnabled).toBe(false);
         expect(sanitized.rigIntensity).toBe(3);
         expect(sanitized.zones.living.intensity).toBe(0);
-        expect(sanitized.zones.living.color).toBe('#ffc98a');
+        expect(sanitized.zones.living.color).toBe(warmHex);
         expect(sanitized.zones.study.intensity).toBe(2);
-        expect(sanitized.zones.study.color).toBe('#ffc98a');
+        expect(sanitized.zones.study.color).toBe(warmHex);
         expect(sanitized.zones.kitchen.color).toBe(kelvinToUnityHex(4000));
         expect(sanitized.camera).toBeUndefined();
 
@@ -828,6 +841,66 @@ describe('Unity Project YAML, GUID & BuildSettings Integrity', () => {
             .find(Boolean);
         expect(microwaveTr).toContain('m_LocalPosition: {x: 5.525, y: 1.05, z: 2.35}');
         expect(microwaveTr).toContain('m_LocalScale: {x: 0.4, y: 0.3, z: 0.49}');
+
+        // 10. URP material parity, FOV 72, soft shadows on MoonLight & Key, monitor emitter & QualitySettings
+        expect(sceneYaml).not.toContain('fileID: 10303');
+        expect(sceneYaml).toContain('guid: a4a04a1170004f8ab89c2e6f1d40a4a1');
+        const defaultMatPath = resolve(
+            ROOT_DIR,
+            'unity/Apartment4A/Assets/Data/ApartmentDefaultLit.mat'
+        );
+        expect(existsSync(defaultMatPath)).toBe(true);
+        expect(extractMetaGuid(`${defaultMatPath}.meta`)).toBe('a4a04a1170004f8ab89c2e6f1d40a4a1');
+
+        const mainCamComp = mainCamComps.map((id) => findDocByTypeAndId(20, id)).find(Boolean);
+        expect(mainCamComp).toContain('field of view: 72');
+        expect(moonLight).toMatch(/m_Shadows:\s*\n\s*m_Type:\s*2/);
+        const keyLightGo = findGameObjectByName('Key');
+        expect(keyLightGo).toBeDefined();
+        const keyLight = [...keyLightGo.matchAll(/component:\s*\{fileID:\s*(\d+)\}/g)]
+            .map((m) => findDocByTypeAndId(108, m[1]))
+            .find(Boolean);
+        expect(keyLight).toMatch(/m_Shadows:\s*\n\s*m_Type:\s*2/);
+        expect(studyBlock).toContain('{fileID: 1163}');
+
+        const qualityAsset = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/ProjectSettings/QualitySettings.asset'),
+            'utf8'
+        );
+        expect(qualityAsset).toContain('pixelLightCount: 16');
+
+        // 11. C# URP/Forward+, 9-lesson StudioRigController, D65 Planckian + convergence, collider-aware teleport
+        const builderCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Editor/Apartment4ASceneBuilder.cs'),
+            'utf8'
+        );
+        const rigCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/StudioRigController.cs'),
+            'utf8'
+        );
+        const zoneCtrlCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/ApartmentZoneController.cs'),
+            'utf8'
+        );
+        const walkCtrlCs = readFileSync(
+            resolve(ROOT_DIR, 'unity/Apartment4A/Assets/Scripts/FirstPersonWalkController.cs'),
+            'utf8'
+        );
+
+        expect(builderCs).toContain('RenderingMode.ForwardPlus');
+        expect(builderCs).toContain('fieldOfView = 72f');
+        expect(builderCs).toContain('LightShadows.Soft');
+        expect(builderCs).toMatch(/DestroyImmediate\([^)]*Collider/);
+        for (const lessonId of getPresetNames()) {
+            expect(rigCs, `StudioRigController.cs missing lesson "${lessonId}"`).toContain(
+                `"${lessonId}"`
+            );
+        }
+        expect(zoneCtrlCs).toContain('Math.Log');
+        expect(zoneCtrlCs).toContain('Math.Pow');
+        expect(zoneCtrlCs).toContain('if (z.converged) continue;');
+        expect(walkCtrlCs).toContain('OverlapCapsuleNonAlloc');
+        expect(walkCtrlCs).toContain('RaycastNonAlloc');
     });
 });
 

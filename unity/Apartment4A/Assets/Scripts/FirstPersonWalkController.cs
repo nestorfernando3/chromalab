@@ -17,10 +17,13 @@ public class FirstPersonWalkController : MonoBehaviour {
     public float playerRadius = .32f, walkSpeed = 2.6f, sprintSpeed = 4.4f;
     public float minX = -6f, maxX = 6f, minZ = -4.25f, maxZ = 4.25f;
     public float wallThickness = 0.12f, minY = 0.5f, maxY = 2.5f;
+    public LayerMask interactLayerMask = ~0;
 
     float yaw, pitch;
     CharacterController motor;
     Dictionary<string, ViewpointPose> viewpoints;
+    readonly Collider[] overlapBuffer = new Collider[24];
+    readonly RaycastHit[] raycastHits = new RaycastHit[16];
 
     void Awake() {
         motor = GetComponent<CharacterController>() ?? gameObject.AddComponent<CharacterController>();
@@ -70,6 +73,44 @@ public class FirstPersonWalkController : MonoBehaviour {
         }
     }
 
+    Vector3 ResolveSafeTeleportPosition(Vector3 clampedPos, float inset) {
+        float xLo = minX + inset;
+        float xHi = maxX - inset;
+        float zLo = minZ + inset;
+        float zHi = maxZ - inset;
+        float r = Mathf.Max(0.1f, playerRadius);
+
+        bool IsClear(Vector3 candidate) {
+            Vector3 p0 = new Vector3(candidate.x, Mathf.Max(r, candidate.y - 1.25f), candidate.z);
+            Vector3 p1 = new Vector3(candidate.x, candidate.y, candidate.z);
+            int hits = Physics.OverlapCapsuleNonAlloc(p0, p1, r, overlapBuffer, interactLayerMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits; i++) {
+                var col = overlapBuffer[i];
+                if (col == null || col == motor || col.transform.IsChildOf(transform)) continue;
+                if (col.gameObject.name == "Floor" || col.gameObject.name == "Ceiling") continue;
+                return false;
+            }
+            return true;
+        }
+
+        if (IsClear(clampedPos)) return clampedPos;
+
+        // Expanding radial ring search inside apartment bounds so preset imports never trap player inside furniture
+        const int angles = 16;
+        for (float radiusStep = 0.18f; radiusStep <= 5.5f; radiusStep += 0.22f) {
+            for (int i = 0; i < angles; i++) {
+                float theta = (i * Mathf.PI * 2f) / angles;
+                var cand = new Vector3(
+                    Mathf.Clamp(clampedPos.x + Mathf.Cos(theta) * radiusStep, xLo, xHi),
+                    clampedPos.y,
+                    Mathf.Clamp(clampedPos.z + Mathf.Sin(theta) * radiusStep, zLo, zHi)
+                );
+                if (IsClear(cand)) return cand;
+            }
+        }
+        return clampedPos;
+    }
+
     public void TeleportTo(Vector3 position, float yawDeg, float pitchDeg) {
         if (float.IsNaN(position.x) || float.IsInfinity(position.x) ||
             float.IsNaN(position.y) || float.IsInfinity(position.y) ||
@@ -84,7 +125,8 @@ public class FirstPersonWalkController : MonoBehaviour {
         float clampedZ = Mathf.Clamp(position.z, minZ + inset, maxZ - inset);
         float clampedPitch = Mathf.Clamp(pitchDeg, -85f, 85f);
         float normalizedYaw = Mathf.Repeat(yawDeg + 180f, 360f) - 180f;
-        var safePos = new Vector3(clampedX, clampedY, clampedZ);
+        var clampedPos = new Vector3(clampedX, clampedY, clampedZ);
+        var safePos = ResolveSafeTeleportPosition(clampedPos, inset);
         if (motor != null) motor.enabled = false;
         transform.SetPositionAndRotation(safePos, Quaternion.Euler(clampedPitch, normalizedYaw, 0f));
         yaw = normalizedYaw;
@@ -127,9 +169,27 @@ public class FirstPersonWalkController : MonoBehaviour {
 
         bool interactPressed = Input.GetKeyDown(KeyCode.E)
             || (Cursor.lockState == CursorLockMode.Locked && Input.GetMouseButtonDown(0));
-        if (interactPressed && Physics.Raycast(p, transform.forward, out var hit, InteractRaycastDistance)) {
-            if (hit.collider != null) {
-                hit.collider.GetComponentInParent<WallLightSwitch>()?.Toggle();
+        if (interactPressed) {
+            int hitCount = Physics.RaycastNonAlloc(
+                p,
+                transform.forward,
+                raycastHits,
+                InteractRaycastDistance,
+                interactLayerMask,
+                QueryTriggerInteraction.Ignore
+            );
+            float nearestDist = float.PositiveInfinity;
+            Collider nearestCollider = null;
+            for (int i = 0; i < hitCount; i++) {
+                var col = raycastHits[i].collider;
+                if (col == null || col == motor || col.transform.IsChildOf(transform)) continue;
+                if (raycastHits[i].distance < nearestDist) {
+                    nearestDist = raycastHits[i].distance;
+                    nearestCollider = col;
+                }
+            }
+            if (nearestCollider != null) {
+                nearestCollider.GetComponentInParent<WallLightSwitch>()?.Toggle();
             }
         }
 

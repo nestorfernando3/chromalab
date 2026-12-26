@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as THREE from 'three';
 import {
     APARTMENT,
     getWallColliders,
     getFurnitureColliders,
     getAllColliders
 } from '../src/apartment/config.js';
-import { WalkController, createKeyboardTracker } from '../src/apartment/walk.js';
+import {
+    WalkController,
+    createKeyboardTracker,
+    shouldBlockApartmentKeyboard
+} from '../src/apartment/walk.js';
+import { buildApartment } from '../src/apartment/builder.js';
 
 const overlaps = (a, b) => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 
@@ -816,6 +822,176 @@ describe('WalkController Z-axis collision, diagonal wall sliding, multi-collider
         target.dispatch('keydown', { code: 'ShiftLeft', target: { tagName: 'CANVAS' } });
         expect(tracker.pressed('ShiftLeft')).toBe(true);
         expect(onActivity).toHaveBeenCalledWith('ShiftLeft', true);
+
+        tracker.dispose();
+    });
+
+    it('prevents diagonal and near-edge corner clipping with true 2D circle-vs-AABB pushout', () => {
+        const box = { minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
+        const radius = 0.32;
+
+        // 1. Diagonal march straight into the (-,-) corner of the box
+        const diag = new WalkController({
+            x: -0.6,
+            z: -0.6,
+            yaw: Math.PI / 4, // facing (+0.707, +0.707)
+            radius,
+            colliders: [box],
+            keyboard: fakeKeyboard(new Set(['KeyW', 'ShiftLeft']))
+        });
+        for (let i = 0; i < 180; i++) {
+            diag.update(1 / 60);
+            const cx = Math.max(box.minX, Math.min(diag.position.x, box.maxX));
+            const cz = Math.max(box.minZ, Math.min(diag.position.z, box.maxZ));
+            const dist = Math.hypot(diag.position.x - cx, diag.position.z - cz);
+            expect(dist).toBeGreaterThanOrEqual(radius - 1e-4);
+        }
+
+        // 2. Grazing the (+Z) edge slightly inside corner reach while moving +X and -Z
+        const graze = new WalkController({
+            x: -0.35,
+            z: 1.05,
+            yaw: 0,
+            radius,
+            colliders: [box],
+            keyboard: fakeKeyboard(new Set(['KeyW', 'KeyA'])) // +X and -Z
+        });
+        for (let i = 0; i < 120; i++) {
+            graze.update(1 / 60);
+            const cx = Math.max(box.minX, Math.min(graze.position.x, box.maxX));
+            const cz = Math.max(box.minZ, Math.min(graze.position.z, box.maxZ));
+            const dist = Math.hypot(graze.position.x - cx, graze.position.z - cz);
+            expect(dist).toBeGreaterThanOrEqual(radius - 1e-4);
+        }
+    });
+
+    it('encloses rotated/overhanging visuals inside expanded colliders (whiteboard, armchair, deskChair, plant)', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+        scene.updateMatrixWorld(true);
+
+        const worldBoxForNames = (names) => {
+            const box = new THREE.Box3();
+            const posAttr = new THREE.Vector3();
+            const instMat = new THREE.Matrix4();
+            const worldMat = new THREE.Matrix4();
+            apt.group.traverse((obj) => {
+                if (!obj.isMesh || !names.includes(obj.name)) return;
+                if (obj.isInstancedMesh) {
+                    const attr = obj.geometry.attributes.position;
+                    for (let i = 0; i < obj.count; i++) {
+                        obj.getMatrixAt(i, instMat);
+                        worldMat.multiplyMatrices(obj.matrixWorld, instMat);
+                        for (let k = 0; k < attr.count; k++) {
+                            posAttr.fromBufferAttribute(attr, k).applyMatrix4(worldMat);
+                            box.expandByPoint(posAttr);
+                        }
+                    }
+                } else {
+                    box.union(new THREE.Box3().setFromObject(obj, true));
+                }
+            });
+            return box;
+        };
+
+        // Named unbatched rotated visuals stay enclosed by their expanded colliders
+        const wbBox = worldBoxForNames(['whiteboard-frame', 'whiteboard-wheel']);
+        const wbCol = APARTMENT.furniture.whiteboard.box;
+        expect(wbBox.isEmpty()).toBe(false);
+        expect(wbBox.min.x).toBeGreaterThanOrEqual(wbCol.minX - 0.03);
+        expect(wbBox.max.x).toBeLessThanOrEqual(wbCol.maxX + 0.03);
+        expect(wbBox.min.z).toBeGreaterThanOrEqual(wbCol.minZ - 0.03);
+        expect(wbBox.max.z).toBeLessThanOrEqual(wbCol.maxZ + 0.03);
+
+        const chairBox = worldBoxForNames(['office-chair-seat', 'office-chair-back']);
+        const chairCol = APARTMENT.furniture.deskChair.box;
+        expect(chairBox.isEmpty()).toBe(false);
+        expect(chairBox.min.x).toBeGreaterThanOrEqual(chairCol.minX - 0.03);
+        expect(chairBox.max.x).toBeLessThanOrEqual(chairCol.maxX + 0.03);
+        expect(chairBox.min.z).toBeGreaterThanOrEqual(chairCol.minZ - 0.03);
+        expect(chairBox.max.z).toBeLessThanOrEqual(chairCol.maxZ + 0.03);
+
+        // Rotated armchair (0.95 x 0.90 rotated -0.35 rad) & plant canopy fit inside their expanded colliders
+        const ac = APARTMENT.furniture.armchair.box;
+        const acHalfW = (0.95 * Math.abs(Math.cos(-0.35)) + 0.9 * Math.abs(Math.sin(-0.35))) / 2;
+        const acHalfD = (0.95 * Math.abs(Math.sin(-0.35)) + 0.9 * Math.abs(Math.cos(-0.35))) / 2;
+        expect((ac.maxX - ac.minX) / 2).toBeGreaterThanOrEqual(acHalfW - 0.03);
+        expect((ac.maxZ - ac.minZ) / 2).toBeGreaterThanOrEqual(acHalfD - 0.03);
+
+        const pl = APARTMENT.furniture.plant.box;
+        expect(pl.maxX - pl.minX).toBeGreaterThanOrEqual(0.95);
+        expect(pl.maxZ - pl.minZ).toBeGreaterThanOrEqual(0.85);
+        expect(pl.maxX).toBeLessThanOrEqual(APARTMENT.bounds.maxX - APARTMENT.bounds.wallThickness);
+        expect(pl.maxZ).toBeLessThanOrEqual(APARTMENT.bounds.maxZ - APARTMENT.bounds.wallThickness);
+
+        apt.dispose();
+    });
+
+    it('shouldBlockApartmentKeyboard allows WASD/shortcuts on checkbox/range/color inputs while keeping Arrow keys blocked on focused range sliders', () => {
+        globalThis.document = { querySelector: () => null };
+
+        // Non-text inputs allow WASD and shortcuts
+        for (const type of ['checkbox', 'radio', 'range', 'color', 'button']) {
+            const el = { tagName: 'INPUT', type };
+            expect(shouldBlockApartmentKeyboard(el, { code: 'KeyW', key: 'w' })).toBe(false);
+            expect(shouldBlockApartmentKeyboard(el, { code: 'Digit1', key: '1' })).toBe(false);
+            expect(shouldBlockApartmentKeyboard(el, { code: 'KeyM', key: 'm' })).toBe(false);
+            expect(shouldBlockApartmentKeyboard(el, { code: 'KeyE', key: 'e' })).toBe(false);
+        }
+
+        // Focused range input still blocks Arrow/Page/Home/End navigation keys
+        const rangeEl = { tagName: 'INPUT', type: 'range' };
+        for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+            expect(shouldBlockApartmentKeyboard(rangeEl, { code })).toBe(true);
+        }
+
+        // Text inputs, textarea, select, contenteditable, and open dialog block all keys
+        expect(
+            shouldBlockApartmentKeyboard({ tagName: 'INPUT', type: 'text' }, { code: 'KeyW' })
+        ).toBe(true);
+        expect(shouldBlockApartmentKeyboard({ tagName: 'INPUT' }, { code: 'KeyW' })).toBe(true);
+        expect(shouldBlockApartmentKeyboard({ tagName: 'TEXTAREA' }, { code: 'KeyW' })).toBe(true);
+        expect(shouldBlockApartmentKeyboard({ tagName: 'SELECT' }, { code: 'KeyW' })).toBe(true);
+        expect(
+            shouldBlockApartmentKeyboard(
+                { tagName: 'DIV', isContentEditable: true },
+                { code: 'KeyW' }
+            )
+        ).toBe(true);
+
+        globalThis.document = { querySelector: (sel) => (sel === 'dialog[open]' ? {} : null) };
+        expect(
+            shouldBlockApartmentKeyboard({ tagName: 'INPUT', type: 'checkbox' }, { code: 'KeyW' })
+        ).toBe(true);
+        globalThis.document = { querySelector: () => null };
+
+        // createKeyboardTracker end-to-end with focused checkbox & range inputs
+        const listeners = new Map();
+        const winTarget = {
+            addEventListener: (type, fn) => {
+                if (!listeners.has(type)) listeners.set(type, new Set());
+                listeners.get(type).add(fn);
+            },
+            removeEventListener: (type, fn) => listeners.get(type)?.delete(fn),
+            dispatch: (type, evt) => {
+                for (const fn of [...(listeners.get(type) || [])]) fn(evt);
+            }
+        };
+        const tracker = createKeyboardTracker(winTarget);
+        winTarget.dispatch('keydown', {
+            code: 'KeyW',
+            target: { tagName: 'INPUT', type: 'checkbox' }
+        });
+        expect(tracker.pressed('KeyW')).toBe(true);
+
+        const preventArrow = vi.fn();
+        winTarget.dispatch('keydown', {
+            code: 'ArrowRight',
+            target: { tagName: 'INPUT', type: 'range' },
+            preventDefault: preventArrow
+        });
+        expect(tracker.pressed('ArrowRight')).toBe(false);
+        expect(preventArrow).not.toHaveBeenCalled();
 
         tracker.dispose();
     });

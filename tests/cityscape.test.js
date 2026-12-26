@@ -211,4 +211,39 @@ describe('createCityscape (exterior bounds, shadow hygiene, determinism & sky PB
         });
         expect(uniqueGeometries.size).toBe(6);
     });
+
+    it('uses lightweight MeshBasicMaterial on exterior-ground and exposes idempotent group.dispose()', () => {
+        const scene = new THREE.Scene();
+        const group = createCityscape(scene);
+
+        const ground = group.getObjectByName('exterior-ground');
+        expect(ground.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+        expect(typeof group.dispose).toBe('function');
+
+        const geoDisposeSpies = [];
+        const matDisposeSpies = [];
+        const seenGeo = new Set();
+        const seenMat = new Set();
+        group.traverse((obj) => {
+            if (!obj.isMesh) return;
+            if (obj.geometry && !seenGeo.has(obj.geometry)) {
+                seenGeo.add(obj.geometry);
+                geoDisposeSpies.push(vi.spyOn(obj.geometry, 'dispose'));
+            }
+            if (obj.material && !seenMat.has(obj.material)) {
+                seenMat.add(obj.material);
+                matDisposeSpies.push(vi.spyOn(obj.material, 'dispose'));
+            }
+        });
+
+        group.dispose();
+        expect(group.parent).toBeNull();
+        expect(scene.getObjectByName('cityscape')).toBeUndefined();
+        for (const spy of geoDisposeSpies) expect(spy).toHaveBeenCalledTimes(1);
+        for (const spy of matDisposeSpies) expect(spy).toHaveBeenCalledTimes(1);
+
+        // Idempotent second call
+        expect(() => group.dispose()).not.toThrow();
+        for (const spy of geoDisposeSpies) expect(spy).toHaveBeenCalledTimes(1);
+    });
 });

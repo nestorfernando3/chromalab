@@ -323,6 +323,11 @@ function createMaterials() {
             emissiveMap: createTvScreenTexture(),
             emissiveIntensity: 0.55
         }),
+        microwaveGlass: new MeshStandardMaterial({
+            color: 0x0c1018,
+            roughness: 0.18,
+            metalness: 0.35
+        }),
         takeout: new MeshStandardMaterial({ map: createTakeoutTexture(), roughness: 0.7 }),
         chess: new MeshStandardMaterial({ map: createChessTexture(), roughness: 0.45 }),
         plaque: new MeshStandardMaterial({
@@ -369,7 +374,8 @@ export function buildApartment(scene, { onTextureReady } = {}) {
     const h = createMeshHelpers(pool);
     const B = APARTMENT.bounds;
 
-    if (!scene.environment) {
+    const createdEnvironment = !scene.environment;
+    if (createdEnvironment) {
         scene.environment = createApartmentEnvironmentTexture();
     }
     scene.environmentIntensity = 0.38;
@@ -381,8 +387,14 @@ export function buildApartment(scene, { onTextureReady } = {}) {
         onTextureReady
     });
 
-    buildShell(group, mats, B, h);
-    buildWindows(group, mats, B, h);
+    const perimeterWallEntries = [];
+    buildShell(group, mats, B, h, perimeterWallEntries);
+    buildWindows(group, mats, B, h, perimeterWallEntries);
+    if (perimeterWallEntries.length > 0) {
+        instancedGroup(group, pool.box(), mats.wall, perimeterWallEntries, {
+            name: 'wall-perimeter'
+        });
+    }
     buildDoors(group, mats, B, h);
     const kitchen = buildKitchen(group, mats, h);
     const living = buildLivingRoom(group, mats, h);
@@ -430,13 +442,21 @@ export function buildApartment(scene, { onTextureReady } = {}) {
                     baseIntensity: living.tvScreenMat.emissiveIntensity,
                     baseColor: '#ffffff'
                 },
-                ...baseLights.cansByZone.living.meshes.map((mesh, idx) => ({
-                    id: `living-can-mesh-${idx + 1}`,
-                    mesh,
+                {
+                    id: 'living-laptop-screen',
+                    mesh: living.laptopScreen,
+                    material: living.laptopScreenMat,
+                    baseIntensity: living.laptopScreenMat.emissiveIntensity,
+                    baseColor: '#ffffff'
+                },
+                {
+                    id: 'living-can-mesh',
+                    mesh: baseLights.cansByZone.living.meshes[0],
+                    meshes: baseLights.cansByZone.living.meshes,
                     material: baseLights.canMatByZone.living,
                     baseIntensity: baseLights.canMatByZone.living.emissiveIntensity,
                     baseColor: '#ffe2b8'
-                }))
+                }
             ]
         },
         study: {
@@ -562,6 +582,49 @@ export function buildApartment(scene, { onTextureReady } = {}) {
 
     const { switches, updateSwitchVisual } = buildWallSwitches(group, mats, zones, h);
 
+    const protectedMeshes = new Set();
+    for (const z of Object.values(zones)) {
+        for (const e of z.emissives || []) {
+            if (e.mesh) protectedMeshes.add(e.mesh);
+            if (Array.isArray(e.meshes)) {
+                for (const m of e.meshes) if (m) protectedMeshes.add(m);
+            }
+        }
+    }
+    for (const sw of Object.values(switches)) {
+        if (sw.rocker) protectedMeshes.add(sw.rocker);
+        if (sw.hitTarget) protectedMeshes.add(sw.hitTarget);
+    }
+    batchStaticMeshes(group, protectedMeshes);
+
+    let disposed = false;
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        const geos = new Set();
+        const disposedMats = new Set();
+        group.traverse((obj) => {
+            if (obj.geometry) geos.add(obj.geometry);
+            if (obj.material) {
+                if (Array.isArray(obj.material)) {
+                    for (const m of obj.material) if (m) disposedMats.add(m);
+                } else {
+                    disposedMats.add(obj.material);
+                }
+            }
+            if (obj.isLight && typeof obj.dispose === 'function') {
+                obj.dispose();
+            }
+        });
+        for (const geo of geos) geo.dispose?.();
+        for (const mat of disposedMats) mat.dispose?.();
+        if (createdEnvironment && scene?.environment) {
+            scene.environment = null;
+        }
+        group.clear();
+        scene?.remove?.(group);
+    };
+
     scene.add(group);
     return {
         group,
@@ -574,13 +637,117 @@ export function buildApartment(scene, { onTextureReady } = {}) {
         },
         zones,
         switches,
-        updateSwitchVisual
+        updateSwitchVisual,
+        dispose
     };
+}
+
+const PROTECTED_STATIC_NAMES = new Set([
+    'floor',
+    'ceiling',
+    'wall-north',
+    'baseboard',
+    'window-frame',
+    'window-mullion',
+    'door-jamb',
+    'door-handle',
+    'cabinet-handle',
+    'fridge-handle',
+    'console-handle',
+    'dna-rung',
+    'shelf-board',
+    'couch-base',
+    'couch-arm',
+    'couch-leg',
+    'coffee-table-top',
+    'desk-top',
+    'fridge',
+    'island-base',
+    'whiteboard-frame',
+    'whiteboard-wheel',
+    'fruit-orange',
+    'ceiling-can-trim',
+    'books',
+    'calibration-pedestal',
+    'calibration-matte-sphere',
+    'calibration-metal-cylinder',
+    'calibration-gray-card',
+    'monitor-frame',
+    'monitor-screen',
+    'tv-frame',
+    'tv-screen',
+    'office-chair-seat',
+    'office-chair-back',
+    'microwave',
+    'microwave-window',
+    'art-1',
+    'art-1-frame',
+    'art-2',
+    'art-2-frame',
+    'art-3',
+    'art-3-frame',
+    'laptop-base',
+    'laptop-lid',
+    'laptop-screen'
+]);
+
+/**
+ * Combines eligible static Meshes and InstancedMeshes across the apartment hierarchy
+ * sharing identical (geometry, material, castShadow, receiveShadow) into unified
+ * world-space InstancedMeshes to cut draw calls cleanly with zero Box3 drift.
+ */
+function batchStaticMeshes(group, protectedMeshes) {
+    group.updateMatrixWorld(true);
+    const buckets = new Map();
+    group.traverse((obj) => {
+        if (obj === group || !obj.isMesh) return;
+        if (protectedMeshes.has(obj)) return;
+        if (obj.name && PROTECTED_STATIC_NAMES.has(obj.name)) return;
+        if (obj.children && obj.children.length > 0) return;
+        if (!obj.geometry || !obj.material || Array.isArray(obj.material)) return;
+        if (obj.isInstancedMesh && obj.instanceColor) return;
+
+        const key = `${obj.geometry.uuid}|${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}`;
+        let list = buckets.get(key);
+        if (!list) {
+            list = [];
+            buckets.set(key, list);
+        }
+        list.push(obj);
+    });
+
+    let batchIndex = 0;
+    const tmpMat = new Matrix4();
+    for (const list of buckets.values()) {
+        if (list.length < 2) continue;
+        const first = list[0];
+        const entries = [];
+        for (const obj of list) {
+            if (obj.isInstancedMesh) {
+                for (let k = 0; k < obj.count; k++) {
+                    obj.getMatrixAt(k, tmpMat);
+                    entries.push({
+                        matrix: new Matrix4().multiplyMatrices(obj.matrixWorld, tmpMat)
+                    });
+                }
+            } else {
+                entries.push({ matrix: obj.matrixWorld.clone() });
+            }
+        }
+        instancedGroup(group, first.geometry, first.material, entries, {
+            cast: first.castShadow,
+            receive: first.receiveShadow,
+            name: `static-batch-${++batchIndex}`
+        });
+        for (const obj of list) {
+            obj.parent?.remove(obj);
+        }
+    }
 }
 
 // ── Envolvente: suelo, techo y muros ────────────────────────────────────
 
-function buildShell(group, mats, B, h) {
+function buildShell(group, mats, B, h, perimeterWallEntries) {
     const { box, pool } = h;
     const H = B.height;
     const t = B.wallThickness;
@@ -648,23 +815,17 @@ function buildShell(group, mats, B, h) {
 
     for (const [wallName, segments] of Object.entries(APARTMENT.walls)) {
         const spec = wallSpecs[wallName];
-        if (segments.length > 1) {
-            const entries = segments.map(([a, b]) => {
-                const len = spec.len(a, b);
-                const c = (a + b) / 2;
-                const [bx, by, bz] = spec.box(len);
-                const [px, py, pz] = spec.pos(c, len, spec.fixed);
-                return { x: px, y: py, z: pz, sx: bx, sy: by, sz: bz };
-            });
-            instancedGroup(group, pool.box(), mats.wall, entries, { name: `wall-${wallName}` });
+        const entries = segments.map(([a, b]) => {
+            const len = spec.len(a, b);
+            const c = (a + b) / 2;
+            const [bx, by, bz] = spec.box(len);
+            const [px, py, pz] = spec.pos(c, len, spec.fixed);
+            return { x: px, y: py, z: pz, sx: bx, sy: by, sz: bz };
+        });
+        if (wallName === 'north') {
+            instancedGroup(group, pool.box(), mats.wall, entries, { name: 'wall-north' });
         } else {
-            for (const [a, b] of segments) {
-                const len = spec.len(a, b);
-                const c = (a + b) / 2;
-                const [bx, by, bz] = spec.box(len);
-                const [px, py, pz] = spec.pos(c, len, spec.fixed);
-                box(group, bx, by, bz, mats.wall, px, py, pz, { name: `wall-${wallName}` });
-            }
+            perimeterWallEntries.push(...entries);
         }
     }
 
@@ -692,14 +853,12 @@ function buildShell(group, mats, B, h) {
 
 // ── Ventanas de la pared norte ──────────────────────────────────────────
 
-function buildWindows(group, mats, B, h) {
+function buildWindows(group, mats, B, h, perimeterWallEntries) {
     const { pool } = h;
     const t = B.wallThickness;
     const H = B.height;
     const z = B.minZ + t / 2; // plano del muro norte
 
-    const aprons = [];
-    const lintels = [];
     const glasses = [];
     const frames = [];
     const mullions = [];
@@ -713,15 +872,10 @@ function buildWindows(group, mats, B, h) {
         const cy = (win.sillY + win.topY) / 2;
 
         // Antepecho (pared bajo la ventana) y dintel (sobre la ventana)
-        aprons.push({ x: cx, y: win.sillY / 2, z, sx: span, sy: win.sillY, sz: t });
-        lintels.push({
-            x: cx,
-            y: (H + win.topY) / 2,
-            z,
-            sx: span,
-            sy: H - win.topY,
-            sz: t
-        });
+        perimeterWallEntries.push(
+            { x: cx, y: win.sillY / 2, z, sx: span, sy: win.sillY, sz: t },
+            { x: cx, y: (H + win.topY) / 2, z, sx: span, sy: H - win.topY, sz: t }
+        );
 
         // Cristal
         glasses.push({ x: cx, y: cy, z, sx: span - 0.08, sy: height - 0.08, sz: 1 });
@@ -745,8 +899,6 @@ function buildWindows(group, mats, B, h) {
         sills.push({ x: cx, y: win.sillY - 0.03, z, sx: span + 0.14, sy: 0.05, sz: 0.36 });
     }
 
-    instancedGroup(group, pool.box(), mats.wall, aprons, { name: 'window-apron' });
-    instancedGroup(group, pool.box(), mats.wall, lintels, { name: 'window-lintel' });
     instancedGroup(group, pool.plane(), mats.glass, glasses, {
         cast: false,
         receive: true,
@@ -1058,7 +1210,7 @@ function buildKitchen(group, mats, h) {
 
     // Microondas y cafetera sobre la encimera (ventana en cara frontal -X)
     box(group, 0.4, 0.3, 0.36, mats.steelDark, 5.52, 1.06, -2.35, { name: 'microwave' });
-    plane(group, 0.24, 0.16, mats.tvScreen, 5.315, 1.05, -2.35, {
+    plane(group, 0.24, 0.16, mats.microwaveGlass, 5.315, 1.05, -2.35, {
         ry: -Math.PI / 2,
         name: 'microwave-window'
     });
@@ -1079,9 +1231,9 @@ function buildKitchen(group, mats, h) {
     });
     box(
         group,
-        il.maxX - il.minX + 0.16,
+        il.maxX - il.minX + 0.06,
         0.05,
-        il.maxZ - il.minZ + 0.12,
+        il.maxZ - il.minZ + 0.06,
         mats.counter,
         ix,
         0.885,
@@ -1216,7 +1368,7 @@ function buildKitchen(group, mats, h) {
 function buildLivingRoom(group, mats, h) {
     buildCouch(group, mats, h);
     buildArmchair(group, mats, h);
-    buildCoffeeTable(group, mats, h);
+    const coffeeTable = buildCoffeeTable(group, mats, h);
     const tv = buildTv(group, mats, h);
     buildBookshelf(group, mats, h);
     buildSofaTable(group, mats, h);
@@ -1225,7 +1377,7 @@ function buildLivingRoom(group, mats, h) {
     const lamp = buildLamp(group, mats, h);
     buildPlant(group, mats, h);
     buildWallArt(group, mats, h);
-    return { ...lamp, ...tv };
+    return { ...lamp, ...tv, ...coffeeTable };
 }
 
 function buildCouch(group, mats, h) {
@@ -1272,7 +1424,7 @@ function buildCouch(group, mats, h) {
         })),
         { name: 'couch-back-cushion' }
     );
-    // Reposabrazos
+    // Reposabrazos (recorren todo el fondo del sofá)
     instancedGroup(
         group,
         pool.box(),
@@ -1281,7 +1433,7 @@ function buildCouch(group, mats, h) {
             x: cx,
             y: 0.62,
             z: cz + dz,
-            sx: 0.26,
+            sx: width,
             sy: 0.62,
             sz: 0.28
         })),
@@ -1406,20 +1558,21 @@ function buildCoffeeTable(group, mats, h) {
         ry: -0.1,
         name: 'comic-2'
     });
-    box(group, 0.3, 0.018, 0.21, mats.steelDark, tx + 0.18, 0.435, tz + 0.3, {
-        ry: 0.4,
-        name: 'laptop-base'
-    });
-    box(group, 0.3, 0.2, 0.012, mats.steelDark, tx + 0.22, 0.53, tz + 0.33, {
-        ry: 0.4,
-        rz: 1.15,
-        name: 'laptop-lid'
-    });
-    plane(group, 0.28, 0.18, mats.monitor, tx + 0.22, 0.53, tz + 0.33, {
-        ry: 0.4,
-        rz: 1.15,
+    const laptopGroup = new Group();
+    laptopGroup.position.set(tx + 0.18, 0.435, tz + 0.3);
+    laptopGroup.rotation.y = 0.4;
+    box(laptopGroup, 0.3, 0.018, 0.21, mats.steelDark, 0, 0, 0, { name: 'laptop-base' });
+    const laptopHinge = new Group();
+    laptopHinge.position.set(0, 0.009, -0.105);
+    laptopHinge.rotation.x = -0.22;
+    const laptopScreenMat = mats.monitor.clone();
+    laptopScreenMat.emissiveIntensity = 0.75;
+    box(laptopHinge, 0.3, 0.2, 0.012, mats.steelDark, 0, 0.1, 0, { name: 'laptop-lid' });
+    const laptopScreen = plane(laptopHinge, 0.28, 0.18, laptopScreenMat, 0, 0.1, 0.008, {
         name: 'laptop-screen'
     });
+    laptopGroup.add(laptopHinge);
+    group.add(laptopGroup);
     box(group, 0.11, 0.018, 0.05, mats.plasticBlack, tx - 0.1, 0.435, tz + 0.42, {
         ry: 0.7,
         name: 'tv-remote'
@@ -1462,6 +1615,8 @@ function buildCoffeeTable(group, mats, h) {
         rx: -0.25,
         name: 'calibration-gray-card'
     });
+
+    return { laptopScreen, laptopScreenMat };
 }
 
 function buildTv(group, mats, h) {
@@ -1509,13 +1664,14 @@ function buildTv(group, mats, h) {
     const tvW = 1.52,
         tvH = 0.86;
     const tvScreenMat = mats.tvScreen.clone();
+    // Marco desplazado 3 mm hacia -X para evitar z-fighting con tv-screen en x = -5.625
     box(
         group,
         0.05,
         tvH + 0.05,
         tvW + 0.06,
         mats.plasticBlack,
-        tvX - 0.02,
+        tvX - 0.023,
         0.55 + 0.03 + tvH / 2,
         cz,
         { name: 'tv-frame' }
@@ -1529,10 +1685,8 @@ function buildTv(group, mats, h) {
     // Peana central
     box(group, 0.1, 0.12, 0.5, mats.plasticBlack, tvX - 0.02, 0.52, cz, { name: 'tv-stand' });
     // LED de encendido (esquina inferior del marco)
-    const led = new Mesh(
-        new SphereGeometry(0.008, 8, 8),
-        new MeshBasicMaterial({ color: 0xff3020 })
-    );
+    const led = new Mesh(pool.sphere(), new MeshBasicMaterial({ color: 0xff3020 }));
+    led.scale.setScalar(0.008);
     led.position.set(tvX + 0.028, 0.575, cz - tvW / 2 + 0.05);
     group.add(led);
     // Barra de sonido
@@ -1590,7 +1744,7 @@ function buildBookshelf(group, mats, h) {
         { name: 'shelf-board' }
     );
 
-    // Libros instanciados (variedad de colores, alturas y huecos)
+    // Libros instanciados apoyados sobre cada balda (variedad de colores, alturas y huecos)
     const bookGeo = new BoxGeometry(0.032, 1, 0.19);
     const bookMat = new MeshStandardMaterial({ roughness: 0.8 });
     const books = new InstancedMesh(bookGeo, bookMat, BOOK_COUNT);
@@ -1598,36 +1752,46 @@ function buildBookshelf(group, mats, h) {
     const matrix = new Matrix4();
     const color = new Color();
     const rand = mulberry32(4242);
-    const baseY = 0.12;
+    // 5 huecos útiles entre base (0.04) y las 5 baldas [0.42, 0.86, 1.30, 1.74, 2.18]
+    const bayFloors = [0.04, 0.44, 0.88, 1.32, 1.76];
+    const bayCeilings = [0.4, 0.84, 1.28, 1.72, 2.16];
     let placed = 0;
-    for (let s = 0; s < shelfYs.length && placed < BOOK_COUNT; s++) {
-        const shelfTop = shelfYs[s] + 0.02;
+    for (let s = 0; s < bayFloors.length && placed < BOOK_COUNT; s++) {
+        const floorY = bayFloors[s];
+        const maxBookH = bayCeilings[s] - floorY - 0.015;
         let x = b.minX + 0.09;
         while (x < b.maxX - 0.14 && placed < BOOK_COUNT) {
             const w = 0.028 + rand() * 0.022;
-            const h = 0.19 + rand() * 0.14;
+            const h = Math.min(maxBookH, 0.19 + rand() * 0.14);
             const gap = rand() < 0.13 ? 0.06 + rand() * 0.1 : 0.002;
-            if (shelfTop - h < baseY) break;
-            matrix.makeScale(1, h, 1);
-            matrix.setPosition(x + w / 2, shelfTop - h / 2, bz);
-            books.setMatrixAt(placed, matrix);
-            color.set(BOOK_COLORS[Math.floor(rand() * BOOK_COLORS.length)]);
-            books.setColorAt(placed, color);
-            x += w + gap;
-            placed++;
-        }
-        // Pareja de libros tumbados en cada estante impar
-        if (s % 2 === 1) {
-            for (const [dx, h] of [
-                [-0.7, 0.03],
-                [-0.62, 0.035]
-            ]) {
-                if (placed >= BOOK_COUNT) break;
-                matrix.makeScale(0.24, 1, 1);
-                matrix.setPosition(bx + dx, shelfTop - h / 2, bz);
+            const centerX = x + w / 2;
+            // Reservar espacio para la pila tumbada en baldas impares y el cohete en bay 2
+            const inLyingZone = s % 2 === 1 && centerX > bx - 0.84 && centerX < bx - 0.5;
+            const inRocketZone = s === 2 && centerX > bx + 0.43 && centerX < bx + 0.67;
+            if (!inLyingZone && !inRocketZone) {
+                matrix.makeScale(w / 0.032, h, 1);
+                matrix.setPosition(centerX, floorY + h / 2, bz);
                 books.setMatrixAt(placed, matrix);
                 color.set(BOOK_COLORS[Math.floor(rand() * BOOK_COLORS.length)]);
                 books.setColorAt(placed, color);
+                placed++;
+            }
+            x += w + gap;
+        }
+        // Pareja de libros apilados horizontalmente sobre cada balda impar
+        if (s % 2 === 1) {
+            let stackY = floorY;
+            for (const [dx, bookLen, thickness] of [
+                [-0.68, 0.24, 0.03],
+                [-0.66, 0.21, 0.035]
+            ]) {
+                if (placed >= BOOK_COUNT) break;
+                matrix.makeScale(bookLen / 0.032, thickness, 1);
+                matrix.setPosition(bx + dx, stackY + thickness / 2, bz);
+                books.setMatrixAt(placed, matrix);
+                color.set(BOOK_COLORS[Math.floor(rand() * BOOK_COLORS.length)]);
+                books.setColorAt(placed, color);
+                stackY += thickness;
                 placed++;
             }
         }
@@ -1784,7 +1948,7 @@ function buildLamp(group, mats, h) {
     shade.name = 'lamp-shade';
     group.add(shade);
 
-    const lampLight = new PointLight(0xffc98a, 6, 5.5, 2);
+    const lampLight = new PointLight(0xffc98a, 4.2, 4.8, 2);
     lampLight.name = 'living-floor-lamp';
     lampLight.position.set(lx, 1.45, lz);
     group.add(lampLight);
@@ -1802,10 +1966,10 @@ function buildPlant(group, mats, h) {
     const greenLeaves = [];
     const darkLeaves = [];
     for (const [dx, dy, dz, r, mat] of [
-        [0.12, 1.25, 0.05, 0.4, mats.green],
-        [-0.14, 1.42, -0.06, 0.32, mats.greenDark],
+        [0.08, 1.25, 0.04, 0.38, mats.green],
+        [-0.12, 1.42, -0.06, 0.32, mats.greenDark],
         [0.05, 1.55, -0.12, 0.26, mats.green],
-        [-0.02, 1.1, 0.14, 0.3, mats.greenDark]
+        [-0.02, 1.1, 0.12, 0.28, mats.greenDark]
     ]) {
         const entry = { x: px + dx, y: dy, z: pz + dz, sx: r, sy: r, sz: r };
         if (mat === mats.green) greenLeaves.push(entry);
@@ -1827,26 +1991,26 @@ function buildWallArt(group, mats, h) {
     const { box, plane } = h;
     const B = APARTMENT.bounds;
     const t = B.wallThickness;
-    // Dos cuadros en la pared sur (miran hacia la sala, es decir, hacia −z)
-    plane(group, 0.55, 0.7, mats.artA, -1.9, 1.72, B.maxZ - t - 0.015, {
+    // Dos cuadros en la pared sur (marco pegado al muro, lienzo 2 mm al frente mirando a −z)
+    box(group, 0.61, 0.76, 0.03, mats.woodDark, -1.9, 1.72, B.maxZ - t - 0.015, {
+        name: 'art-1-frame'
+    });
+    plane(group, 0.55, 0.7, mats.artA, -1.9, 1.72, B.maxZ - t - 0.032, {
         ry: Math.PI,
         name: 'art-1'
     });
-    box(group, 0.61, 0.76, 0.03, mats.woodDark, -1.9, 1.72, B.maxZ - t - 0.02, {
-        name: 'art-1-frame'
+    box(group, 0.56, 0.68, 0.03, mats.woodMid, 1.4, 1.68, B.maxZ - t - 0.015, {
+        name: 'art-2-frame'
     });
-    plane(group, 0.5, 0.62, mats.artB, 1.4, 1.68, B.maxZ - t - 0.015, {
+    plane(group, 0.5, 0.62, mats.artB, 1.4, 1.68, B.maxZ - t - 0.032, {
         ry: Math.PI,
         name: 'art-2'
     });
-    box(group, 0.56, 0.68, 0.03, mats.woodMid, 1.4, 1.68, B.maxZ - t - 0.02, {
-        name: 'art-2-frame'
-    });
-    // Un cuadro pequeño en la pilastra entre ventanas (mira hacia +z)
-    plane(group, 0.42, 0.52, mats.artC, -0.9, 1.66, B.minZ + t + 0.015, { name: 'art-3' });
-    box(group, 0.48, 0.58, 0.03, mats.woodDark, -0.9, 1.66, B.minZ + t + 0.02, {
+    // Un cuadro pequeño en la pilastra entre ventanas (lienzo 2 mm al frente mirando a +z)
+    box(group, 0.48, 0.58, 0.03, mats.woodDark, -0.9, 1.66, B.minZ + t + 0.015, {
         name: 'art-3-frame'
     });
+    plane(group, 0.42, 0.52, mats.artC, -0.9, 1.66, B.minZ + t + 0.032, { name: 'art-3' });
 }
 
 // ── Rincón de estudio: escritorio, silla y pizarra ──────────────────────
@@ -2117,7 +2281,7 @@ function buildLights(group, mats, B, h) {
             rx: Math.PI / 2
         });
 
-        const light = new PointLight(0xffd9a8, 10, 9.5, 2);
+        const light = new PointLight(0xffd9a8, 4.6, 5.2, 2);
         light.position.set(can.x, B.height - 0.3, can.z);
         light.name = `can-light-${zoneId}`;
         group.add(light);

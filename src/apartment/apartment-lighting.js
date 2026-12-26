@@ -10,9 +10,9 @@ export { kelvinToHex };
 export const ZONE_IDS = ['living', 'study', 'kitchen'];
 
 export const WARMTH_PRESETS = {
-    warm: '#ffc98a',
-    neutral: '#fff1e0',
-    cool: '#c9e0ff'
+    warm: kelvinToHex(2700),
+    neutral: kelvinToHex(4000),
+    cool: kelvinToHex(6500)
 };
 
 export const MOOD_PRESETS = {
@@ -106,9 +106,9 @@ export function adaptPresetForApartment(preset, options = {}) {
 
     const lights = (preset.lights || []).map((cfg) => {
         const pos = cfg.position || { x: 0, y: 2.2, z: 1.5 };
-        const x = clamp(target.x + (Number(pos.x) || 0) * 0.85, minX, maxX);
+        const x = clamp(target.x + (Number(pos.x) || 0) * 0.65, minX, maxX);
         const y = clamp((Number(pos.y) || 2.2) * 0.74, minRigY, maxRigY);
-        const z = clamp(target.z + (Number(pos.z) || 0) * 0.85, minZ, maxZ);
+        const z = clamp(target.z + (Number(pos.z) || 0) * 0.65, minZ, maxZ);
         const baseIntensity = typeof cfg.intensity === 'number' ? cfg.intensity : 1;
 
         return {
@@ -246,7 +246,8 @@ export class ApartmentLightingController {
             (scene
                 ? new LightingCore(scene, camera, renderer, {
                       target: this.studioTarget,
-                      shadowSize: 1024
+                      shadowSize: 1024,
+                      maxShadowLights: 1
                   })
                 : null);
 
@@ -257,7 +258,7 @@ export class ApartmentLightingController {
             this.zoneState[zoneId] = {
                 enabled: true,
                 intensity: 1,
-                color: firstPractical?.baseColor || '#ffc98a',
+                color: firstPractical?.baseColor || kelvinToHex(2700),
                 kelvin: null,
                 customColor: false
             };
@@ -270,11 +271,19 @@ export class ApartmentLightingController {
         this.syncZonesWithLesson = syncZonesWithLesson;
         this._zoneTransitions = [];
         this._transitionsPaused = false;
+        this._notifyDepth = 0;
+        this._pendingNotify = false;
+        this._pendingShadowInvalidation = false;
     }
 
     get isTransitioning() {
         if (this._transitionsPaused) return false;
         return this._zoneTransitions.length > 0 || Boolean(this.lightingSystem?.isTransitioning);
+    }
+
+    get isRigTransitioning() {
+        if (this._transitionsPaused) return false;
+        return Boolean(this.lightingSystem?.isTransitioning);
     }
 
     pauseTransitions() {
@@ -287,8 +296,28 @@ export class ApartmentLightingController {
         return this.isTransitioning;
     }
 
-    _notify() {
-        if (this.onChange) this.onChange();
+    _notify({ affectsShadows = false } = {}) {
+        if (this._notifyDepth > 0) {
+            this._pendingNotify = true;
+            if (affectsShadows) this._pendingShadowInvalidation = true;
+            return;
+        }
+        if (this.onChange) this.onChange({ affectsShadows });
+    }
+
+    _batchNotify(fn) {
+        this._notifyDepth++;
+        try {
+            return fn();
+        } finally {
+            this._notifyDepth--;
+            if (this._notifyDepth === 0 && this._pendingNotify) {
+                const affectsShadows = this._pendingShadowInvalidation;
+                this._pendingNotify = false;
+                this._pendingShadowInvalidation = false;
+                if (this.onChange) this.onChange({ affectsShadows });
+            }
+        }
     }
 
     _resolvePreset(lessonIdOrPreset) {
@@ -326,15 +355,19 @@ export class ApartmentLightingController {
             });
         }
 
+        const seenEmissiveMaterials = new Set();
         for (const entry of zone.emissives || []) {
             const mat = entry?.material;
-            if (!mat) continue;
+            if (!mat || seenEmissiveMaterials.has(mat)) continue;
+            seenEmissiveMaterials.add(mat);
             const keepOriginalTint =
-                entry.id === 'living-tv-screen' || entry.id === 'study-monitor-screen';
+                entry.id === 'living-tv-screen' ||
+                entry.id === 'living-laptop-screen' ||
+                entry.id === 'study-monitor-screen';
             const targetColor =
                 useBaseColors || keepOriginalTint
                     ? entry.baseColor || '#ffffff'
-                    : resolvedStateColor || entry.baseColor || '#ffc98a';
+                    : resolvedStateColor || entry.baseColor || kelvinToHex(2700);
 
             targets.push({
                 kind: 'emissive',
@@ -379,7 +412,7 @@ export class ApartmentLightingController {
 
         if (!(durationMs > 0)) {
             this._applyTargetsImmediate(targets);
-            this._notify();
+            this._notify({ affectsShadows: false });
             return;
         }
 
@@ -408,42 +441,44 @@ export class ApartmentLightingController {
             durationMs,
             entries
         });
-        this._notify();
+        this._notify({ affectsShadows: false });
     }
 
     setLesson(lessonIdOrPreset, { durationMs = this.defaultDurationMs } = {}) {
-        const preset = this._resolvePreset(lessonIdOrPreset);
-        this.currentPreset = preset;
-        this.lessonId = preset.id || this.lessonId;
+        return this._batchNotify(() => {
+            const preset = this._resolvePreset(lessonIdOrPreset);
+            this.currentPreset = preset;
+            this.lessonId = preset.id || this.lessonId;
 
-        const adapted = adaptPresetForApartment(preset, {
-            target: this.studioTarget,
-            maxRigY: this.maxRigY,
-            rigEnabled: this.rigEnabled,
-            rigIntensity: this.rigIntensity
+            const adapted = adaptPresetForApartment(preset, {
+                target: this.studioTarget,
+                maxRigY: this.maxRigY,
+                rigEnabled: this.rigEnabled,
+                rigIntensity: this.rigIntensity
+            });
+
+            if (this.lightingSystem) {
+                if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                    this.lightingSystem.transitionToPreset(adapted, durationMs);
+                } else {
+                    this.lightingSystem.loadPreset(adapted);
+                }
+            }
+
+            if (this.syncZonesWithLesson) {
+                const zoneColors = getZoneLessonColors(preset);
+                for (const zoneId of ZONE_IDS) {
+                    if (!this.zoneState[zoneId]) continue;
+                    this.zoneState[zoneId].color = zoneColors[zoneId];
+                    this.zoneState[zoneId].kelvin = null;
+                    this.zoneState[zoneId].customColor = false;
+                    this._enqueueZoneTransition(zoneId, durationMs);
+                }
+            }
+
+            this._notify({ affectsShadows: true });
+            return adapted;
         });
-
-        if (this.lightingSystem) {
-            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
-                this.lightingSystem.transitionToPreset(adapted, durationMs);
-            } else {
-                this.lightingSystem.loadPreset(adapted);
-            }
-        }
-
-        if (this.syncZonesWithLesson) {
-            const zoneColors = getZoneLessonColors(preset);
-            for (const zoneId of ZONE_IDS) {
-                if (!this.zoneState[zoneId]) continue;
-                this.zoneState[zoneId].color = zoneColors[zoneId];
-                this.zoneState[zoneId].kelvin = null;
-                this.zoneState[zoneId].customColor = false;
-                this._enqueueZoneTransition(zoneId, durationMs);
-            }
-        }
-
-        this._notify();
-        return adapted;
     }
 
     setZoneEnabled(zoneId, enabled, options = {}) {
@@ -475,6 +510,7 @@ export class ApartmentLightingController {
 
         const { durationMs = 200, _kelvin = null } =
             options && typeof options === 'object' ? options : {};
+        this.syncZonesWithLesson = false;
         const state = this.zoneState[zoneId];
         state.color = trimmed.toLowerCase();
         state.kelvin = Number.isFinite(_kelvin) ? _kelvin : null;
@@ -494,144 +530,158 @@ export class ApartmentLightingController {
 
     applyMoodPreset(moodId, options = {}) {
         if (typeof moodId !== 'string' || !Object.hasOwn(MOOD_PRESETS, moodId)) return false;
-        const mood = MOOD_PRESETS[moodId];
-        const { durationMs = this.defaultDurationMs } =
-            options && typeof options === 'object' ? options : {};
+        return this._batchNotify(() => {
+            const mood = MOOD_PRESETS[moodId];
+            const { durationMs = this.defaultDurationMs } =
+                options && typeof options === 'object' ? options : {};
 
-        this.syncZonesWithLesson = false;
-        this.rigEnabled = Boolean(mood.rigEnabled);
-        this.rigIntensity = clamp(Number(mood.rigIntensity) || 0, 0, 3);
+            const prevRigEnabled = this.rigEnabled;
+            this.syncZonesWithLesson = false;
+            this.rigEnabled = Boolean(mood.rigEnabled);
+            this.rigIntensity = clamp(Number(mood.rigIntensity) || 0, 0, 3);
 
-        const adapted = adaptPresetForApartment(this.currentPreset, {
-            target: this.studioTarget,
-            maxRigY: this.maxRigY,
-            rigEnabled: this.rigEnabled,
-            rigIntensity: this.rigIntensity
-        });
+            const adapted = adaptPresetForApartment(this.currentPreset, {
+                target: this.studioTarget,
+                maxRigY: this.maxRigY,
+                rigEnabled: this.rigEnabled,
+                rigIntensity: this.rigIntensity
+            });
 
-        if (this.lightingSystem) {
-            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
-                this.lightingSystem.transitionToPreset(adapted, durationMs);
-            } else {
-                this.lightingSystem.loadPreset(adapted);
+            if (this.lightingSystem) {
+                if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                    this.lightingSystem.transitionToPreset(adapted, durationMs);
+                } else {
+                    this.lightingSystem.loadPreset(adapted);
+                }
             }
-        }
 
-        for (const zoneId of ZONE_IDS) {
-            const state = this.zoneState[zoneId];
-            const zoneMood = mood.zones?.[zoneId];
-            if (!state || !zoneMood) continue;
-            state.enabled = Boolean(zoneMood.enabled);
-            state.intensity = clamp(Number(zoneMood.intensity) || 0, 0, 2);
-            state.kelvin = Number.isFinite(zoneMood.kelvin) ? Math.round(zoneMood.kelvin) : null;
-            state.color =
-                state.kelvin !== null ? kelvinToHex(state.kelvin) : zoneMood.color || state.color;
-            state.customColor = false;
-            this._enqueueZoneTransition(zoneId, durationMs);
-        }
+            for (const zoneId of ZONE_IDS) {
+                const state = this.zoneState[zoneId];
+                const zoneMood = mood.zones?.[zoneId];
+                if (!state || !zoneMood) continue;
+                state.enabled = Boolean(zoneMood.enabled);
+                state.intensity = clamp(Number(zoneMood.intensity) || 0, 0, 2);
+                state.kelvin = Number.isFinite(zoneMood.kelvin)
+                    ? Math.round(zoneMood.kelvin)
+                    : null;
+                state.color =
+                    state.kelvin !== null
+                        ? kelvinToHex(state.kelvin)
+                        : zoneMood.color || state.color;
+                state.customColor = false;
+                this._enqueueZoneTransition(zoneId, durationMs);
+            }
 
-        this._notify();
-        return true;
+            this._notify({ affectsShadows: prevRigEnabled !== this.rigEnabled });
+            return true;
+        });
     }
 
     applyState(snapshot, options = {}) {
         if (!snapshot || typeof snapshot !== 'object') return false;
-        const { durationMs = 0 } = options && typeof options === 'object' ? options : {};
+        return this._batchNotify(() => {
+            const { durationMs = 0 } = options && typeof options === 'object' ? options : {};
 
-        const prevLessonId = this.lessonId;
-        if (typeof snapshot.lessonId === 'string' && snapshot.lessonId.trim().length > 0) {
-            const resolved = this._resolvePreset(snapshot.lessonId);
-            if (resolved) {
-                this.currentPreset = resolved;
-                this.lessonId = resolved.id || snapshot.lessonId;
+            const prevLessonId = this.lessonId;
+            const prevRigEnabled = this.rigEnabled;
+            if (typeof snapshot.lessonId === 'string' && snapshot.lessonId.trim().length > 0) {
+                const resolved = this._resolvePreset(snapshot.lessonId);
+                if (resolved) {
+                    this.currentPreset = resolved;
+                    this.lessonId = resolved.id || snapshot.lessonId;
+                }
             }
-        }
 
-        if (typeof snapshot.syncZonesWithLesson === 'boolean') {
-            this.syncZonesWithLesson = snapshot.syncZonesWithLesson;
-        } else {
-            this.syncZonesWithLesson = false;
-        }
-
-        const nextRigEnabled =
-            typeof snapshot.rigEnabled === 'boolean'
-                ? snapshot.rigEnabled
-                : typeof snapshot.rig?.enabled === 'boolean'
-                  ? snapshot.rig.enabled
-                  : this.rigEnabled;
-        const rawRigIntensity =
-            snapshot.rigIntensity !== undefined ? snapshot.rigIntensity : snapshot.rig?.intensity;
-        const nextRigIntensity = Number.isFinite(Number(rawRigIntensity))
-            ? clamp(Number(rawRigIntensity), 0, 3)
-            : this.rigIntensity;
-
-        this.rigEnabled = Boolean(nextRigEnabled);
-        this.rigIntensity = nextRigIntensity;
-
-        if (this.lightingSystem) {
-            const lessonChanged = this.lessonId !== prevLessonId;
-            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.transitionToPreset(adapted, durationMs);
-            } else if (!lessonChanged && this._canUpdateRigInPlace()) {
-                this._applyRigIntensityInPlace();
+            if (typeof snapshot.syncZonesWithLesson === 'boolean') {
+                this.syncZonesWithLesson = snapshot.syncZonesWithLesson;
             } else {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.loadPreset(adapted);
+                this.syncZonesWithLesson = false;
             }
-        }
 
-        const incomingZones =
-            snapshot.zones && typeof snapshot.zones === 'object' ? snapshot.zones : null;
-        if (incomingZones) {
-            for (const zoneId of ZONE_IDS) {
-                if (!Object.hasOwn(incomingZones, zoneId)) continue;
-                const state = this.zoneState[zoneId];
-                const z = incomingZones[zoneId];
-                if (!state || !z || typeof z !== 'object') continue;
+            const nextRigEnabled =
+                typeof snapshot.rigEnabled === 'boolean'
+                    ? snapshot.rigEnabled
+                    : typeof snapshot.rig?.enabled === 'boolean'
+                      ? snapshot.rig.enabled
+                      : this.rigEnabled;
+            const rawRigIntensity =
+                snapshot.rigIntensity !== undefined
+                    ? snapshot.rigIntensity
+                    : snapshot.rig?.intensity;
+            const nextRigIntensity = Number.isFinite(Number(rawRigIntensity))
+                ? clamp(Number(rawRigIntensity), 0, 3)
+                : this.rigIntensity;
 
-                if (typeof z.enabled === 'boolean') {
-                    state.enabled = z.enabled;
-                }
-                if (z.intensity !== undefined && Number.isFinite(Number(z.intensity))) {
-                    state.intensity = clamp(Number(z.intensity), 0, 2);
-                }
+            this.rigEnabled = Boolean(nextRigEnabled);
+            this.rigIntensity = nextRigIntensity;
 
-                // Kelvin takes precedence over hex color (matching Unity ApartmentZoneController.Tint)
-                if (
-                    z.kelvin !== null &&
-                    z.kelvin !== undefined &&
-                    Number.isFinite(Number(z.kelvin)) &&
-                    Number(z.kelvin) > 0
-                ) {
-                    const clampedK = Math.round(clamp(Number(z.kelvin), 1800, 10000));
-                    state.kelvin = clampedK;
-                    state.color = kelvinToHex(clampedK);
-                    state.customColor = false;
+            const lessonChanged = this.lessonId !== prevLessonId;
+            if (this.lightingSystem) {
+                if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.transitionToPreset(adapted, durationMs);
+                } else if (!lessonChanged && this._canUpdateRigInPlace()) {
+                    this._applyRigIntensityInPlace();
                 } else {
-                    state.kelvin = null;
-                    if (typeof z.color === 'string' && /^#[0-9a-f]{6}$/i.test(z.color.trim())) {
-                        state.color = z.color.trim().toLowerCase();
-                        state.customColor = true;
-                    }
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.loadPreset(adapted);
                 }
-
-                this._enqueueZoneTransition(zoneId, durationMs);
             }
-        }
 
-        this._notify();
-        return true;
+            const incomingZones =
+                snapshot.zones && typeof snapshot.zones === 'object' ? snapshot.zones : null;
+            if (incomingZones) {
+                for (const zoneId of ZONE_IDS) {
+                    if (!Object.hasOwn(incomingZones, zoneId)) continue;
+                    const state = this.zoneState[zoneId];
+                    const z = incomingZones[zoneId];
+                    if (!state || !z || typeof z !== 'object') continue;
+
+                    if (typeof z.enabled === 'boolean') {
+                        state.enabled = z.enabled;
+                    }
+                    if (z.intensity !== undefined && Number.isFinite(Number(z.intensity))) {
+                        state.intensity = clamp(Number(z.intensity), 0, 2);
+                    }
+
+                    // Kelvin takes precedence over hex color (matching Unity ApartmentZoneController.Tint)
+                    if (
+                        z.kelvin !== null &&
+                        z.kelvin !== undefined &&
+                        Number.isFinite(Number(z.kelvin)) &&
+                        Number(z.kelvin) > 0
+                    ) {
+                        const clampedK = Math.round(clamp(Number(z.kelvin), 1800, 10000));
+                        state.kelvin = clampedK;
+                        state.color = kelvinToHex(clampedK);
+                        state.customColor = false;
+                    } else {
+                        state.kelvin = null;
+                        if (typeof z.color === 'string' && /^#[0-9a-f]{6}$/i.test(z.color.trim())) {
+                            state.color = z.color.trim().toLowerCase();
+                            state.customColor = true;
+                        }
+                    }
+
+                    this._enqueueZoneTransition(zoneId, durationMs);
+                }
+            }
+
+            this._notify({
+                affectsShadows: lessonChanged || prevRigEnabled !== this.rigEnabled
+            });
+            return true;
+        });
     }
 
     _resolvePresetLightKey(cfg) {
@@ -700,82 +750,100 @@ export class ApartmentLightingController {
     }
 
     setRigEnabled(enabled, { durationMs = 350 } = {}) {
-        this.rigEnabled = Boolean(enabled);
+        return this._batchNotify(() => {
+            this.rigEnabled = Boolean(enabled);
 
-        if (this.lightingSystem) {
-            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.transitionToPreset(adapted, durationMs);
-            } else if (this._canUpdateRigInPlace()) {
-                this._applyRigIntensityInPlace();
-            } else {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.loadPreset(adapted);
+            if (this.lightingSystem) {
+                if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.transitionToPreset(adapted, durationMs);
+                    // Preserve fade-out visibility until LightingCore transition completes
+                    if (!this.rigEnabled && this.lightingSystem._transitionState?.entries) {
+                        for (const entry of this.lightingSystem._transitionState.entries) {
+                            if (entry?.light && entry.fromIntensity > 0) {
+                                entry.light.visible = true;
+                            }
+                        }
+                    }
+                } else if (this._canUpdateRigInPlace()) {
+                    this._applyRigIntensityInPlace();
+                } else {
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.loadPreset(adapted);
+                }
             }
-        }
-        this._notify();
+            this._notify({ affectsShadows: true });
+        });
     }
 
     setRigIntensity(intensityScale, { durationMs = 0 } = {}) {
-        this.rigIntensity = clamp(Number(intensityScale) || 0, 0, 3);
-        if (this.lightingSystem) {
-            if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.transitionToPreset(adapted, durationMs);
-            } else if (this._canUpdateRigInPlace()) {
-                this._applyRigIntensityInPlace();
-            } else {
-                const adapted = adaptPresetForApartment(this.currentPreset, {
-                    target: this.studioTarget,
-                    maxRigY: this.maxRigY,
-                    rigEnabled: this.rigEnabled,
-                    rigIntensity: this.rigIntensity
-                });
-                this.lightingSystem.loadPreset(adapted);
+        return this._batchNotify(() => {
+            this.rigIntensity = clamp(Number(intensityScale) || 0, 0, 3);
+            if (this.lightingSystem) {
+                if (durationMs > 0 && this.lightingSystem.lights.length > 0) {
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.transitionToPreset(adapted, durationMs);
+                } else if (this._canUpdateRigInPlace()) {
+                    this._applyRigIntensityInPlace();
+                } else {
+                    const adapted = adaptPresetForApartment(this.currentPreset, {
+                        target: this.studioTarget,
+                        maxRigY: this.maxRigY,
+                        rigEnabled: this.rigEnabled,
+                        rigIntensity: this.rigIntensity
+                    });
+                    this.lightingSystem.loadPreset(adapted);
+                }
             }
-        }
-        this._notify();
+            this._notify({ affectsShadows: false });
+        });
     }
 
     setSyncZonesWithLesson(sync, { durationMs = 450 } = {}) {
-        this.syncZonesWithLesson = Boolean(sync);
-        if (this.syncZonesWithLesson) {
-            const zoneColors = getZoneLessonColors(this.currentPreset);
-            for (const zoneId of ZONE_IDS) {
-                this.zoneState[zoneId].color = zoneColors[zoneId];
-                this.zoneState[zoneId].kelvin = null;
-                this.zoneState[zoneId].customColor = false;
-                this._enqueueZoneTransition(zoneId, durationMs);
+        return this._batchNotify(() => {
+            this.syncZonesWithLesson = Boolean(sync);
+            if (this.syncZonesWithLesson) {
+                const zoneColors = getZoneLessonColors(this.currentPreset);
+                for (const zoneId of ZONE_IDS) {
+                    this.zoneState[zoneId].color = zoneColors[zoneId];
+                    this.zoneState[zoneId].kelvin = null;
+                    this.zoneState[zoneId].customColor = false;
+                    this._enqueueZoneTransition(zoneId, durationMs);
+                }
+                this._notify({ affectsShadows: false });
+            } else {
+                this.resetWarmLighting({ durationMs });
             }
-        } else {
-            this.resetWarmLighting({ durationMs });
-        }
+        });
     }
 
     resetWarmLighting({ durationMs = 450 } = {}) {
-        this.syncZonesWithLesson = false;
-        for (const zoneId of ZONE_IDS) {
-            const firstPractical = this.zones[zoneId]?.lights?.[0];
-            this.zoneState[zoneId].color = firstPractical?.baseColor || '#ffc98a';
-            this.zoneState[zoneId].kelvin = 2700;
-            this.zoneState[zoneId].customColor = false;
-            this._enqueueZoneTransition(zoneId, durationMs, { useBaseColors: true });
-        }
+        return this._batchNotify(() => {
+            this.syncZonesWithLesson = false;
+            const warmHex = kelvinToHex(2700);
+            for (const zoneId of ZONE_IDS) {
+                this.zoneState[zoneId].color = warmHex;
+                this.zoneState[zoneId].kelvin = 2700;
+                this.zoneState[zoneId].customColor = false;
+                this._enqueueZoneTransition(zoneId, durationMs, { useBaseColors: false });
+            }
+            this._notify({ affectsShadows: false });
+        });
     }
 
     update(dt) {
@@ -783,17 +851,24 @@ export class ApartmentLightingController {
         const safeDt = Math.max(Number(dt) || 0, 0);
 
         if (this.lightingSystem?.isTransitioning) {
-            this.lightingSystem.updateTransition(safeDt);
+            const stillRigTransitioning = this.lightingSystem.updateTransition(safeDt);
+            if (!stillRigTransitioning && !this.rigEnabled) {
+                for (const light of this.lightingSystem.lights || []) {
+                    if (light.intensity <= 0) light.visible = false;
+                }
+            }
         }
 
         if (this._zoneTransitions.length > 0) {
-            const remaining = [];
-            for (const tr of this._zoneTransitions) {
+            let writeIdx = 0;
+            for (let i = 0; i < this._zoneTransitions.length; i++) {
+                const tr = this._zoneTransitions[i];
                 tr.elapsedMs += safeDt * 1000;
                 const rawT = Math.min(1, tr.elapsedMs / tr.durationMs);
                 const eased = easeOutCubic(rawT);
 
-                for (const entry of tr.entries) {
+                for (let j = 0; j < tr.entries.length; j++) {
+                    const entry = tr.entries[j];
                     const nextIntensity =
                         entry.fromIntensity + (entry.toIntensity - entry.fromIntensity) * eased;
 
@@ -815,13 +890,243 @@ export class ApartmentLightingController {
                 }
 
                 if (rawT < 1) {
-                    remaining.push(tr);
+                    this._zoneTransitions[writeIdx++] = tr;
                 }
             }
-            this._zoneTransitions = remaining;
+            this._zoneTransitions.length = writeIdx;
         }
 
         return this.isTransitioning;
+    }
+
+    /**
+     * Pure photometric telemetry at the Calibration Trio / subject position from live
+     * zone & studio-rig state (Key:Fill ratio, EV contrast stops, Practical vs Rig %
+     * illuminance split, active CCT range & ΔK warm-cool spread, active lights, exposure).
+     */
+    getPhotometricTelemetry({ subjectPosition = null, exposure = null } = {}) {
+        const subject = subjectPosition ||
+            APARTMENT.calibrationSubject || { x: 1.05, y: 0.515, z: -0.2 };
+        const sx = Number(subject.x) || 0;
+        const sy = Number(subject.y) || 0;
+        const sz = Number(subject.z) || 0;
+
+        const computePunctualLux = (light) => {
+            if (!light || light.visible === false) return 0;
+            const intensity = Math.max(0, Number(light.intensity) || 0);
+            if (!(intensity > 0)) return 0;
+
+            const pos = light.position;
+            if (!pos) return intensity;
+            const dx = sx - (Number(pos.x) || 0);
+            const dy = sy - (Number(pos.y) || 0);
+            const dz = sz - (Number(pos.z) || 0);
+            const dist = Math.hypot(dx, dy, dz);
+            const decay = Number.isFinite(light.decay) ? Math.max(0, light.decay) : 2;
+            let atten = decay === 0 ? 1 : 1 / Math.pow(Math.max(0.25, dist), decay);
+
+            const maxDist = Number(light.distance) || 0;
+            if (maxDist > 0) {
+                if (dist >= maxDist) return 0;
+                const ratio = dist / maxDist;
+                const windowFactor = 1 - Math.pow(ratio, 4);
+                atten *= windowFactor * windowFactor;
+            }
+
+            if (light.isSpotLight && light.target?.position && dist > 1e-6) {
+                const tp = light.target.position;
+                const tx = (Number(tp.x) || 0) - (Number(pos.x) || 0);
+                const ty = (Number(tp.y) || 0) - (Number(pos.y) || 0);
+                const tz = (Number(tp.z) || 0) - (Number(pos.z) || 0);
+                const tLen = Math.hypot(tx, ty, tz);
+                if (tLen > 1e-6) {
+                    const cosAngle = clamp((dx * tx + dy * ty + dz * tz) / (dist * tLen), -1, 1);
+                    const outerAngle = Number.isFinite(light.angle) ? light.angle : Math.PI / 3;
+                    const penumbra = clamp(Number(light.penumbra) || 0, 0, 1);
+                    const cosOuter = Math.cos(outerAngle);
+                    const cosInner = Math.cos(outerAngle * (1 - penumbra));
+                    if (cosAngle <= cosOuter) return 0;
+                    if (cosAngle < cosInner && cosInner > cosOuter) {
+                        const t = (cosAngle - cosOuter) / (cosInner - cosOuter);
+                        atten *= t * t * (3 - 2 * t);
+                    }
+                }
+            }
+
+            return intensity * atten;
+        };
+
+        let practicalLux = 0;
+        let rigLux = 0;
+        let activeZoneLightCount = 0;
+        let activeRigLightCount = 0;
+        let enabledZoneCount = 0;
+        let shadowCastingLightCount = 0;
+
+        const rigContributions = [];
+        const allContributions = [];
+        const activeKelvins = [];
+        const zoneMetrics = {};
+
+        for (const zoneId of ZONE_IDS) {
+            const zState = this.zoneState[zoneId] || {
+                enabled: false,
+                intensity: 0,
+                color: kelvinToHex(2700),
+                kelvin: null
+            };
+            const zoneEnabled = Boolean(zState.enabled) && (Number(zState.intensity) || 0) > 0;
+            if (zoneEnabled) {
+                enabledZoneCount++;
+                if (Number.isFinite(zState.kelvin)) {
+                    activeKelvins.push(zState.kelvin);
+                }
+            }
+
+            let zLux = 0;
+            for (const entry of this.zones[zoneId]?.lights || []) {
+                const light = entry?.light;
+                if (!light) continue;
+                const isLit = light.visible !== false && (Number(light.intensity) || 0) > 0;
+                if (isLit) {
+                    activeZoneLightCount++;
+                    if (light.castShadow) shadowCastingLightCount++;
+                    const lux = computePunctualLux(light);
+                    zLux += lux;
+                    if (lux > 0) {
+                        allContributions.push({
+                            id: entry.id || light.name || zoneId,
+                            source: 'practical',
+                            type: entry.role || 'practical',
+                            lux
+                        });
+                    }
+                }
+            }
+            practicalLux += zLux;
+            zoneMetrics[zoneId] = {
+                enabled: Boolean(zState.enabled),
+                intensity: Number(zState.intensity) || 0,
+                color: zState.color || kelvinToHex(2700),
+                kelvin: Number.isFinite(zState.kelvin) ? zState.kelvin : null,
+                lux: Number(zLux.toFixed(3))
+            };
+        }
+
+        const rigLights = this.lightingSystem?.getLights?.() || [];
+        for (const light of rigLights) {
+            if (!light) continue;
+            const isLit = light.visible !== false && (Number(light.intensity) || 0) > 0;
+            if (!isLit) continue;
+            activeRigLightCount++;
+            if (light.castShadow) shadowCastingLightCount++;
+            const lux = computePunctualLux(light);
+            rigLux += lux;
+            const item = {
+                id: light.userData?.key || light.name || 'rig-light',
+                source: 'rig',
+                type: String(light.userData?.type || 'point').toLowerCase(),
+                lux
+            };
+            if (lux > 0) {
+                rigContributions.push(item);
+                allContributions.push(item);
+            }
+        }
+
+        // Count external scene shadow-casting lights (e.g. moon-light) without double-counting rig/zone lights
+        if (this.scene && typeof this.scene.traverse === 'function') {
+            let sceneShadowCasters = 0;
+            this.scene.traverse((obj) => {
+                if (obj?.isLight && obj.castShadow && obj.visible !== false) {
+                    sceneShadowCasters++;
+                }
+            });
+            shadowCastingLightCount = Math.max(shadowCastingLightCount, sceneShadowCasters);
+        }
+
+        const totalLux = practicalLux + rigLux;
+        const rigSharePct = totalLux > 1e-6 ? Number(((rigLux / totalLux) * 100).toFixed(1)) : 0;
+        const practicalSharePct = totalLux > 1e-6 ? Number((100 - rigSharePct).toFixed(1)) : 0;
+
+        // Key:Fill ratio & contrast stops (EV): mirror ChromaLab's rig-metrics convention
+        // (rig key vs rig fill when rig is active; strongest vs second-strongest practical when rig is off).
+        let keyLux = 0;
+        let fillLux = 0;
+        const rigKey = rigContributions.find((c) => c.type === 'key');
+        const rigFill =
+            rigContributions.find((c) => c !== rigKey && c.type === 'fill') ||
+            rigContributions.find((c) => c !== rigKey);
+
+        if (rigKey && rigFill) {
+            keyLux = rigKey.lux;
+            fillLux = rigFill.lux;
+        } else if (allContributions.length > 0) {
+            const sorted = [...allContributions].sort((a, b) => b.lux - a.lux);
+            keyLux = sorted[0].lux;
+            fillLux = sorted.length > 1 ? sorted[1].lux : 0;
+        }
+
+        const keyToFillRatio =
+            keyLux > 1e-6 && fillLux > 1e-6 ? Number((keyLux / fillLux).toFixed(2)) : null;
+        const contrastStopsEv =
+            keyToFillRatio !== null ? Number(Math.log2(keyToFillRatio).toFixed(2)) : null;
+
+        const minKelvin = activeKelvins.length > 0 ? Math.min(...activeKelvins) : null;
+        const maxKelvin = activeKelvins.length > 0 ? Math.max(...activeKelvins) : null;
+        const deltaKelvin = minKelvin !== null && maxKelvin !== null ? maxKelvin - minKelvin : 0;
+
+        const hasExplicitExposure =
+            exposure !== null && exposure !== undefined && Number.isFinite(Number(exposure));
+        const hasRendererExposure =
+            this.renderer?.toneMappingExposure !== null &&
+            this.renderer?.toneMappingExposure !== undefined &&
+            Number.isFinite(Number(this.renderer.toneMappingExposure));
+        const resolvedExposure = hasExplicitExposure
+            ? Number(exposure)
+            : hasRendererExposure
+              ? Number(this.renderer.toneMappingExposure)
+              : 1.15;
+
+        return {
+            subject: { x: sx, y: sy, z: sz },
+            lessonId: this.lessonId,
+            rigEnabled: this.rigEnabled,
+            rigIntensity: this.rigIntensity,
+            exposure: Number(resolvedExposure.toFixed(2)),
+            toneMapping: 'ACESFilmic',
+            keyLux: Number(keyLux.toFixed(3)),
+            fillLux: Number(fillLux.toFixed(3)),
+            keyToFillRatio,
+            contrastStopsEv,
+            practicalLux: Number(practicalLux.toFixed(3)),
+            rigLux: Number(rigLux.toFixed(3)),
+            totalLux: Number(totalLux.toFixed(3)),
+            practicalSharePct,
+            rigSharePct,
+            cctRange: {
+                min: minKelvin,
+                max: maxKelvin,
+                deltaK: deltaKelvin,
+                activeKelvins: [...activeKelvins].sort((a, b) => a - b)
+            },
+            activeLightCount: activeZoneLightCount + activeRigLightCount,
+            activeZoneLightCount,
+            activeRigLightCount,
+            enabledZoneCount,
+            shadowCastingLightCount,
+            zones: zoneMetrics
+        };
+    }
+
+    dispose() {
+        this._zoneTransitions.length = 0;
+        this._transitionsPaused = false;
+        this._notifyDepth = 0;
+        this._pendingNotify = false;
+        this._pendingShadowInvalidation = false;
+        this.lightingSystem?.dispose?.();
+        this.onChange = null;
     }
 
     getState() {

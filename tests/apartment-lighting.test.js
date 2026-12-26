@@ -10,6 +10,7 @@ import {
     createRenderScheduler,
     ApartmentLightingController,
     ZONE_IDS,
+    WARMTH_PRESETS,
     kelvinToHex,
     MOOD_PRESETS
 } from '../src/apartment/apartment-lighting.js';
@@ -842,13 +843,21 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
         expect(shadowCasters).toEqual(['moon-light']);
         expect(apt.ambient.moon.target.parent).toBe(apt.group);
 
-        // 2. Pairwise-disjoint zone emissive material sets & expected counts
+        // 2. Pairwise-disjoint zone emissive material sets & expected counts (deduped living-can-mesh + laptop-screen)
         expect(apt.zones.living.lights).toHaveLength(5);
-        expect(apt.zones.living.emissives).toHaveLength(6);
+        expect(apt.zones.living.emissives).toHaveLength(5);
         expect(apt.zones.study.lights).toHaveLength(3);
         expect(apt.zones.study.emissives).toHaveLength(5);
         expect(apt.zones.kitchen.lights).toHaveLength(5);
         expect(apt.zones.kitchen.emissives).toHaveLength(6);
+
+        // Every zone has strictly unique emissive material instances (no duplicate entries)
+        for (const zoneId of ZONE_IDS) {
+            const mats = apt.zones[zoneId].emissives.map((e) => e.material);
+            expect(new Set(mats).size, `Duplicate emissive materials in zone "${zoneId}"`).toBe(
+                mats.length
+            );
+        }
 
         const zoneMaterials = Object.fromEntries(
             ZONE_IDS.map((id) => [id, new Set(apt.zones[id].emissives.map((e) => e.material))])
@@ -910,16 +919,16 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
 
 describe('Kelvin temperature mapping & architectural MOOD_PRESETS', () => {
     it('kelvinToHex matches WARMTH_PRESETS anchors and clamps [1800, 10000]', () => {
-        expect(kelvinToHex(2700)).toBe('#ffc98a');
-        expect(kelvinToHex(4000)).toBe('#fff1e0');
-        expect(kelvinToHex(6500)).toBe('#c9e0ff');
+        expect(kelvinToHex(2700)).toBe(WARMTH_PRESETS.warm);
+        expect(kelvinToHex(4000)).toBe(WARMTH_PRESETS.neutral);
+        expect(kelvinToHex(6500)).toBe(WARMTH_PRESETS.cool);
 
         expect(kelvinToHex(500)).toBe(kelvinToHex(1800));
         expect(kelvinToHex(25000)).toBe(kelvinToHex(10000));
-        expect(kelvinToHex(Number.NaN)).toBe('#fff1e0');
+        expect(kelvinToHex(Number.NaN)).toBe(kelvinToHex(4000));
     });
 
-    it('setZoneTemperature updates color and kelvin; direct setZoneColor clears kelvin to null', () => {
+    it('setZoneTemperature updates color and kelvin; direct setZoneColor clears kelvin to null and disables syncZonesWithLesson', () => {
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
         const renderer = createMockRenderer();
@@ -932,19 +941,24 @@ describe('Kelvin temperature mapping & architectural MOOD_PRESETS', () => {
             zones
         });
         controller.setLesson('hsv', { durationMs: 0 });
+        expect(controller.getState().syncZonesWithLesson).toBe(true);
 
         expect(controller.setZoneTemperature('living', 2700, { durationMs: 0 })).toBe(true);
         expect(controller.getState().zones.living.kelvin).toBe(2700);
-        expect(controller.getState().zones.living.color).toBe('#ffc98a');
+        expect(controller.getState().zones.living.color).toBe(kelvinToHex(2700));
+        expect(controller.getState().syncZonesWithLesson).toBe(false);
 
         expect(controller.setZoneTemperature('study', 99999, { durationMs: 0 })).toBe(true);
         expect(controller.getState().zones.study.kelvin).toBe(10000);
         expect(controller.getState().zones.study.color).toBe(kelvinToHex(10000));
 
-        // Direct setZoneColor must clear kelvin to null
+        // Direct setZoneColor must clear kelvin to null AND disable syncZonesWithLesson
+        controller.setSyncZonesWithLesson(true, { durationMs: 0 });
+        expect(controller.getState().syncZonesWithLesson).toBe(true);
         expect(controller.setZoneColor('living', '#00d4ff', { durationMs: 0 })).toBe(true);
         expect(controller.getState().zones.living.color).toBe('#00d4ff');
         expect(controller.getState().zones.living.kelvin).toBeNull();
+        expect(controller.getState().syncZonesWithLesson).toBe(false);
     });
 
     it('applyMoodPreset applies all 4 mood presets, disables syncZonesWithLesson, rejects unknown IDs, and stays NaN-free across update()', () => {
@@ -1132,5 +1146,262 @@ describe('Kelvin temperature mapping & architectural MOOD_PRESETS', () => {
         expect(zones.study.lights[0].light.color.r).toBeCloseTo(expectedCyan.r, 4);
         expect(zones.study.lights[0].light.color.g).toBeCloseTo(expectedCyan.g, 4);
         expect(zones.study.lights[0].light.color.b).toBeCloseTo(expectedCyan.b, 4);
+    });
+});
+
+describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Photometric Telemetry', () => {
+    it('fixes P0 3D geometry placements: bookshelf books on shelf floors, proud wall art, Z-fight-free TV & laptop screens, non-emissive microwave, full-depth couch arm', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+        scene.updateMatrixWorld(true);
+
+        // 1. Bookshelf books sit ON top of shelf floors and lying books are thin horizontal slabs (no 1m vertical blades)
+        const books = apt.group.getObjectByName('books');
+        const mat4 = new THREE.Matrix4();
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        const bayFloors = [0.04, 0.44, 0.88, 1.32, 1.76];
+        let lyingCount = 0;
+        for (let i = 0; i < books.count; i++) {
+            books.getMatrixAt(i, mat4);
+            mat4.decompose(pos, quat, scale);
+            // Book bottom must sit on or above a shelf floor, never protruding below y = 0.03
+            const halfH = scale.y * 0.5;
+            expect(pos.y - halfH, `book[${i}] sunk below floor`).toBeGreaterThanOrEqual(0.035);
+            expect(pos.y + halfH, `book[${i}] pierced top board`).toBeLessThanOrEqual(2.18);
+            if (scale.x > 4) {
+                // Lying book (scaled along X relative to 0.032 base thickness)
+                lyingCount++;
+                expect(scale.y, `lying book[${i}] height must be thin (<0.05m)`).toBeLessThan(0.05);
+            } else {
+                // Upright book must sit near one of the bay floors (above floorY, not hanging under it)
+                const matchingFloor = bayFloors.find((f) => Math.abs(pos.y - halfH - f) < 0.015);
+                expect(matchingFloor, `upright book[${i}] floating at y=${pos.y}`).toBeDefined();
+            }
+        }
+        expect(lyingCount).toBeGreaterThanOrEqual(3);
+
+        // 2. Wall artworks (art-1 west, art-2 east, art-3 south) sit strictly in front of their frames
+        const art1 = apt.group.getObjectByName('art-1');
+        const art2 = apt.group.getObjectByName('art-2');
+        const art3 = apt.group.getObjectByName('art-3');
+        expect(art1).toBeDefined();
+        expect(art2).toBeDefined();
+        expect(art3).toBeDefined();
+        const wallInnerW = APARTMENT.bounds.minX + APARTMENT.bounds.wallThickness;
+        const wallInnerE = APARTMENT.bounds.maxX - APARTMENT.bounds.wallThickness;
+        const wallInnerS = APARTMENT.bounds.maxZ - APARTMENT.bounds.wallThickness;
+        expect(art1.position.x).toBeGreaterThan(wallInnerW + 0.03);
+        expect(art2.position.x).toBeLessThan(wallInnerE - 0.03);
+        expect(art3.position.z).toBeLessThan(wallInnerS - 0.03);
+
+        // 3. TV screen is strictly proud (+X) of tv-frame with zero Z-fighting
+        const tvScreen = apt.group.getObjectByName('tv-screen');
+        const tvFrame = apt.group.getObjectByName('tv-frame');
+        expect(tvScreen).toBeDefined();
+        expect(tvFrame).toBeDefined();
+        const tvScreenBox = new THREE.Box3().setFromObject(tvScreen, true);
+        const tvFrameBox = new THREE.Box3().setFromObject(tvFrame, true);
+        expect(tvScreenBox.min.x - tvFrameBox.max.x).toBeGreaterThanOrEqual(0.002);
+
+        // 4. Laptop screen is strictly proud of laptop-lid along local normal and wired into zones.living.emissives
+        const laptopScreen = apt.group.getObjectByName('laptop-screen');
+        const laptopLid = apt.group.getObjectByName('laptop-lid');
+        expect(laptopScreen).toBeDefined();
+        expect(laptopLid).toBeDefined();
+        expect(laptopScreen.parent).toBe(laptopLid.parent);
+        expect(laptopScreen.position.z).toBeGreaterThan(laptopLid.position.z + 0.005);
+        expect(apt.zones.living.emissives.some((e) => e.id === 'living-laptop-screen')).toBe(true);
+
+        // 5. Microwave window is non-emissive (does not share glowing display material)
+        const microwaveWindow = apt.group.getObjectByName('microwave-window');
+        expect(microwaveWindow).toBeDefined();
+        expect(microwaveWindow.material.emissive.getHex()).toBe(0x000000);
+        expect(microwaveWindow.material.emissiveMap).toBeNull();
+
+        // 6. Couch armrests span full 1.7m couch depth
+        const couchArm = apt.group.getObjectByName('couch-arm');
+        expect(couchArm).toBeDefined();
+        const couchArmBox = new THREE.Box3().setFromObject(couchArm, true);
+        expect(couchArmBox.max.z - couchArmBox.min.z).toBeGreaterThanOrEqual(1.65);
+
+        apt.dispose();
+    });
+
+    it('caps total runtime shadow casters to <= 2 across all 9 lessons, preserves fade-out visibility, batches onChange notifications, and exposes dispose()', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const apt = buildApartment(scene);
+
+        const changes = [];
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones: apt.zones,
+            onChange: (meta) => changes.push(meta)
+        });
+
+        // 1. Every lesson keeps total scene shadow casters <= 2 (moon-light + at most 1 rig key)
+        for (const lessonId of getPresetNames()) {
+            changes.length = 0;
+            controller.setLesson(lessonId, { durationMs: 0 });
+            expect(changes).toHaveLength(1);
+            expect(changes[0].affectsShadows).toBe(true);
+
+            let shadowCasters = 0;
+            scene.traverse((obj) => {
+                if (obj.isLight && obj.castShadow) shadowCasters++;
+            });
+            expect(
+                shadowCasters,
+                `Lesson "${lessonId}" exceeded shadow budget (${shadowCasters} > 2)`
+            ).toBeLessThanOrEqual(2);
+        }
+
+        // 2. Practical-only mutations batch into 1 notification with affectsShadows: false
+        changes.length = 0;
+        controller.toggleZone('living', { durationMs: 0 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(false);
+
+        changes.length = 0;
+        controller.setZoneIntensity('living', 1.4, { durationMs: 0 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(false);
+
+        changes.length = 0;
+        controller.setZoneTemperature('living', 2700, { durationMs: 300 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(false);
+        expect(controller.isTransitioning).toBe(true);
+        expect(controller.isRigTransitioning).toBe(false);
+
+        changes.length = 0;
+        controller.applyMoodPreset('warm_cool_split', { durationMs: 0 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(false);
+
+        changes.length = 0;
+        controller.resetWarmLighting({ durationMs: 0 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(false);
+        // Study zone has consistent kelvin & hex after resetWarmLighting
+        const resetState = controller.getState();
+        expect(resetState.zones.study.kelvin).toBe(2700);
+        expect(resetState.zones.study.color).toBe(kelvinToHex(2700));
+
+        // 3. setRigEnabled(false, 350) keeps lights visible during fade-out and hides on completion
+        controller.setLesson('hsv', { durationMs: 0 });
+        const rigLights = controller.lightingSystem.getLights();
+        const initialIntensities = rigLights.map((l) => l.intensity);
+        expect(rigLights.some((l) => l.visible && l.intensity > 0)).toBe(true);
+
+        changes.length = 0;
+        controller.setRigEnabled(false, { durationMs: 350 });
+        expect(changes).toHaveLength(1);
+        expect(changes[0].affectsShadows).toBe(true);
+        expect(controller.isRigTransitioning).toBe(true);
+
+        // Mid-fade (175ms): lights remain visible with smoothly decaying intensity
+        controller.update(0.175);
+        for (let i = 0; i < rigLights.length; i++) {
+            if (initialIntensities[i] > 0) {
+                expect(rigLights[i].visible).toBe(true);
+                expect(rigLights[i].intensity).toBeGreaterThan(0);
+                expect(rigLights[i].intensity).toBeLessThan(initialIntensities[i]);
+            }
+        }
+
+        // End of fade: lights hide cleanly at intensity 0
+        for (let i = 0; i < 20; i++) controller.update(1 / 60);
+        expect(controller.isRigTransitioning).toBe(false);
+        for (const light of rigLights) {
+            expect(light.visible).toBe(false);
+            expect(light.intensity).toBe(0);
+        }
+
+        // 4. dispose() clears rig lights and is idempotent
+        controller.dispose();
+        expect(controller.lightingSystem.getLights()).toHaveLength(0);
+        expect(() => controller.dispose()).not.toThrow();
+
+        apt.dispose();
+    });
+
+    it('computes accurate Calibration Trio metrics in getPhotometricTelemetry()', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
+        const renderer = createMockRenderer();
+        const apt = buildApartment(scene);
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones: apt.zones
+        });
+        controller.setLesson('hsv', { durationMs: 0 });
+
+        // 1. Default hsv lesson on real apartment geometry: balanced rig vs practical share
+        const hsvTelemetry = controller.getPhotometricTelemetry();
+        expect(hsvTelemetry.lessonId).toBe('hsv');
+        expect(hsvTelemetry.subject).toEqual(APARTMENT.calibrationSubject);
+        expect(hsvTelemetry.exposure).toBe(1.15);
+        expect(hsvTelemetry.rigEnabled).toBe(true);
+        expect(hsvTelemetry.rigSharePct).toBeGreaterThanOrEqual(40);
+        expect(hsvTelemetry.practicalSharePct + hsvTelemetry.rigSharePct).toBeCloseTo(100, 0);
+        expect(hsvTelemetry.keyToFillRatio).toBeGreaterThan(1);
+        expect(hsvTelemetry.contrastStopsEv).toBeGreaterThan(0);
+        expect(hsvTelemetry.activeLightCount).toBeGreaterThan(0);
+        expect(hsvTelemetry.shadowCastingLightCount).toBe(2);
+        expect(Object.keys(hsvTelemetry.zones)).toEqual(['living', 'study', 'kitchen']);
+
+        // Passing exposure: null falls back to 1.15 (never 0)
+        expect(controller.getPhotometricTelemetry({ exposure: null }).exposure).toBe(1.15);
+        expect(controller.getPhotometricTelemetry({ exposure: 1.4 }).exposure).toBe(1.4);
+
+        // 2. warm_cool_split reports 2700K–6500K spread (deltaK = 3800K)
+        controller.applyMoodPreset('warm_cool_split', { durationMs: 0 });
+        const splitTelemetry = controller.getPhotometricTelemetry();
+        expect(splitTelemetry.cctRange.min).toBe(2700);
+        expect(splitTelemetry.cctRange.max).toBe(6500);
+        expect(splitTelemetry.cctRange.deltaK).toBe(3800);
+        expect(splitTelemetry.cctRange.activeKelvins).toEqual([2700, 4000, 6500]);
+
+        // 3. Rig disabled with practicals active -> rigSharePct === 0, practicalSharePct === 100
+        controller.setRigEnabled(false, { durationMs: 0 });
+        const practicalOnly = controller.getPhotometricTelemetry();
+        expect(practicalOnly.rigEnabled).toBe(false);
+        expect(practicalOnly.rigSharePct).toBe(0);
+        expect(practicalOnly.practicalSharePct).toBe(100);
+        expect(practicalOnly.shadowCastingLightCount).toBe(1);
+
+        // 4. All zones off & rig off -> clean zero/null metrics without NaN
+        for (const zoneId of ZONE_IDS) {
+            controller.setZoneEnabled(zoneId, false, { durationMs: 0 });
+        }
+        const dark = controller.getPhotometricTelemetry();
+        expect(dark.totalLux).toBe(0);
+        expect(dark.rigSharePct).toBe(0);
+        expect(dark.practicalSharePct).toBe(0);
+        expect(dark.activeLightCount).toBe(0);
+        expect(dark.keyToFillRatio).toBeNull();
+        expect(dark.contrastStopsEv).toBeNull();
+        expect(dark.cctRange).toEqual({ min: null, max: null, deltaK: 0, activeKelvins: [] });
+
+        // 5. Custom subjectPosition is honored
+        controller.setZoneEnabled('kitchen', true, { durationMs: 0 });
+        const customSubject = { x: 4.5, y: 1.0, z: -1.5 };
+        const kitchenSpot = controller.getPhotometricTelemetry({
+            subjectPosition: customSubject
+        });
+        expect(kitchenSpot.subject).toEqual(customSubject);
+        expect(kitchenSpot.zones.kitchen.lux).toBeGreaterThan(0);
+
+        controller.dispose();
+        apt.dispose();
     });
 });

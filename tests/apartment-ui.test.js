@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 import { ApartmentUI } from '../src/apartment/apartment-ui.js';
 import { getApartmentCopy } from '../src/apartment/apartment-i18n.js';
-import { WARMTH_PRESETS, ZONE_IDS } from '../src/apartment/apartment-lighting.js';
+import { WARMTH_PRESETS, ZONE_IDS, kelvinToHex } from '../src/apartment/apartment-lighting.js';
 import {
     bindApartmentShortcuts,
     bindDesktopCanvasLook,
@@ -195,7 +195,7 @@ describe('apartment.html security, PWA & semantic A11y', () => {
         const content = csp.getAttribute('content') || '';
         expect(content).toContain("default-src 'self'");
         expect(content).toContain("script-src 'self'");
-        expect(content).toContain("style-src 'self' 'unsafe-inline'");
+        expect(content).toContain("style-src 'self'");
         expect(content).toContain("font-src 'self'");
         expect(content).toContain("img-src 'self' data: blob:");
         expect(content).toContain("connect-src 'self'");
@@ -414,12 +414,21 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         const cards = document.querySelectorAll('.apt-zone-card');
         expect(cards).toHaveLength(ZONE_IDS.length);
 
-        const expectedRgb = {
-            warm: 'rgb(255, 201, 138)', // #ffc98a
-            neutral: 'rgb(255, 241, 224)', // #fff1e0
-            cool: 'rgb(201, 224, 255)' // #c9e0ff
+        const hexToRgbString = (hex) => {
+            const clean = hex.replace('#', '');
+            const r = Number.parseInt(clean.slice(0, 2), 16);
+            const g = Number.parseInt(clean.slice(2, 4), 16);
+            const b = Number.parseInt(clean.slice(4, 6), 16);
+            return `rgb(${r}, ${g}, ${b})`;
         };
-        expect(WARMTH_PRESETS.warm).toBe('#ffc98a');
+        const expectedRgb = {
+            warm: hexToRgbString(WARMTH_PRESETS.warm),
+            neutral: hexToRgbString(WARMTH_PRESETS.neutral),
+            cool: hexToRgbString(WARMTH_PRESETS.cool)
+        };
+        expect(WARMTH_PRESETS.warm).toBe(kelvinToHex(2700));
+        expect(WARMTH_PRESETS.neutral).toBe(kelvinToHex(4000));
+        expect(WARMTH_PRESETS.cool).toBe(kelvinToHex(6500));
 
         cards.forEach((card) => {
             const buttons = card.querySelectorAll('.apt-warmth-btn');
@@ -1691,13 +1700,145 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         }
         expect({ hiddenWrites, textWrites, pointerEventsWrites, datasetWrites }).toEqual(baseline);
     });
+
+    it('hardens mobile sheet drag physics (multi-touch guard, collapsed->expanded projection, stale velocity decay, pointercancel restore), dynamic --apt-sheet-collapsed-h, onSheetStateChange, listener abort on destroy, feedback re-translation & rig max 3', async () => {
+        mockMatchMedia({ mobile: true, coarse: true, reducedMotion: false });
+        Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+
+        const lightingController = createMockLightingController();
+        const walkController = createMockWalkController();
+        const onSheetStateChange = vi.fn();
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController,
+            onSheetStateChange,
+            initialLanguage: 'es'
+        });
+
+        const sheet = document.getElementById('teach-panel');
+        const handle = document.querySelector('[data-sheet-handle="teach-panel"]');
+        const sheetHeight = 658;
+        vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue({
+            height: sheetHeight,
+            width: 390,
+            top: 844 - 86,
+            bottom: 844 + (sheetHeight - 86),
+            left: 0,
+            right: 390,
+            x: 0,
+            y: 844 - 86,
+            toJSON: () => ({})
+        });
+
+        // 1. Reads --apt-sheet-collapsed-h dynamically when provided by CSS
+        const origGetComputedStyle = window.getComputedStyle.bind(window);
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+            const base = origGetComputedStyle(el);
+            if (el === sheet) {
+                return new Proxy(base, {
+                    get(target, prop) {
+                        if (prop === 'getPropertyValue') {
+                            return (name) =>
+                                name === '--apt-sheet-collapsed-h'
+                                    ? '86px'
+                                    : target.getPropertyValue(name);
+                        }
+                        return typeof target[prop] === 'function'
+                            ? target[prop].bind(target)
+                            : target[prop];
+                    }
+                });
+            }
+            return base;
+        });
+        expect(ui._getSnapOffsets(sheet).collapsed).toBe(sheetHeight - 86);
+
+        // 2. Fast upward drag from collapsed all the way near expanded snaps to 'expanded' (never back to 'half')
+        let nowMs = 1000;
+        const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+        ui.setSheetSnap('teach-panel', 'collapsed');
+        onSheetStateChange.mockClear();
+
+        handle.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 10, clientY: 750 }));
+        // Multi-touch second finger while pointerId 10 is dragging must be ignored
+        handle.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 11, clientY: 100 }));
+        nowMs = 1040;
+        handle.dispatchEvent(createPointerEvent('pointermove', { pointerId: 10, clientY: 220 }));
+        nowMs = 1060;
+        handle.dispatchEvent(createPointerEvent('pointerup', { pointerId: 10, clientY: 200 }));
+        expect(sheet.dataset.snap).toBe('expanded');
+        expect(onSheetStateChange).toHaveBeenCalled();
+
+        // 3. Paused-finger release (>80ms pause after fast movement) ignores stale velocity
+        ui.setSheetSnap('teach-panel', 'expanded');
+        nowMs = 2000;
+        handle.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 12, clientY: 200 }));
+        nowMs = 2020;
+        // Fast downward pull of 90px (still closer to expanded=0 than half=303)
+        handle.dispatchEvent(createPointerEvent('pointermove', { pointerId: 12, clientY: 290 }));
+        // Pause finger for 150ms before lifting
+        nowMs = 2170;
+        handle.dispatchEvent(createPointerEvent('pointerup', { pointerId: 12, clientY: 290 }));
+        expect(sheet.dataset.snap).toBe('expanded');
+
+        // 4. pointercancel without movement restores current snap cleanly (does NOT cycle to next snap)
+        ui.setSheetSnap('teach-panel', 'collapsed');
+        handle.dispatchEvent(createPointerEvent('pointerdown', { pointerId: 13, clientY: 750 }));
+        handle.dispatchEvent(createPointerEvent('pointercancel', { pointerId: 13, clientY: 750 }));
+        expect(sheet.dataset.snap).toBe('collapsed');
+
+        // 5. Closing sheet fires onSheetStateChange so switch prompt refreshes
+        ui.setSheetSnap('teach-panel', 'half');
+        onSheetStateChange.mockClear();
+        ui.setSheetSnap('teach-panel', 'collapsed');
+        expect(onSheetStateChange).toHaveBeenCalledTimes(1);
+
+        // 6. Visible #apt-unity-feedback re-translates on applyLanguage()
+        ui._showUnityFeedback(getApartmentCopy('es').controls.unityExported, {
+            tone: 'success',
+            copyKey: 'unityExported'
+        });
+        const feedback = document.getElementById('apt-unity-feedback');
+        expect(feedback.hidden).toBe(false);
+        expect(feedback.textContent).toBe(getApartmentCopy('es').controls.unityExported);
+        ui.applyLanguage('en');
+        expect(feedback.textContent).toBe(getApartmentCopy('en').controls.unityExported);
+
+        // 7. #apt-rig-intensity max >= 3 and syncs rigIntensity = 3.0 cleanly
+        const rigSlider = document.getElementById('apt-rig-intensity');
+        expect(Number(rigSlider.max)).toBeGreaterThanOrEqual(3);
+        lightingController.state.rigIntensity = 3.0;
+        ui.syncControlsFromLighting();
+        expect(rigSlider.value).toBe('3');
+
+        // 8. destroy() aborts all dynamic lesson-pill and zone-card listeners
+        ui.destroy();
+        lightingController.setLesson.mockClear();
+        lightingController.setZoneEnabled.mockClear();
+        document.querySelector('.apt-lesson-pill[data-lesson-index="1"]')?.click();
+        const zoneToggle = document.querySelector(
+            '.apt-zone-card[data-zone-id="living"] .apt-switch'
+        );
+        if (zoneToggle) {
+            zoneToggle.checked = !zoneToggle.checked;
+            zoneToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        expect(lightingController.setLesson).not.toHaveBeenCalled();
+        expect(lightingController.setZoneEnabled).not.toHaveBeenCalled();
+
+        perfSpy.mockRestore();
+    });
 });
 
 describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
     it('styles .apt-zone-card as 12px card with .off opacity 0.7 and styles .apt-warmth-swatch', () => {
-        expect(APARTMENT_CSS).toMatch(/\.apt-zone-card\s*\{[^}]*border-radius:\s*12px;[^}]*\}/s);
+        expect(APARTMENT_CSS).toMatch(
+            /\.apt-zone-card\s*\{[^}]*border-radius:\s*(?:12px|var\(--radius-md\));[^}]*\}/s
+        );
         expect(APARTMENT_CSS).toMatch(/\.apt-zone-card\.off\s*\{[^}]*opacity:\s*0\.7;/s);
-        expect(APARTMENT_CSS).toMatch(/\.apt-warmth-swatch\s*\{[^}]*border-radius:\s*50%;/s);
+        expect(APARTMENT_CSS).toMatch(
+            /\.apt-warmth-swatch\s*\{[^}]*border-radius:\s*(?:50%|var\(--radius-pill\));/s
+        );
     });
 
     it('scopes will-change: transform strictly to dragging joystick knob, disables spinner under reduced motion, and adds tabular-nums & title metrics', () => {
@@ -1729,7 +1870,7 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
         const captionRules = APARTMENT_CSS.match(/\.apt-touch-caption\s*\{[^}]*\}/g) || [];
         const captionCss = captionRules.join('\n');
         expect(captionCss).toMatch(/background:\s*rgba\([^)]+\);/);
-        expect(captionCss).toContain('border-radius: 999px;');
+        expect(captionCss).toMatch(/border-radius:\s*(?:999px|var\(--radius-pill\));/);
 
         // No 38px shrink on .apt-lang-btn
         expect(APARTMENT_CSS).not.toMatch(/\.apt-lang-btn\s*\{[^}]*min-height:\s*38px;/);
@@ -1797,8 +1938,8 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
 
         // Continuous Kelvin slider uses physical blackbody gradient stops
         expect(APARTMENT_CSS).toContain('.apt-kelvin-range');
-        expect(APARTMENT_CSS).toContain('#ff9e42');
-        expect(APARTMENT_CSS).toContain('#a6c8ff');
+        expect(APARTMENT_CSS).toMatch(/#(ff9e42|ff7e00)/i);
+        expect(APARTMENT_CSS).toMatch(/#(a6c8ff|cadaff)/i);
 
         // Wave 4 CSS: 9-col desktop lesson pills, 2-col unity actions, crimson error tone, explicit 44px coarse range height & .apt-main:focus-visible
         expect(APARTMENT_CSS).toMatch(

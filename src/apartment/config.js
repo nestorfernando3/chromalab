@@ -37,7 +37,7 @@ export const APARTMENT = {
     viewpoints: {
         spawn: { x: -4.55, z: 1.7, yaw: 0, pitch: 0 },
         living: { x: -1.1, z: 1.6, yaw: -0.45, pitch: -0.08 },
-        study: { x: -3.6, z: -2.0, yaw: -2.35, pitch: -0.1 },
+        study: { x: -3.72, z: -2.06, yaw: -2.35, pitch: -0.1 },
         kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 },
         calibration: { x: 0.15, z: 0.15, yaw: -0.35, pitch: -0.86 }
     },
@@ -86,12 +86,12 @@ export const APARTMENT = {
     furniture: {
         tvConsole: { box: { minX: -5.95, maxX: -5.35, minZ: -1.15, maxZ: 1.15 }, height: 0.55 },
         couch: { box: { minX: 1.85, maxX: 3.55, minZ: -0.65, maxZ: 1.15 }, height: 0.85 },
-        armchair: { box: { minX: 3.05, maxX: 3.65, minZ: -2.72, maxZ: -2.12 }, height: 0.8 },
+        armchair: { box: { minX: 1.94, maxX: 3.1, minZ: -3.29, maxZ: -2.15 }, height: 0.8 },
         coffeeTable: { box: { minX: 0.55, maxX: 1.55, minZ: -0.35, maxZ: 0.95 }, height: 0.42 },
         rug: { box: { minX: -0.65, maxX: 2.75, minZ: -0.9, maxZ: 1.5 }, collider: false },
         bookshelf: { box: { minX: 1.9, maxX: 4.6, minZ: -4.25, maxZ: -3.9 }, height: 2.3 },
         desk: { box: { minX: -5.75, maxX: -4.35, minZ: -3.95, maxZ: -3.35 }, height: 0.74 },
-        deskChair: { box: { minX: -5.35, maxX: -4.85, minZ: -3.05, maxZ: -2.65 }, height: 0.95 },
+        deskChair: { box: { minX: -5.36, maxX: -4.84, minZ: -3.14, maxZ: -2.56 }, height: 0.95 },
         kitchenCounter: { box: { minX: 5.38, maxX: 6.0, minZ: -4.25, maxZ: 0.9 }, height: 0.9 },
         fridge: { box: { minX: 5.5, maxX: 6.0, minZ: 1.5, maxZ: 2.35 }, height: 2.05 },
         island: { box: { minX: 3.75, maxX: 4.95, minZ: -2.05, maxZ: -1.15 }, height: 0.92 },
@@ -99,9 +99,9 @@ export const APARTMENT = {
         stoolB: { box: { minX: 3.15, maxX: 3.55, minZ: -1.5, maxZ: -1.1 }, height: 0.66 },
         sofaTable: { box: { minX: 3.95, maxX: 5.15, minZ: -0.9, maxZ: -0.3 }, height: 0.68 },
         sideTable: { box: { minX: 1.35, maxX: 1.85, minZ: -3.75, maxZ: -3.15 }, height: 0.62 },
-        whiteboard: { box: { minX: -3.5, maxX: -1.7, minZ: -1.35, maxZ: -0.85 }, height: 1.95 },
+        whiteboard: { box: { minX: -3.48, maxX: -1.72, minZ: -1.74, maxZ: -0.46 }, height: 1.95 },
         floorLamp: { box: { minX: -1.65, maxX: -1.25, minZ: -3.1, maxZ: -2.7 }, height: 1.75 },
-        plant: { box: { minX: 5.05, maxX: 5.65, minZ: 3.25, maxZ: 3.85 }, height: 1.7 }
+        plant: { box: { minX: 4.86, maxX: 5.84, minZ: 3.11, maxZ: 3.99 }, height: 1.7 }
     },
 
     // ── Iluminación base (parte 1): cálidas prácticas + luna por las ventanas ──
@@ -126,7 +126,10 @@ export const APARTMENT = {
     },
 
     // Punto focal del rig de estudio en la sala de estar (interior de bounds)
-    studioFocal: { x: 1.5, y: 0.9, z: 0.2 }
+    studioFocal: { x: 1.5, y: 0.9, z: 0.2 },
+
+    // Punto central del trío de calibración cromática sobre la mesa de centro
+    calibrationSubject: { x: 1.05, y: 0.515, z: -0.2 }
 };
 
 /**

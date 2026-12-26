@@ -25,6 +25,11 @@ public class ApartmentZoneController : MonoBehaviour {
         [NonSerialized] internal Color[] baseEmitterColors;
         [NonSerialized] internal bool[] preserveEmitterTint;
         [NonSerialized] internal Color[] currentEmissionColors;
+        [NonSerialized] internal bool converged;
+        [NonSerialized] internal bool lastTargetEnabled;
+        [NonSerialized] internal float lastTargetIntensity;
+        [NonSerialized] internal int lastTargetKelvin;
+        [NonSerialized] internal string lastTargetColor;
     }
 
     public Zone[] zones;
@@ -32,17 +37,12 @@ public class ApartmentZoneController : MonoBehaviour {
     public FirstPersonWalkController walker;
     public string lessonId = "hsv";
 
-    static readonly int[] temperatures = { 1800, 2700, 4000, 6500, 10000 };
-    static readonly Color32[] anchors = {
-        new Color32(255, 158, 66, 255),
-        new Color32(255, 201, 138, 255),
-        new Color32(255, 241, 224, 255),
-        new Color32(201, 224, 255, 255),
-        new Color32(166, 200, 255, 255)
-    };
+    public const int MinKelvin = 1800;
+    public const int MaxKelvin = 10000;
     public const int MaxPresetBytes = 65536;
     public const int MaxJsonDepth = 16;
     public const int MaxLessonIdLength = 64;
+    const float ConvergenceEps = 0.001f;
 
     static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
     static readonly Regex HexColorRegex = new Regex("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled);
@@ -62,16 +62,27 @@ public class ApartmentZoneController : MonoBehaviour {
 
     MaterialPropertyBlock mpb;
 
+    /// <summary>
+    /// D65-referenced Planckian blackbody curve [1800K..10000K] matching ChromaLab
+    /// src/utils/color-core.js kelvinToRgb/kelvinToHex 1:1 (max(R,G,B) == 255, zero flux dip).
+    /// </summary>
     public static Color KelvinToColor(int k) {
-        int clamped = Mathf.Clamp(k, temperatures[0], temperatures[temperatures.Length - 1]);
-        for (int i = 1; i < temperatures.Length; i++)
-            if (clamped <= temperatures[i])
-                return Color.Lerp(
-                    anchors[i - 1],
-                    anchors[i],
-                    Mathf.InverseLerp(temperatures[i - 1], temperatures[i], clamped)
-                );
-        return anchors[anchors.Length - 1];
+        double clamped = Mathf.Clamp(k, MinKelvin, MaxKelvin);
+        double t = clamped / 100.0;
+        double r, g, b;
+        if (t <= 66.0) {
+            r = 255.0;
+            g = 99.4708025861 * Math.Log(t) - 161.1195681661;
+            b = t <= 19.0 ? 0.0 : 138.5177312231 * Math.Log(t - 10.0) - 305.0447927307;
+        } else {
+            r = 329.698727446 * Math.Pow(t - 60.0, -0.1332047592);
+            g = 288.1221695283 * Math.Pow(t - 60.0, -0.0755148492);
+            b = 255.0;
+        }
+        byte rb = (byte)Mathf.Clamp((int)Math.Round(r, MidpointRounding.AwayFromZero), 0, 255);
+        byte gb = (byte)Mathf.Clamp((int)Math.Round(g, MidpointRounding.AwayFromZero), 0, 255);
+        byte bb = (byte)Mathf.Clamp((int)Math.Round(b, MidpointRounding.AwayFromZero), 0, 255);
+        return new Color32(rb, gb, bb, 255);
     }
 
     static Color Tint(Zone z) {
@@ -133,8 +144,16 @@ public class ApartmentZoneController : MonoBehaviour {
         }
     }
 
+    static bool ColorApproximately(Color a, Color b, float eps) {
+        return Mathf.Abs(a.r - b.r) <= eps &&
+            Mathf.Abs(a.g - b.g) <= eps &&
+            Mathf.Abs(a.b - b.b) <= eps;
+    }
+
     void Sync(Zone z) {
-        if (z != null && z.plate != null) z.plate.SetState(z.enabled, Tint(z));
+        if (z == null) return;
+        z.converged = false;
+        if (z.plate != null) z.plate.SetState(z.enabled, Tint(z));
     }
 
     void Start() {
@@ -166,10 +185,30 @@ public class ApartmentZoneController : MonoBehaviour {
             if ((z.lights != null && (z.baseIntensities == null || z.baseIntensities.Length != z.lights.Length)) ||
                 (z.emitters != null && (z.currentEmissionColors == null || z.currentEmissionColors.Length != z.emitters.Length))) {
                 InitializeZoneDefaults(z);
+                z.converged = false;
             }
 
+            float clampedIntensity = Mathf.Clamp(z.intensity, 0f, 2f);
+            bool targetChanged =
+                z.lastTargetEnabled != z.enabled ||
+                Mathf.Abs(z.lastTargetIntensity - clampedIntensity) > ConvergenceEps ||
+                z.lastTargetKelvin != z.kelvin ||
+                !string.Equals(z.lastTargetColor, z.color, StringComparison.OrdinalIgnoreCase);
+
+            if (targetChanged) {
+                z.lastTargetEnabled = z.enabled;
+                z.lastTargetIntensity = clampedIntensity;
+                z.lastTargetKelvin = z.kelvin;
+                z.lastTargetColor = z.color;
+                z.converged = false;
+                if (z.plate != null) z.plate.SetState(z.enabled, Tint(z));
+            }
+
+            if (z.converged) continue;
+
             Color zoneTint = Tint(z);
-            float power = z.enabled ? Mathf.Clamp(z.intensity, 0f, 2f) : 0f;
+            float power = z.enabled ? clampedIntensity : 0f;
+            bool allSettled = true;
 
             if (z.lights != null) {
                 for (int i = 0; i < z.lights.Length; i++) {
@@ -183,8 +222,17 @@ public class ApartmentZoneController : MonoBehaviour {
                         ? z.baseLightColors[i]
                         : zoneTint;
                     float targetIntensity = baseInt * power;
-                    lamp.intensity = Mathf.Lerp(lamp.intensity, targetIntensity, t);
-                    lamp.color = Color.Lerp(lamp.color, targetColor, t);
+                    float nextIntensity = Mathf.Lerp(lamp.intensity, targetIntensity, t);
+                    Color nextColor = Color.Lerp(lamp.color, targetColor, t);
+                    if (Mathf.Abs(nextIntensity - targetIntensity) <= ConvergenceEps &&
+                        ColorApproximately(nextColor, targetColor, ConvergenceEps)) {
+                        lamp.intensity = targetIntensity;
+                        lamp.color = targetColor;
+                    } else {
+                        lamp.intensity = nextIntensity;
+                        lamp.color = nextColor;
+                        allSettled = false;
+                    }
                     lamp.enabled = z.enabled || lamp.intensity > 0.005f;
                 }
             }
@@ -202,6 +250,11 @@ public class ApartmentZoneController : MonoBehaviour {
                         ? z.currentEmissionColors[i]
                         : Color.black;
                     Color next = Color.Lerp(prev, targetHdr, t);
+                    if (ColorApproximately(next, targetHdr, ConvergenceEps)) {
+                        next = targetHdr;
+                    } else {
+                        allSettled = false;
+                    }
                     if (z.currentEmissionColors != null && i < z.currentEmissionColors.Length)
                         z.currentEmissionColors[i] = next;
                     r.GetPropertyBlock(mpb);
@@ -209,6 +262,8 @@ public class ApartmentZoneController : MonoBehaviour {
                     r.SetPropertyBlock(mpb);
                 }
             }
+
+            z.converged = allSettled;
         }
     }
 
@@ -467,7 +522,7 @@ public class ApartmentZoneController : MonoBehaviour {
         }
 
         if (applyRig) {
-            rig.Apply(nextRigOn, nextRigPower);
+            rig.Apply(nextRigOn, nextRigPower, nextLessonId);
         }
 
         lessonId = nextLessonId;

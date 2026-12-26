@@ -1,6 +1,6 @@
 import { APARTMENT } from './config.js';
 import { clamp } from '../utils/math.js';
-import { kelvinToHex as kelvinToUnityHex } from '../utils/color.js';
+import { kelvinToHex as kelvinToUnityHex } from '../utils/color-core.js';
 
 export { kelvinToUnityHex };
 
@@ -47,12 +47,16 @@ function normalizeRad(rad) {
     const wrapped = ((((mod + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
     return wrapped === -Math.PI ? Math.PI : zero(wrapped);
 }
+const MAX_PITCH_RAD = 1.45;
+const MAX_PITCH_DEG = (MAX_PITCH_RAD * 180) / Math.PI;
 const degrees = (r) => zero((-r * 180) / Math.PI);
 const yawToUnityDeg = (yawRad) => normalizeDeg((normalizeRad(yawRad) * 180) / Math.PI + 90);
 const unityYawDegToRad = (yawDeg) =>
     normalizeRad((normalizeDeg((yawDeg % 360) - 90) * Math.PI) / 180);
-const pitchToUnityDeg = (pitchRad) => zero((-pitchRad * 180) / Math.PI);
-const unityPitchDegToRad = (pitchDeg) => zero((-clamp(pitchDeg, -85, 85) * Math.PI) / 180);
+const pitchToUnityDeg = (pitchRad) =>
+    zero((-clamp(pitchRad, -MAX_PITCH_RAD, MAX_PITCH_RAD) * 180) / Math.PI);
+const unityPitchDegToRad = (pitchDeg) =>
+    zero((-clamp(pitchDeg, -MAX_PITCH_DEG, MAX_PITCH_DEG) * Math.PI) / 180);
 const FORBIDDEN_INSTITUTIONAL = [
     'up' + 'ca',
     'pca' + '.edu.co',
@@ -203,13 +207,13 @@ export function importUnityPresetToApartment(payload) {
         const rawYawDeg = finite(Object.hasOwn(rawCam, 'yawDeg') ? rawCam.yawDeg : undefined, 90);
         const clampedPitchDeg = clamp(
             finite(Object.hasOwn(rawCam, 'pitchDeg') ? rawCam.pitchDeg : undefined, 0),
-            -85,
-            85
+            -MAX_PITCH_DEG,
+            MAX_PITCH_DEG
         );
         camera = {
             position: clampedPos,
             yaw: zero(unityYawDegToRad(rawYawDeg)),
-            pitch: zero(clamp(unityPitchDegToRad(clampedPitchDeg), -1.45, 1.45))
+            pitch: zero(clamp(unityPitchDegToRad(clampedPitchDeg), -MAX_PITCH_RAD, MAX_PITCH_RAD))
         };
     }
     return {
@@ -270,7 +274,7 @@ export function exportApartmentToUnityPreset({
                 ? normalizeDeg(cameraPose.yawDeg + 90)
                 : yawToUnityDeg(finite(cameraPose.yaw, 0)),
             pitchDeg: Number.isFinite(cameraPose.pitchDeg)
-                ? -cameraPose.pitchDeg || 0
+                ? zero(-clamp(cameraPose.pitchDeg, -MAX_PITCH_DEG, MAX_PITCH_DEG))
                 : pitchToUnityDeg(finite(cameraPose.pitch, 0))
         },
         exportedAt: new Date().toISOString()
@@ -316,7 +320,7 @@ export function buildUnitySceneManifest(apartmentConfig = {}) {
         ...APARTMENT,
         viewpoints: {
             living: { x: -1.1, z: 1.6, yaw: -0.45, pitch: -0.08 },
-            study: { x: -3.6, z: -2, yaw: -2.35, pitch: -0.1 },
+            study: { x: -3.72, z: -2.06, yaw: -2.35, pitch: -0.1 },
             kitchen: { x: 2.35, z: -1.45, yaw: 0.05, pitch: -0.06 },
             calibration: { x: 0.15, z: 0.15, yaw: -0.35, pitch: -0.86 }
         },

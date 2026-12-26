@@ -29,6 +29,62 @@ const MOVEMENT_KEYS = new Set([
 
 const zero = (v) => (v === 0 ? 0 : v);
 const PUSH_EPS = 1e-4;
+const NON_TEXT_INPUT_TYPES = new Set([
+    'checkbox',
+    'radio',
+    'range',
+    'color',
+    'button',
+    'submit',
+    'reset',
+    'file'
+]);
+const RANGE_NAV_KEYS = new Set([
+    'ArrowLeft',
+    'ArrowRight',
+    'ArrowUp',
+    'ArrowDown',
+    'Home',
+    'End',
+    'PageUp',
+    'PageDown'
+]);
+
+/**
+ * Returns true if keyboard input should be suppressed (open modal <dialog>,
+ * editable text fields, or Arrow/range-navigation keys on a focused range slider).
+ * Allows WASD and shortcuts (1–5, M, E) to remain responsive after focusing
+ * non-text controls (checkbox switches, color pickers, and range sliders).
+ */
+export function shouldBlockApartmentKeyboard(target, event = null) {
+    if (typeof document !== 'undefined' && document.querySelector?.('dialog[open]')) {
+        return true;
+    }
+    if (target && typeof target.closest === 'function' && target.closest('dialog[open]')) {
+        return true;
+    }
+    const tag = target?.tagName ? String(target.tagName).toUpperCase() : '';
+    if (tag === 'INPUT') {
+        const rawType =
+            typeof target.type === 'string' && target.type
+                ? target.type
+                : typeof target.getAttribute === 'function'
+                  ? target.getAttribute('type') || ''
+                  : '';
+        const inputType = rawType.trim().toLowerCase();
+        if (inputType && NON_TEXT_INPUT_TYPES.has(inputType)) {
+            if (inputType === 'range' && event) {
+                const key = event.key || '';
+                const code = event.code || '';
+                if (RANGE_NAV_KEYS.has(key) || RANGE_NAV_KEYS.has(code)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+    return isEditableOrDialogTarget(target, event);
+}
 
 function isInteractiveHudTarget(target) {
     if (!target) return false;
@@ -85,6 +141,8 @@ export class WalkController {
         this.velocity = { x: 0, z: 0 };
         // entrada analógica de joystick virtual (fx: adelante/atrás, fz: izq/der)
         this.virtualInput = { fx: 0, fz: 0, sprint: false };
+        // scratch reutilizable para evitar GC por frame en update/isIdle
+        this._inputScratch = { fx: 0, fz: 0, sprint: false };
     }
 
     /** Gira la mirada con el delta del ratón (píxeles). */
@@ -307,15 +365,16 @@ export class WalkController {
             for (const code of KEY_SPRINT) if (this.keyboard.pressed(code)) kbSprint = true;
         }
 
-        const fx = clamp(kbFx + this.virtualInput.fx, -1, 1);
-        const fz = clamp(kbFz + this.virtualInput.fz, -1, 1);
-        const sprint = kbSprint || this.virtualInput.sprint;
-        return { fx, fz, sprint };
+        const out = this._inputScratch;
+        out.fx = clamp(kbFx + this.virtualInput.fx, -1, 1);
+        out.fz = clamp(kbFz + this.virtualInput.fz, -1, 1);
+        out.sprint = kbSprint || this.virtualInput.sprint;
+        return out;
     }
 
     hasActiveInput() {
-        const { fx, fz } = this._readInput();
-        return fx !== 0 || fz !== 0;
+        const input = this._readInput();
+        return input.fx !== 0 || input.fz !== 0;
     }
 
     get isIdle() {
@@ -325,13 +384,16 @@ export class WalkController {
     /** Avanza la simulación dt segundos. */
     update(dt) {
         if (!(dt > 0)) return;
-        const { fx, fz, sprint } = this._readInput();
+        const input = this._readInput();
+        const fx = input.fx;
+        const fz = input.fz;
+        const sprint = input.sprint;
 
-        const forward = { x: Math.cos(this.yaw), z: Math.sin(this.yaw) };
-        const right = { x: -Math.sin(this.yaw), z: Math.cos(this.yaw) };
+        const cosYaw = Math.cos(this.yaw);
+        const sinYaw = Math.sin(this.yaw);
 
-        let vx = forward.x * fx + right.x * fz;
-        let vz = forward.z * fx + right.z * fz;
+        let vx = cosYaw * fx - sinYaw * fz;
+        let vz = sinYaw * fx + cosYaw * fz;
 
         const length = Math.hypot(vx, vz);
         if (length > 0) {
@@ -351,34 +413,97 @@ export class WalkController {
             this.velocity.z = 0;
         }
 
-        this._moveAxis('x', this.velocity.x * dt);
-        this._moveAxis('z', this.velocity.z * dt);
+        const dx = this.velocity.x * dt;
+        const dz = this.velocity.z * dt;
+        this._moveAxis('x', dx);
+        this._moveAxis('z', dz);
+        if (dx !== 0 || dz !== 0) {
+            this._resolveCircleCollisions();
+        }
     }
 
     /**
-     * Mueve en un eje y resuelve colisiones círculo-vs-AABB (por eje).
-     * Al moverse por ejes separados, basta con comparar el radio en el eje
-     * en movimiento y la posición sin radio en el otro.
+     * Mueve en un eje y resuelve colisiones círculo-vs-AABB con alcance exacto en esquinas
+     * (`reach = sqrt(r² - dOther²)`), evitando clipping y saltos bruscos en vértices.
      */
     _moveAxis(axis, delta) {
         if (delta === 0) return;
-        const next = this.position[axis] + delta;
-        const other = axis === 'x' ? 'z' : 'x';
+        const isX = axis === 'x';
+        const other = isX ? 'z' : 'x';
+        const start = this.position[axis];
+        const next = start + delta;
         const otherPos = this.position[other];
         const r = this.radius;
+        const rSq = r * r;
         let resolved = next;
 
-        for (const box of this.colliders) {
-            const min = box[axis === 'x' ? 'minX' : 'minZ'];
-            const max = box[axis === 'x' ? 'maxX' : 'maxZ'];
-            const minOther = box[axis === 'x' ? 'minZ' : 'minX'];
-            const maxOther = box[axis === 'x' ? 'maxZ' : 'maxX'];
-            if (otherPos <= minOther || otherPos >= maxOther) continue;
-            if (resolved + r <= min || resolved - r >= max) continue;
-            resolved = delta > 0 ? Math.min(resolved, min - r) : Math.max(resolved, max + r);
+        for (let i = 0; i < this.colliders.length; i++) {
+            const box = this.colliders[i];
+            const min = isX ? box.minX : box.minZ;
+            const max = isX ? box.maxX : box.maxZ;
+            const minOther = isX ? box.minZ : box.minX;
+            const maxOther = isX ? box.maxZ : box.maxX;
+
+            const clampedOther = clamp(otherPos, minOther, maxOther);
+            const dOther = otherPos - clampedOther;
+            const dOtherSq = dOther * dOther;
+            if (dOtherSq >= rSq) continue;
+
+            const reach = Math.sqrt(rSq - dOtherSq);
+            if (resolved + reach <= min || resolved - reach >= max) continue;
+            resolved =
+                delta > 0 ? Math.min(resolved, min - reach) : Math.max(resolved, max + reach);
         }
 
         this.position[axis] = resolved;
+    }
+
+    /**
+     * Empuje iterativo 2D círculo-vs-AABB tras el desplazamiento para garantizar
+     * holgura >= radius incluso en aproximaciones diagonales a esquinas estrechas.
+     */
+    _resolveCircleCollisions() {
+        const colliders = this.colliders;
+        if (!colliders || colliders.length === 0) return;
+        const r = this.radius;
+        const rSq = r * r;
+        let px = this.position.x;
+        let pz = this.position.z;
+
+        for (let iter = 0; iter < 4; iter++) {
+            let pushed = false;
+            for (let i = 0; i < colliders.length; i++) {
+                const box = colliders[i];
+                const cx = clamp(px, box.minX, box.maxX);
+                const cz = clamp(pz, box.minZ, box.maxZ);
+                const dx = px - cx;
+                const dz = pz - cz;
+                const distSq = dx * dx + dz * dz;
+                if (distSq >= rSq) continue;
+
+                if (distSq > 1e-12) {
+                    const dist = Math.sqrt(distSq);
+                    const scale = (r + PUSH_EPS) / dist;
+                    px = cx + dx * scale;
+                    pz = cz + dz * scale;
+                } else {
+                    const leftPen = Math.abs(px - box.minX);
+                    const rightPen = Math.abs(box.maxX - px);
+                    const topPen = Math.abs(pz - box.minZ);
+                    const bottomPen = Math.abs(box.maxZ - pz);
+                    const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+                    if (minPen === leftPen) px = box.minX - r - PUSH_EPS;
+                    else if (minPen === rightPen) px = box.maxX + r + PUSH_EPS;
+                    else if (minPen === topPen) pz = box.minZ - r - PUSH_EPS;
+                    else pz = box.maxZ + r + PUSH_EPS;
+                }
+                pushed = true;
+            }
+            if (!pushed) break;
+        }
+
+        this.position.x = px;
+        this.position.z = pz;
     }
 }
 
@@ -396,7 +521,7 @@ export function createKeyboardTracker(
 
     const down = (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (isEditableOrDialogTarget(e.target)) return;
+        if (shouldBlockApartmentKeyboard(e.target, e)) return;
         const interactive = isInteractiveHudTarget(e.target);
         if ((e.code?.startsWith('Arrow') || e.code === 'Space') && !interactive) {
             e.preventDefault?.();

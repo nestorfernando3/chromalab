@@ -59,11 +59,8 @@ export function createCityscape(scene, { onTextureReady } = {}) {
     moon.name = 'moon';
     group.add(moon);
 
-    // ── Suelo exterior (asfalto oscuro) ───────────────────────────────────
-    const ground = new Mesh(
-        new PlaneGeometry(160, 80),
-        new MeshStandardMaterial({ color: 0x07090e, roughness: 0.95, metalness: 0.05 })
-    );
+    // ── Suelo exterior (asfalto oscuro sin coste PBR multi-luz) ───────────
+    const ground = new Mesh(new PlaneGeometry(160, 80), new MeshBasicMaterial({ color: 0x07090e }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, -0.06, -44);
     ground.name = 'exterior-ground';
@@ -165,6 +162,28 @@ export function createCityscape(scene, { onTextureReady } = {}) {
     lampGlow.name = 'street-lamp-glow';
     lampGlow.castShadow = false;
     group.add(lampGlow);
+
+    let disposed = false;
+    group.dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        const geos = new Set();
+        const mats = new Set();
+        group.traverse((obj) => {
+            if (obj.geometry) geos.add(obj.geometry);
+            if (obj.material) {
+                if (Array.isArray(obj.material)) {
+                    for (const m of obj.material) if (m) mats.add(m);
+                } else {
+                    mats.add(obj.material);
+                }
+            }
+        });
+        for (const geo of geos) geo.dispose?.();
+        for (const mat of mats) mat.dispose?.();
+        group.clear();
+        scene?.remove?.(group);
+    };
 
     scene.add(group);
     return group;

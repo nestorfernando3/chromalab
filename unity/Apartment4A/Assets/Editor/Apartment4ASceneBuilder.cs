@@ -79,12 +79,14 @@ public static class Apartment4ASceneBuilder {
         root.AddComponent<BoxCollider>().size = size;
         return root;
     }
-    static Light Lamp(string name, Vector3 p, LightType type, Transform parent, Vector3 target) {
+    static Light Lamp(string name, Vector3 p, LightType type, Transform parent, Vector3 target, float intensity = 1f, float range = 8f, float spotAngle = 68f, bool castShadows = false) {
         var lamp = Node(name, p, parent).AddComponent<Light>();
         lamp.type = type;
         lamp.transform.LookAt(target);
-        lamp.range = 8f;
-        lamp.spotAngle = 68f;
+        lamp.intensity = intensity;
+        lamp.range = range;
+        lamp.spotAngle = spotAngle;
+        lamp.shadows = castShadows ? LightShadows.Soft : LightShadows.None;
         return lamp;
     }
     static void Pipeline() {
@@ -96,6 +98,7 @@ public static class Apartment4ASceneBuilder {
             if (!rendererData) {
                 rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
                 rendererData.name = "ApartmentURPRenderer";
+                rendererData.renderingMode = RenderingMode.ForwardPlus;
                 AssetDatabase.CreateAsset(rendererData, rendererPath);
             }
             asset = UniversalRenderPipelineAsset.Create(rendererData);
@@ -166,38 +169,43 @@ public static class Apartment4ASceneBuilder {
         var f = m["fixedProps"];
         Vector3 At(string id) => V(f[id]["position"]);
         var tv = Shape("tvScreen", new Vector3(-5.625f, 1.01f, 0), new Vector3(.016f, (float)f["tvScreen"]["height"], (float)f["tvScreen"]["width"]), "395777");
-        Shape("tv-frame", new Vector3(-5.65f, 1.01f, 0), new Vector3(.05f, .89f, 1.55f), "282D33");
-        var tvGlowLight = Lamp("TV_Glow", At("tvGlow"), LightType.Point, null, At("tvGlow") + Vector3.right);
+        UnityEngine.Object.DestroyImmediate(tv.GetComponent<Collider>());
+        Shape("tv-frame", new Vector3(-5.653f, 1.01f, 0), new Vector3(.05f, .89f, 1.55f), "282D33");
+        var tvGlowLight = Lamp("TV_Glow", At("tvGlow"), LightType.Point, null, At("tvGlow") + Vector3.right, 2.5f, 3.5f);
         tvGlowLight.color = new Color(.384f, .518f, .784f);
-        tvGlowLight.range = 3.5f;
-        tvGlowLight.intensity = 2.5f;
         Shape("Monitor housing", At("monitor") + Vector3.forward * .032f, new Vector3(.54f, .34f, .055f), "24282B");
         Shape("Microwave", At("microwaveWindow") + Vector3.right * .21f, new Vector3(.4f, .30f, .49f), "909697");
-        Shape("monitor", At("monitor"), new Vector3(.52f, .32f, .045f), "293E53");
+        var monitorGo = Shape("monitor", At("monitor"), new Vector3(.52f, .32f, .045f), "293E53");
+        UnityEngine.Object.DestroyImmediate(monitorGo.GetComponent<Collider>());
         Shape("officeChair", At("officeChair"), new Vector3(.45f, .42f, .06f), "354149");
-        Shape("microwave-window", At("microwaveWindow"), new Vector3(.025f, .22f, .34f), "353D48");
+        var microwaveWindow = Shape("microwave-window", At("microwaveWindow"), new Vector3(.025f, .22f, .34f), "353D48");
+        UnityEngine.Object.DestroyImmediate(microwaveWindow.GetComponent<Collider>());
 
         var trio = f["coffeeTableCalibrationTrio"];
         var group = Node("CoffeeTable_CalibrationTrio", V(trio["pedestal"]["position"])).transform;
         foreach (var prop in ((JObject)trio).Properties()) {
             Vector3 propPos = V(prop.Value["position"]);
+            GameObject trioGo = null;
             if (prop.Name == "pedestal") {
-                Shape(prop.Name, propPos, new Vector3(.24f, .025f, .16f), "4A3728", group, PrimitiveType.Cube);
+                trioGo = Shape(prop.Name, propPos, new Vector3(.24f, .025f, .16f), "4A3728", group, PrimitiveType.Cube);
             } else if (prop.Name == "matteSphere") {
-                Shape(prop.Name, propPos, Vector3.one * .13f, "F0EDE6", group, PrimitiveType.Sphere);
+                trioGo = Shape(prop.Name, propPos, Vector3.one * .13f, "F0EDE6", group, PrimitiveType.Sphere);
             } else if (prop.Name == "metallicCylinder") {
                 // Unity Cylinder default height is 2.0m, so scale.y = 0.07f produces 0.14m height.
-                Shape(prop.Name, propPos, new Vector3(.084f, .07f, .084f), "D4D9E0", group, PrimitiveType.Cylinder);
+                trioGo = Shape(prop.Name, propPos, new Vector3(.084f, .07f, .084f), "D4D9E0", group, PrimitiveType.Cylinder);
             } else if (prop.Name == "grayCard") {
-                var card = Shape(prop.Name, propPos, new Vector3(.08f, .07f, .012f), "7A7A7A", group, PrimitiveType.Cube);
+                trioGo = Shape(prop.Name, propPos, new Vector3(.08f, .07f, .012f), "7A7A7A", group, PrimitiveType.Cube);
                 float rotXDeg = (float?)prop.Value["rotXDeg"] ?? 14.3239f;
-                card.transform.localRotation = Quaternion.Euler(rotXDeg, 0f, 0f);
+                trioGo.transform.localRotation = Quaternion.Euler(rotXDeg, 0f, 0f);
             }
+            if (trioGo != null) UnityEngine.Object.DestroyImmediate(trioGo.GetComponent<Collider>());
         }
 
         var camera = Node("Main Camera", V(m["spawn"]));
         camera.tag = "MainCamera";
-        camera.AddComponent<Camera>().nearClipPlane = .04f;
+        var camComp = camera.AddComponent<Camera>();
+        camComp.nearClipPlane = .04f;
+        camComp.fieldOfView = 72f;
         camera.transform.rotation = Quaternion.Euler(0, (float)m["spawn"]["yawDeg"], 0);
         camera.AddComponent<AudioListener>();
         var controller = Node("ApartmentZones", Vector3.zero).AddComponent<ApartmentZoneController>();
@@ -214,14 +222,14 @@ public static class Apartment4ASceneBuilder {
         var rig = Node("StudioRig", Vector3.zero).AddComponent<StudioRigController>();
         controller.rig = rig;
         rig.focalPoint = V(m["studioFocal"]);
-        Lamp("Key", new Vector3(-.7f, 2.4f, 1.4f), LightType.Spot, rig.transform, rig.focalPoint);
-        Lamp("Fill", new Vector3(3, 2.2f, 1.7f), LightType.Spot, rig.transform, rig.focalPoint);
-        Lamp("Back", new Vector3(2, 2.45f, -2), LightType.Spot, rig.transform, rig.focalPoint);
+        Lamp("Key", new Vector3(-.7f, 2.4f, 1.4f), LightType.Spot, rig.transform, rig.focalPoint, 3.0f, 12f, 45f, true);
+        Lamp("Fill", new Vector3(3, 2.2f, 1.7f), LightType.Point, rig.transform, rig.focalPoint, 0.6f, 12f, 68f, false);
+        Lamp("Back", new Vector3(2, 2.45f, -2), LightType.Spot, rig.transform, rig.focalPoint, 1.2f, 12f, 60f, false);
+        rig.Apply(true, 1.35f, "hsv");
         var lights = m["lights"];
         var moon = lights["moon"];
-        var sun = Lamp("MoonLight", V(moon["position"]), LightType.Directional, null, V(moon["target"]));
+        var sun = Lamp("MoonLight", V(moon["position"]), LightType.Directional, null, V(moon["target"]), 0.35f, 8f, 68f, true);
         sun.color = new Color(.65f, .77f, 1);
-        sun.intensity = .35f;
         RenderSettings.sun = sun;
         var pendants = Node("Kitchen_Island_Pendants", V(lights["pendants"][0]["position"])).transform;
         var zones = new List<ApartmentZoneController.Zone>();
@@ -252,6 +260,8 @@ public static class Apartment4ASceneBuilder {
             if (id == "living") {
                 lamps.Add(tvGlowLight);
                 emitters.Add(tv.GetComponent<Renderer>());
+            } else if (id == "study" && monitorGo != null) {
+                emitters.Add(monitorGo.GetComponent<Renderer>());
             }
             foreach (string kind in new[] { "cans", "pendants", "studySpot", "studyDeskSpot", "kitchenHoodSpot", "practicals" }) {
                 var token = lights[kind];
@@ -264,16 +274,38 @@ public static class Apartment4ASceneBuilder {
                     LightType lightType = typeName == "SpotLight" || (typeName == null && kind != "practicals")
                         ? LightType.Spot
                         : LightType.Point;
+                    string entryId = (string)v["id"];
                     string lampName = kind == "studySpot"
                         ? "Study_Whiteboard_Spot"
                         : kind == "studyDeskSpot"
                             ? "Study_Desk_Spot"
                             : kind == "kitchenHoodSpot"
                                 ? "Kitchen_Hood_Spot"
-                                : (string)v["id"] ?? kind;
-                    var lamp = Lamp(lampName, p, lightType, kind == "pendants" ? pendants : null, target);
+                                : entryId ?? kind;
+                    float lampIntensity = kind == "cans" ? 4.6f
+                        : kind == "pendants" ? 7.5f
+                        : kind == "studySpot" ? 9.0f
+                        : kind == "studyDeskSpot" ? 6.0f
+                        : kind == "kitchenHoodSpot" ? 4.5f
+                        : entryId == "living-floor-lamp" ? 4.2f
+                        : 3.0f;
+                    float lampRange = kind == "cans" ? 5.2f
+                        : kind == "pendants" ? 4.5f
+                        : kind == "studySpot" ? 6.5f
+                        : kind == "studyDeskSpot" ? 3.4f
+                        : kind == "kitchenHoodSpot" ? 2.8f
+                        : entryId == "living-floor-lamp" ? 4.8f
+                        : 2.6f;
+                    float lampAngle = kind == "pendants" ? 43f
+                        : kind == "studySpot" ? 36f
+                        : kind == "studyDeskSpot" ? 48f
+                        : kind == "kitchenHoodSpot" ? 56f
+                        : 68f;
+                    var lamp = Lamp(lampName, p, lightType, kind == "pendants" ? pendants : null, target, lampIntensity, lampRange, lampAngle, false);
                     lamps.Add(lamp);
-                    emitters.Add(Shape(lampName + " diffuser", p + Vector3.up * .035f, new Vector3(.15f, .025f, .15f), "FFF1D8", null, PrimitiveType.Cylinder).GetComponent<Renderer>());
+                    var diffuser = Shape(lampName + " diffuser", p + Vector3.up * .035f, new Vector3(.15f, .025f, .15f), "FFF1D8", null, PrimitiveType.Cylinder);
+                    UnityEngine.Object.DestroyImmediate(diffuser.GetComponent<Collider>());
+                    emitters.Add(diffuser.GetComponent<Renderer>());
                 }
             }
             zone.lights = lamps.ToArray();

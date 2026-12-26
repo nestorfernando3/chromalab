@@ -7,7 +7,7 @@ QualitySettings:
   m_QualitySettings:
   - serializedVersion: 2
     name: Apartment
-    pixelLightCount: 8
+    pixelLightCount: 16
     lodBias: 1
     shadowDistance: 25
     vSyncCount: 0

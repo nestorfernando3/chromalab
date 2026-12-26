@@ -19,7 +19,12 @@ import {
 import { APARTMENT } from './config.js';
 import { buildApartment } from './builder.js';
 import { createCityscape } from './cityscape.js';
-import { WalkController, createKeyboardTracker, clamp } from './walk.js';
+import {
+    WalkController,
+    createKeyboardTracker,
+    clamp,
+    shouldBlockApartmentKeyboard
+} from './walk.js';
 import {
     ApartmentLightingController,
     ZONE_IDS,
@@ -27,15 +32,12 @@ import {
 } from './apartment-lighting.js';
 import { ApartmentUI } from './apartment-ui.js';
 import { getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
+import { disposeApartmentTextures } from './textures.js';
 import { parseRuntimeConfig, normalizeLanguage } from '../runtime.js';
-import { isEditableOrDialogTarget } from '../utils/dom.js';
-
-const TOUCH_SWITCH_PROMPT_FALLBACK = {
-    es: 'Toca para alternar {zone}',
-    en: 'Tap to toggle {zone}'
-};
 
 export const VIEWPOINT_SHORTCUT_IDS = ['spawn', 'living', 'study', 'kitchen', 'calibration'];
+const POINTER_LOCK_DELTA_CLAMP = 250;
+const TOUCH_TAP_CLICK_SUPPRESS_MS = 400;
 
 const coarsePointerMediaCache = new WeakMap();
 
@@ -88,10 +90,7 @@ export function formatTouchSwitchPrompt(zoneId, lang = 'es') {
     const normalized = normalizeLanguage(lang);
     const copy = getApartmentCopy(normalized);
     const zoneName = getZoneLabel(zoneId, normalized).name;
-    const template =
-        copy?.hud?.switchPromptTouch ||
-        TOUCH_SWITCH_PROMPT_FALLBACK[normalized] ||
-        TOUCH_SWITCH_PROMPT_FALLBACK.es;
+    const template = copy.hud.switchPromptTouch;
     return template.replace('{zone}', zoneName);
 }
 
@@ -543,9 +542,9 @@ export function bindCanvasTouchControls({
 
 /**
  * Binds Apartment 4A keyboard shortcuts:
- *  - Digit1–Digit5: teleport to viewpoints (`['spawn','living','study','kitchen','calibration']`)
+ *  - Digit1–Digit5 / Numpad1–Numpad5: teleport to viewpoints
  *  - KeyM: toggle Mono (luminance) vision simulation (0% idle GPU — never wakes render scheduler)
- *  - KeyE: toggle aimed 3D wall switch while pointer-locked
+ *  - KeyE: toggle aimed 3D wall switch (locked or unlocked when facing a switch within 3.2 m)
  */
 export function bindApartmentShortcuts({
     doc = typeof document !== 'undefined' ? document : null,
@@ -556,27 +555,34 @@ export function bindApartmentShortcuts({
 } = {}) {
     const onKeyDown = (event) => {
         if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-        if (isEditableOrDialogTarget(event.target)) return;
+        if (shouldBlockApartmentKeyboard(event.target, event)) return;
 
         if (event.code === 'KeyM') {
             ui?.toggleMonoMode?.();
             return;
         }
 
-        if (event.code && event.code.startsWith('Digit') && event.code.length === 6) {
-            const idx = Number(event.code.charCodeAt(5) - 49);
+        if (
+            event.code &&
+            ((event.code.startsWith('Digit') && event.code.length === 6) ||
+                (event.code.startsWith('Numpad') && event.code.length === 7))
+        ) {
+            const digitChar = event.code.charCodeAt(event.code.length - 1);
+            const idx = digitChar - 49;
             if (idx >= 0 && idx < VIEWPOINT_SHORTCUT_IDS.length) {
                 ui?.teleportToViewpoint?.(VIEWPOINT_SHORTCUT_IDS[idx]);
                 return;
             }
         }
 
-        if (event.code === 'KeyE' && isPointerLocked()) {
+        if (event.code === 'KeyE') {
+            const locked = Boolean(isPointerLocked());
             const zoneId =
                 typeof raycastWallSwitch === 'function'
                     ? raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 })
                     : null;
-            if (zoneId) {
+            if (zoneId && (locked || zoneId)) {
+                event.preventDefault?.();
                 toggleWallSwitchZone?.(zoneId);
             }
         }
@@ -750,12 +756,24 @@ function initApartmentApp() {
     }
     syncCamera();
 
-    // ── 3D Wall Switch Raycasting ───────────────────────────────────────────
+    // ── 3D Wall Switch Raycasting (with solid geometry occlusion) ──────────
     const switchRaycaster = new Raycaster();
     const switchNdc = new Vector2(0, 0);
     const switchHitTargets = Object.values(apartment.switches || {})
         .map((sw) => sw?.hitTarget)
         .filter(Boolean);
+    const switchMeshSet = new Set();
+    for (const sw of Object.values(apartment.switches || {})) {
+        sw?.group?.traverse?.((obj) => {
+            if (obj.isMesh) switchMeshSet.add(obj);
+        });
+    }
+    const occlusionTargets = [];
+    apartment.group.traverse((obj) => {
+        if (!obj.isMesh || switchMeshSet.has(obj)) return;
+        if (obj.name === 'rug' || obj.name === 'window-glass') return;
+        occlusionTargets.push(obj);
+    });
 
     let pointerLocked = false;
     const switchPromptEl = document.getElementById('apt-switch-prompt');
@@ -767,20 +785,40 @@ function initApartmentApp() {
         switchRaycaster.setFromCamera(switchNdc, camera);
         switchRaycaster.far = maxDistance;
         const hits = switchRaycaster.intersectObjects(switchHitTargets, false);
-        const hitZone = hits[0]?.object?.userData?.zoneSwitch;
-        return hitZone || null;
+        const firstHit = hits[0];
+        const hitZone = firstHit?.object?.userData?.zoneSwitch;
+        if (!hitZone) return null;
+
+        // Ensure no wall or solid furniture occludes the switch from the camera
+        if (occlusionTargets.length > 0 && firstHit.distance > 0.08) {
+            switchRaycaster.far = firstHit.distance - 0.04;
+            const blockers = switchRaycaster.intersectObjects(occlusionTargets, false);
+            if (blockers.length > 0) return null;
+        }
+        return hitZone;
     }
 
+    const touchModeCheckOpts = { win: window, doc: document };
+    const switchPromptOpts = {
+        pointerLocked: false,
+        touchActive: false,
+        raycastWallSwitch,
+        ui: null,
+        switchPromptEl,
+        doc: document,
+        maxDistance: 3.2
+    };
+    const refreshCheckScratch = {
+        controllerIdle: true,
+        lookDirty: false,
+        firstFrame: false
+    };
+
     function refreshSwitchPrompt() {
-        return updateCrosshairSwitchPrompt({
-            pointerLocked,
-            touchActive: isTouchSwitchModeActive({ win: window, doc: document }),
-            raycastWallSwitch,
-            ui,
-            switchPromptEl,
-            doc: document,
-            maxDistance: 3.2
-        });
+        switchPromptOpts.pointerLocked = pointerLocked;
+        switchPromptOpts.touchActive = isTouchSwitchModeActive(touchModeCheckOpts);
+        switchPromptOpts.ui = ui;
+        return updateCrosshairSwitchPrompt(switchPromptOpts);
     }
 
     // ── Lighting & Lessons Controller ───────────────────────────────────────
@@ -803,8 +841,10 @@ function initApartmentApp() {
         studioTarget: APARTMENT.studioFocal,
         maxRigY: 2.45,
         defaultDurationMs: 500,
-        onChange: () => {
-            invalidateShadows();
+        onChange: ({ affectsShadows = true } = {}) => {
+            if (affectsShadows) {
+                invalidateShadows();
+            }
             syncVisualsFromLighting();
             scheduler?.requestRender();
         }
@@ -827,19 +867,16 @@ function initApartmentApp() {
             if (!controller.isIdle) {
                 ui?.clearViewpointIfMoved?.(controller.position, 0.35);
             }
-            const wasLightingTransitioning = lightingController.isTransitioning;
+            const wasRigTransitioning = lightingController.isRigTransitioning;
             lightingController.update(dt);
-            if (wasLightingTransitioning || lightingController.isTransitioning) {
+            if (wasRigTransitioning || lightingController.isRigTransitioning) {
                 invalidateShadows();
             }
             syncCamera();
-            if (
-                shouldRefreshSwitchPrompt({
-                    controllerIdle: controller.isIdle,
-                    lookDirty,
-                    firstFrame
-                })
-            ) {
+            refreshCheckScratch.controllerIdle = controller.isIdle;
+            refreshCheckScratch.lookDirty = lookDirty;
+            refreshCheckScratch.firstFrame = firstFrame;
+            if (shouldRefreshSwitchPrompt(refreshCheckScratch)) {
                 refreshSwitchPrompt();
             }
             renderer.render(scene, camera);
@@ -889,6 +926,9 @@ function initApartmentApp() {
         onLanguageChange: () => {
             refreshSwitchPrompt();
         },
+        onSheetStateChange: () => {
+            refreshSwitchPrompt();
+        },
         getCameraPose: () => ({
             position: {
                 x: controller.position.x,
@@ -904,9 +944,11 @@ function initApartmentApp() {
     syncVisualsFromLighting();
 
     // ── PWA Lifecycle Wiring (non-embed browser boot, 0% idle GPU impact) ──
-    wireApartmentPwa({ runtime, ui });
+    const pwaHandle = wireApartmentPwa({ runtime, ui });
 
     // ── Pointer Lock (Desktop), 3D Switch Toggle & Touch Drag Look ──────────
+    const appAbort = new AbortController();
+    const { signal: appSignal } = appAbort;
     const crosshair = document.getElementById('apt-crosshair');
     const promptBtn = document.getElementById('apt-prompt');
     const helpEl = document.getElementById('apt-help');
@@ -922,17 +964,21 @@ function initApartmentApp() {
         return true;
     };
 
-    bindSwitchPromptInteraction({
+    const switchPromptBinding = bindSwitchPromptInteraction({
         switchPromptEl,
         onToggleZone: toggleWallSwitchZone
     });
 
-    touchToggleBtn?.addEventListener('click', () => {
-        refreshSwitchPrompt();
-    });
+    touchToggleBtn?.addEventListener(
+        'click',
+        () => {
+            refreshSwitchPrompt();
+        },
+        { signal: appSignal }
+    );
 
     const requestLockIfDesktop = () => {
-        const touchActive = isTouchSwitchModeActive({ win: window, doc: document });
+        const touchActive = isTouchSwitchModeActive(touchModeCheckOpts);
         if (touchActive || pointerLocked) return;
         try {
             Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
@@ -950,43 +996,51 @@ function initApartmentApp() {
         };
     }
 
-    let suppressNextCanvasClick = false;
+    let lastCanvasTouchTapAt = -Infinity;
 
-    canvas.addEventListener('click', (event) => {
-        if (suppressNextCanvasClick) {
-            suppressNextCanvasClick = false;
-            return;
-        }
+    canvas.addEventListener(
+        'click',
+        (event) => {
+            if (performance.now() - lastCanvasTouchTapAt < TOUCH_TAP_CLICK_SUPPRESS_MS) {
+                lastCanvasTouchTapAt = -Infinity;
+                return;
+            }
 
-        if (pointerLocked) {
-            const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
+            if (pointerLocked) {
+                const zoneId = raycastWallSwitch({ ndcX: 0, ndcY: 0, maxDistance: 3.2 });
+                if (zoneId) {
+                    toggleWallSwitchZone(zoneId);
+                }
+                return;
+            }
+
+            const { ndcX, ndcY } = getCanvasPointerNdc(event.clientX, event.clientY);
+            const zoneId = raycastWallSwitch({ ndcX, ndcY, maxDistance: 4.0 });
             if (zoneId) {
                 toggleWallSwitchZone(zoneId);
+                return;
             }
-            return;
-        }
 
-        const { ndcX, ndcY } = getCanvasPointerNdc(event.clientX, event.clientY);
-        const zoneId = raycastWallSwitch({ ndcX, ndcY, maxDistance: 4.0 });
-        if (zoneId) {
-            toggleWallSwitchZone(zoneId);
-            return;
-        }
+            requestLockIfDesktop();
+        },
+        { signal: appSignal }
+    );
 
-        requestLockIfDesktop();
-    });
+    promptBtn?.addEventListener('click', requestLockIfDesktop, { signal: appSignal });
 
-    promptBtn?.addEventListener('click', requestLockIfDesktop);
+    document.addEventListener(
+        'pointerlockchange',
+        () => {
+            pointerLocked = document.pointerLockElement === canvas;
+            if (crosshair) crosshair.hidden = !pointerLocked;
+            if (promptBtn) promptBtn.hidden = pointerLocked;
+            if (helpEl) helpEl.hidden = !pointerLocked;
+            refreshSwitchPrompt();
+        },
+        { signal: appSignal }
+    );
 
-    document.addEventListener('pointerlockchange', () => {
-        pointerLocked = document.pointerLockElement === canvas;
-        if (crosshair) crosshair.hidden = !pointerLocked;
-        if (promptBtn) promptBtn.hidden = pointerLocked;
-        if (helpEl) helpEl.hidden = !pointerLocked;
-        refreshSwitchPrompt();
-    });
-
-    bindApartmentShortcuts({
+    const shortcuts = bindApartmentShortcuts({
         doc: document,
         ui,
         isPointerLocked: () => pointerLocked,
@@ -994,12 +1048,26 @@ function initApartmentApp() {
         toggleWallSwitchZone
     });
 
-    document.addEventListener('mousemove', (event) => {
-        if (!pointerLocked) return;
-        controller.setPointerLook(event.movementX, event.movementY);
-        lookDirty = true;
-        scheduler.requestRender();
-    });
+    document.addEventListener(
+        'mousemove',
+        (event) => {
+            if (!pointerLocked) return;
+            const dx = clamp(
+                Number(event.movementX) || 0,
+                -POINTER_LOCK_DELTA_CLAMP,
+                POINTER_LOCK_DELTA_CLAMP
+            );
+            const dy = clamp(
+                Number(event.movementY) || 0,
+                -POINTER_LOCK_DELTA_CLAMP,
+                POINTER_LOCK_DELTA_CLAMP
+            );
+            controller.setPointerLook(dx, dy);
+            lookDirty = true;
+            scheduler.requestRender();
+        },
+        { signal: appSignal }
+    );
 
     // Unlocked desktop right-button drag look on the 3D canvas
     const desktopLook = bindDesktopCanvasLook({
@@ -1021,7 +1089,7 @@ function initApartmentApp() {
         },
         requestRender: () => scheduler.requestRender(),
         onTap: (e) => {
-            suppressNextCanvasClick = true;
+            lastCanvasTouchTapAt = performance.now();
             const { ndcX, ndcY } = getCanvasPointerNdc(e.clientX, e.clientY);
             const zoneId = raycastWallSwitch({ ndcX, ndcY, maxDistance: 4.0 });
             if (zoneId) {
@@ -1051,6 +1119,29 @@ function initApartmentApp() {
         }
     });
 
+    // ── Full Resource Disposal on Page Exit ─────────────────────────────────
+    let appDisposed = false;
+    const disposeApartmentApp = () => {
+        if (appDisposed) return;
+        appDisposed = true;
+        appAbort.abort();
+        scheduler.dispose();
+        lifecycle.dispose();
+        keyboard.dispose();
+        desktopLook.dispose();
+        canvasTouch.dispose();
+        shortcuts.dispose();
+        switchPromptBinding.dispose();
+        pwaHandle.dispose();
+        ui.destroy();
+        lightingController.dispose();
+        apartment.dispose?.();
+        cityscape.dispose?.();
+        disposeApartmentTextures();
+        renderer.dispose();
+    };
+    window.addEventListener('pagehide', disposeApartmentApp, { signal: appSignal });
+
     // Kick initial render settle
     scheduler.requestRender();
 
@@ -1065,6 +1156,7 @@ function initApartmentApp() {
         window.apartmentLighting = lightingController;
         window.apartmentUI = ui;
         window.apartmentScheduler = scheduler;
+        window.disposeApartmentApp = disposeApartmentApp;
     }
 }
 
