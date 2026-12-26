@@ -390,12 +390,12 @@ export function buildApartment(scene, { onTextureReady } = {}) {
     const perimeterWallEntries = [];
     buildShell(group, mats, B, h, perimeterWallEntries);
     buildWindows(group, mats, B, h, perimeterWallEntries);
+    buildDoors(group, mats, B, h, perimeterWallEntries);
     if (perimeterWallEntries.length > 0) {
         instancedGroup(group, pool.box(), mats.wall, perimeterWallEntries, {
             name: 'wall-perimeter'
         });
     }
-    buildDoors(group, mats, B, h);
     const kitchen = buildKitchen(group, mats, h);
     const living = buildLivingRoom(group, mats, h);
     const study = buildStudyCorner(group, mats, h);
@@ -914,9 +914,11 @@ function buildWindows(group, mats, B, h, perimeterWallEntries) {
 
 // ── Puertas (cerradas en esta fase) ─────────────────────────────────────
 
-function buildDoors(group, mats, B, h) {
+function buildDoors(group, mats, B, h, perimeterWallEntries = null) {
     const { box, plane, pool } = h;
     const t = B.wallThickness;
+    const H = B.height;
+    const jambThickness = 0.09;
 
     const slabThickness = 0.09;
     // La hoja queda a ras de la cara interior del muro (mirando a la sala)
@@ -980,6 +982,51 @@ function buildDoors(group, mats, B, h) {
         box(group, sw, sh, sd, mats.doorWood, sx, sy, sz, { name: `door-${id}` });
         for (const [jw, jh, jd, jx, jy, jz] of spec.jambs()) {
             jambEntries.push({ x: jx, y: jy, z: jz, sx: jw, sy: jh, sz: jd });
+        }
+
+        // Dintel de muro sobre el marco superior de la puerta hasta el techo (evita huecos al exterior)
+        const lintelBottom = door.height + jambThickness;
+        const lintelHeight = H - lintelBottom;
+        if (perimeterWallEntries && lintelHeight > 0.001) {
+            const center = (door.from + door.to) / 2;
+            const lintelY = (H + lintelBottom) / 2;
+            if (door.wall === 'west') {
+                perimeterWallEntries.push({
+                    x: B.minX + t / 2,
+                    y: lintelY,
+                    z: center,
+                    sx: t,
+                    sy: lintelHeight,
+                    sz: span
+                });
+            } else if (door.wall === 'east') {
+                perimeterWallEntries.push({
+                    x: B.maxX - t / 2,
+                    y: lintelY,
+                    z: center,
+                    sx: t,
+                    sy: lintelHeight,
+                    sz: span
+                });
+            } else if (door.wall === 'north') {
+                perimeterWallEntries.push({
+                    x: center,
+                    y: lintelY,
+                    z: B.minZ + t / 2,
+                    sx: span,
+                    sy: lintelHeight,
+                    sz: t
+                });
+            } else if (door.wall === 'south') {
+                perimeterWallEntries.push({
+                    x: center,
+                    y: lintelY,
+                    z: B.maxZ - t / 2,
+                    sx: span,
+                    sy: lintelHeight,
+                    sz: t
+                });
+            }
         }
 
         // Paneles decorativos del slab (dos rectángulos rebajados, lado sala)

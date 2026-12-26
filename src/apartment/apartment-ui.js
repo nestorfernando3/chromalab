@@ -831,6 +831,18 @@ export class ApartmentUI {
         return result;
     }
 
+    /**
+     * Lightweight per-frame telemetry & lab-check refresh called while smooth
+     * lighting transitions interpolate and on their final settling frame.
+     * Diff-cached so DOM writes only occur when formatted readouts change.
+     */
+    refreshLiveTelemetry() {
+        const state = this.lightingController.getState();
+        const telemetry = this.updatePhotometricMeter(state);
+        this.updateLabCheck(state, telemetry);
+        return telemetry;
+    }
+
     setExposure(value) {
         const clamped = Math.max(0.5, Math.min(2.0, Number(value) || 1.15));
         this._exposure = clamped;

@@ -7,7 +7,11 @@ import * as THREE from 'three';
 import { buildApartment } from '../src/apartment/builder.js';
 import { ApartmentLightingController, ZONE_IDS } from '../src/apartment/apartment-lighting.js';
 import { ApartmentUI } from '../src/apartment/apartment-ui.js';
-import { bindApartmentShortcuts } from '../src/apartment/apartment-main.js';
+import {
+    bindApartmentShortcuts,
+    stepApartmentLightingFrame
+} from '../src/apartment/apartment-main.js';
+import { APARTMENT } from '../src/apartment/config.js';
 import { buildRedirectTarget, runApartmentRedirect } from '../src/apartment/redirect-entry.js';
 import { classifyContrastRatio, evaluateApartmentLabCheck } from '../src/apartment/lab-check.js';
 import {
@@ -436,6 +440,147 @@ describe('Part B — Live Photometric Meter, Lighting Isolation, Mono V/M shortc
         expect(classifyContrastRatio(3.0, 2)).toBe('balanced');
         expect(classifyContrastRatio(5.5, 2)).toBe('dramatic');
         expect(classifyContrastRatio(9.0, 2)).toBe('high');
+    });
+
+    it('refreshes #apt-photometric-meter and #apt-lab-check through smooth (durationMs > 0) transitions until settled dark/0-lights without manual sync', () => {
+        const invalidateShadows = vi.fn();
+        ui = new ApartmentUI({
+            lightingController: env.lightingController,
+            walkController: createMockWalkController(),
+            initialLanguage: 'es'
+        });
+
+        const stepToSettled = () => {
+            for (let i = 0; i < 60; i++) {
+                const stillGoing = stepApartmentLightingFrame({
+                    lightingController: env.lightingController,
+                    dt: 1 / 60,
+                    invalidateShadows,
+                    ui
+                });
+                if (!stillGoing) break;
+            }
+        };
+
+        const lightsEl = document.getElementById('apt-meter-lights');
+        const shareEl = document.getElementById('apt-meter-share');
+        const keyFillEl = document.getElementById('apt-meter-keyfill');
+        const contrastEl = document.getElementById('apt-meter-contrast');
+        const expEl = document.getElementById('apt-meter-exposure');
+        const labCheckEl = document.getElementById('apt-lab-check');
+        const labBadgeEl = document.getElementById('apt-lab-check-badge');
+
+        const initialLights = Number.parseInt(lightsEl.textContent, 10);
+        expect(initialLights).toBeGreaterThan(10);
+
+        // 1) Toggle Living Room OFF via UI switch (default smooth 350ms fade) -> settled meter drops active lights
+        const livingToggle = document.querySelector(
+            '.apt-zone-card[data-zone-id="living"] .apt-switch'
+        );
+        livingToggle.checked = false;
+        livingToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(env.lightingController.isTransitioning).toBe(true);
+        stepToSettled();
+        expect(env.lightingController.isTransitioning).toBe(false);
+        expect(expEl.textContent).toBe('1.15 · 2/3');
+        expect(Number.parseInt(lightsEl.textContent, 10)).toBeLessThan(initialLights);
+
+        // 2) Turn Study, Kitchen, and Studio Rig OFF with smooth transitions -> settles cleanly to 0 luces & Sin luz (dark)
+        for (const zoneId of ['study', 'kitchen']) {
+            const sw = document.querySelector(
+                `.apt-zone-card[data-zone-id="${zoneId}"] .apt-switch`
+            );
+            sw.checked = false;
+            sw.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const rigToggle = document.getElementById('apt-rig-toggle');
+        rigToggle.checked = false;
+        rigToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        stepToSettled();
+
+        expect(expEl.textContent).toBe('1.15 · 0/3');
+        expect(lightsEl.textContent).toBe('0 luces');
+        expect(shareEl.textContent).toBe('0% / 0%');
+        expect(keyFillEl.textContent).toBe('—');
+        expect(contrastEl.textContent).toBe('Sin luz');
+        expect(labCheckEl.dataset.status).toBe('dark');
+        expect(labBadgeEl.textContent).toBe('Sin luz');
+
+        // 3) Enter Solo Rig then manually turn Living Room ON (smooth 350ms fade) -> exits isolation & updates share/lights once settled
+        document.querySelector('#apt-isolation-group [data-isolation="rig"]').click();
+        expect(ui.isolationMode).toBe('rig');
+        expect(shareEl.textContent).toBe('0% / 100%');
+
+        livingToggle.checked = true;
+        livingToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(ui.isolationMode).toBe('all');
+        stepToSettled();
+        expect(shareEl.textContent).not.toBe('0% / 100%');
+        expect(Number.parseInt(lightsEl.textContent, 10)).toBeGreaterThan(3);
+    });
+
+    it('seals wall lintels above all 4 doors in wall-perimeter from y=2.19m to ceiling y=2.70m with zero open sky gaps', () => {
+        const perimeterMesh = env.apt.group.getObjectByName('wall-perimeter');
+        expect(perimeterMesh).toBeInstanceOf(THREE.InstancedMesh);
+
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        const mat4 = new THREE.Matrix4();
+
+        const boxes = [];
+        for (let i = 0; i < perimeterMesh.count; i++) {
+            perimeterMesh.getMatrixAt(i, mat4);
+            mat4.decompose(pos, quat, scale);
+            boxes.push({
+                minX: pos.x - scale.x / 2,
+                maxX: pos.x + scale.x / 2,
+                minY: pos.y - scale.y / 2,
+                maxY: pos.y + scale.y / 2,
+                minZ: pos.z - scale.z / 2,
+                maxZ: pos.z + scale.z / 2
+            });
+        }
+
+        const B = APARTMENT.bounds;
+        const t = B.wallThickness;
+        for (const [id, door] of Object.entries(APARTMENT.doors)) {
+            const center = (door.from + door.to) / 2;
+            const expectedMinY = door.height + 0.09;
+            const match = boxes.find((b) => {
+                const yOk =
+                    Math.abs(b.minY - expectedMinY) < 1e-4 && Math.abs(b.maxY - B.height) < 1e-4;
+                if (!yOk) return false;
+                if (door.wall === 'west') {
+                    return (
+                        Math.abs(b.minX - B.minX) < 1e-4 &&
+                        Math.abs(b.maxX - (B.minX + t)) < 1e-4 &&
+                        b.minZ <= door.from + 1e-4 &&
+                        b.maxZ >= door.to - 1e-4
+                    );
+                }
+                if (door.wall === 'north') {
+                    return (
+                        Math.abs(b.minZ - B.minZ) < 1e-4 &&
+                        Math.abs(b.maxZ - (B.minZ + t)) < 1e-4 &&
+                        b.minX <= door.from + 1e-4 &&
+                        b.maxX >= door.to - 1e-4 &&
+                        center >= b.minX &&
+                        center <= b.maxX
+                    );
+                }
+                if (door.wall === 'south') {
+                    return (
+                        Math.abs(b.minZ - (B.maxZ - t)) < 1e-4 &&
+                        Math.abs(b.maxZ - B.maxZ) < 1e-4 &&
+                        b.minX <= door.from + 1e-4 &&
+                        b.maxX >= door.to - 1e-4
+                    );
+                }
+                return false;
+            });
+            expect(match, `Missing wall lintel above door "${id}" (${door.wall})`).toBeDefined();
+        }
     });
 });
 

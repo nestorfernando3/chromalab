@@ -694,6 +694,31 @@ export function bindDesktopCanvasLook({
     };
 }
 
+/**
+ * Advances lighting transitions by `dt`, invalidating on-demand shadows when the
+ * studio rig interpolates and refreshing diff-cached HUD telemetry/lab-check
+ * readouts throughout and on the final settling frame of any transition.
+ */
+export function stepApartmentLightingFrame({
+    lightingController = null,
+    dt = 1 / 60,
+    invalidateShadows = null,
+    ui = null
+} = {}) {
+    if (!lightingController) return false;
+    const wasTransitioning = Boolean(lightingController.isTransitioning);
+    const wasRigTransitioning = Boolean(lightingController.isRigTransitioning);
+    lightingController.update(dt);
+    const isNowTransitioning = Boolean(lightingController.isTransitioning);
+    if (wasRigTransitioning || lightingController.isRigTransitioning) {
+        invalidateShadows?.();
+    }
+    if (wasTransitioning || isNowTransitioning) {
+        ui?.refreshLiveTelemetry?.();
+    }
+    return isNowTransitioning;
+}
+
 function initApartmentApp() {
     const runtime = parseRuntimeConfig();
     document.documentElement.lang = runtime.language;
@@ -867,11 +892,12 @@ function initApartmentApp() {
             if (!controller.isIdle) {
                 ui?.clearViewpointIfMoved?.(controller.position, 0.35);
             }
-            const wasRigTransitioning = lightingController.isRigTransitioning;
-            lightingController.update(dt);
-            if (wasRigTransitioning || lightingController.isRigTransitioning) {
-                invalidateShadows();
-            }
+            stepApartmentLightingFrame({
+                lightingController,
+                dt,
+                invalidateShadows,
+                ui
+            });
             syncCamera();
             refreshCheckScratch.controllerIdle = controller.isIdle;
             refreshCheckScratch.lookDirty = lookDirty;
