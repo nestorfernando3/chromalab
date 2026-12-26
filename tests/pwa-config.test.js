@@ -38,6 +38,11 @@ describe('Vite manualChunks strategy', () => {
         );
 
         const defaultPlugin = createSiteUrlHtmlPlugin(undefined);
+        expect(defaultPlugin.config?.()).toEqual({
+            define: {
+                'import.meta.env.VITE_SITE_URL': JSON.stringify('https://nestorfernando3.github.io')
+            }
+        });
         expect(
             defaultPlugin.transformIndexHtml(
                 '<meta property="og:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />'
@@ -47,6 +52,11 @@ describe('Vite manualChunks strategy', () => {
         );
 
         const customPlugin = createSiteUrlHtmlPlugin('https://lab.example.org/');
+        expect(customPlugin.config?.()).toEqual({
+            define: {
+                'import.meta.env.VITE_SITE_URL': JSON.stringify('https://lab.example.org')
+            }
+        });
         expect(
             customPlugin.transformIndexHtml(
                 '<link rel="canonical" href="%VITE_SITE_URL%%BASE_URL%" />'
@@ -359,14 +369,20 @@ describe('PWA offline query params & manifest metadata', () => {
         expect(manifest.shortcuts.map((s) => s.url)).toEqual(['./', './apartment.html']);
     });
 
-    it('declares CSP style-src self on both HTML entrypoints', () => {
+    it('declares strict CSP style-src self (without unsafe-inline) and worker-src self on both HTML entrypoints', () => {
         for (const page of ['index.html', 'apartment.html']) {
             const html = readFileSync(resolve(ROOT_DIR, page), 'utf8');
             const match = html.match(
                 /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/i
             );
             expect(match, `${page} must define CSP meta tag`).not.toBeNull();
-            expect(match[1]).toContain("style-src 'self'");
+            const csp = match[1];
+            const styleSrcMatch = csp.match(/(?:^|;\s*)style-src\s+([^;]+)/i);
+            expect(styleSrcMatch, `${page} must define style-src directive`).not.toBeNull();
+            expect(styleSrcMatch[1].trim()).toBe("'self'");
+            expect(styleSrcMatch[1]).not.toContain("'unsafe-inline'");
+            expect(csp).not.toContain("'unsafe-inline'");
+            expect(csp).toMatch(/(?:^|;\s*)worker-src\s+'self'(?:\s*;|\s*$)/i);
         }
     });
 

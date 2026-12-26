@@ -5,6 +5,7 @@ import { kelvinToHex as kelvinToUnityHex } from '../utils/color-core.js';
 export { kelvinToUnityHex };
 
 export const UNITY_SCHEMA_VERSION = '1.0.0';
+const DEFAULT_WARM_HEX = kelvinToUnityHex(2700);
 const zones = ['living', 'study', 'kitchen'];
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_MERGE_DEPTH = 16;
@@ -151,7 +152,7 @@ function zone(v = {}) {
     const explicitColor =
         typeof rawColor === 'string' && /^#[0-9a-f]{6}$/i.test(rawColor)
             ? rawColor.toLowerCase()
-            : '#ffc98a';
+            : DEFAULT_WARM_HEX;
     return {
         enabled: enabled(rawEnabled),
         intensity: zoneIntensity(rawIntensity, 1),
@@ -260,7 +261,7 @@ export function exportApartmentToUnityPreset({
                 const src = lightingState.zones?.[id];
                 const hasCustomColor = src && 'color' in src && src.kelvin === undefined;
                 const defaults = {
-                    color: id === 'study' ? '#ffc27a' : '#ffc98a',
+                    color: id === 'study' ? '#ffc27a' : DEFAULT_WARM_HEX,
                     kelvin: hasCustomColor || id === 'study' ? null : 2700
                 };
                 return [id, zone({ ...defaults, ...src })];

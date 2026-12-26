@@ -32,6 +32,13 @@ export function createSiteUrlHtmlPlugin(siteUrl = normalizeSiteUrl(process.env.V
     const normalized = normalizeSiteUrl(siteUrl);
     return {
         name: 'chromalab-site-url-html',
+        config() {
+            return {
+                define: {
+                    'import.meta.env.VITE_SITE_URL': JSON.stringify(normalized)
+                }
+            };
+        },
         transformIndexHtml(html) {
             return html.replace(/%VITE_SITE_URL%/g, normalized);
         }
