@@ -289,15 +289,15 @@ def generate_fabric_normal_numpy(size: int = 256) -> Image.Image:
     iy = (yy // cell).astype(np.int32)
     warp_over = ((ix + iy) % 2) == 0
 
-    # Thread crown profiles (periodic 8px weave)
-    warp_h = np.sin(gx * math.pi) * (0.65 + 0.35 * np.sin(gy * math.pi))
-    weft_h = np.sin(gy * math.pi) * (0.65 + 0.35 * np.sin(gx * math.pi))
-    weave = np.where(warp_over, np.maximum(warp_h, weft_h * 0.45), np.maximum(weft_h, warp_h * 0.45))
+    # Smooth cosine-bell thread crowns (periodic 8px weave) to avoid harsh aliasing spikes
+    warp_h = (np.sin(gx * math.pi) ** 1.35) * (0.72 + 0.28 * np.sin(gy * math.pi))
+    weft_h = (np.sin(gy * math.pi) ** 1.35) * (0.72 + 0.28 * np.sin(gx * math.pi))
+    weave = np.where(warp_over, np.maximum(warp_h, weft_h * 0.52), np.maximum(weft_h, warp_h * 0.52))
 
-    micro = _np_periodic_noise(size, size, 32, 32, 1234)
-    slub = _np_periodic_noise(size, size, 8, 64, 4321)
-    height = weave * 0.78 + micro * 0.12 + slub * 0.10
-    return _np_height_to_normal(height, strength=3.4)
+    micro = _np_periodic_noise(size, size, 16, 16, 1234)
+    slub = _np_periodic_noise(size, size, 8, 32, 4321)
+    height = weave * 0.86 + micro * 0.07 + slub * 0.07
+    return _np_height_to_normal(height, strength=2.2)
 
 
 # ==============================================================================
@@ -420,29 +420,32 @@ def generate_counter_normal_python(size: int = 256) -> Image.Image:
 
 
 def generate_fabric_normal_python(size: int = 256) -> Image.Image:
-    micro = make_periodic_noise_grid(size, size, 32, 32, 1234)
-    slub = make_periodic_noise_grid(size, size, 8, 64, 4321)
+    micro = make_periodic_noise_grid(size, size, 16, 16, 1234)
+    slub = make_periodic_noise_grid(size, size, 8, 32, 4321)
     height = [0.0] * (size * size)
     cell = 8
     sin_tbl = [math.sin(((i + 0.5) / cell) * math.pi) for i in range(cell)]
+    pow_tbl = [s ** 1.35 for s in sin_tbl]
     for y in range(size):
         cy = y % cell
         iy = y // cell
         sy = sin_tbl[cy]
+        py = pow_tbl[cy]
         base = y * size
         for x in range(size):
             cx = x % cell
             ix = x // cell
             sx = sin_tbl[cx]
-            warp_h = sx * (0.65 + 0.35 * sy)
-            weft_h = sy * (0.65 + 0.35 * sx)
+            px = pow_tbl[cx]
+            warp_h = px * (0.72 + 0.28 * sy)
+            weft_h = py * (0.72 + 0.28 * sx)
             if ((ix + iy) & 1) == 0:
-                weave = warp_h if warp_h > weft_h * 0.45 else weft_h * 0.45
+                weave = warp_h if warp_h > weft_h * 0.52 else weft_h * 0.52
             else:
-                weave = weft_h if weft_h > warp_h * 0.45 else warp_h * 0.45
+                weave = weft_h if weft_h > warp_h * 0.52 else warp_h * 0.52
             idx = base + x
-            height[idx] = weave * 0.78 + micro[idx] * 0.12 + slub[idx] * 0.10
-    normal_buf = height_to_normal_rgb(height, size, size, strength=3.4)
+            height[idx] = weave * 0.86 + micro[idx] * 0.07 + slub[idx] * 0.07
+    normal_buf = height_to_normal_rgb(height, size, size, strength=2.2)
     return Image.frombytes("RGB", (size, size), bytes(normal_buf))
 
 
@@ -619,30 +622,36 @@ def verify_webp_header(path: Path) -> bool:
     return hdr[:4] == b"RIFF" and hdr[8:12] == b"WEBP"
 
 
-def generate_all(out_dir: Path, quality: int = 84) -> Dict[str, int]:
+def generate_all(out_dir: Path, quality: int = 84, only: Optional[Sequence[str]] = None) -> Dict[str, int]:
     out_dir.mkdir(parents=True, exist_ok=True)
+    only_set = set(only) if only else None
     mode = "numpy+pillow" if HAS_NUMPY else "pure-python+pillow"
     print(f"[assets] Generating Apartamento 4A PBR textures ({mode}, bpy={HAS_BPY}) -> {out_dir}")
 
-    if HAS_NUMPY:
-        floor_albedo, floor_normal, floor_roughness = generate_floor_maps_numpy(512)
-        counter_normal = generate_counter_normal_numpy(256)
-        fabric_normal = generate_fabric_normal_numpy(256)
+    if only_set == {"fabric_normal.webp"}:
+        fabric_normal = generate_fabric_normal_numpy(256) if HAS_NUMPY else generate_fabric_normal_python(256)
+        images = {"fabric_normal.webp": (fabric_normal, max(68, quality - 14))}
     else:
-        floor_albedo, floor_normal, floor_roughness = generate_floor_maps_python(512)
-        counter_normal = generate_counter_normal_python(256)
-        fabric_normal = generate_fabric_normal_python(256)
+        if HAS_NUMPY:
+            floor_albedo, floor_normal, floor_roughness = generate_floor_maps_numpy(512)
+            counter_normal = generate_counter_normal_numpy(256)
+            fabric_normal = generate_fabric_normal_numpy(256)
+        else:
+            floor_albedo, floor_normal, floor_roughness = generate_floor_maps_python(512)
+            counter_normal = generate_counter_normal_python(256)
+            fabric_normal = generate_fabric_normal_python(256)
 
-    city_horizon = generate_city_horizon(1024, 512)
+        city_horizon = generate_city_horizon(1024, 512)
 
-    images = {
-        "floor_albedo.webp": (floor_albedo, quality),
-        "floor_normal.webp": (floor_normal, min(90, quality + 4)),
-        "floor_roughness.webp": (floor_roughness, quality),
-        "counter_normal.webp": (counter_normal, min(90, quality + 2)),
-        "fabric_normal.webp": (fabric_normal, min(90, quality + 2)),
-        "city_horizon.webp": (city_horizon, quality),
-    }
+        all_images = {
+            "floor_albedo.webp": (floor_albedo, quality),
+            "floor_normal.webp": (floor_normal, min(90, quality + 4)),
+            "floor_roughness.webp": (floor_roughness, quality),
+            "counter_normal.webp": (counter_normal, min(90, quality + 2)),
+            "fabric_normal.webp": (fabric_normal, max(68, quality - 14)),
+            "city_horizon.webp": (city_horizon, quality),
+        }
+        images = {k: v for k, v in all_images.items() if only_set is None or k in only_set}
 
     sizes: Dict[str, int] = {}
     for name, (img, q) in images.items():
@@ -661,7 +670,7 @@ def generate_all(out_dir: Path, quality: int = 84) -> Dict[str, int]:
 
 
 def parse_args(argv: List[str]) -> argparse.Namespace:
-    default_out = os.environ.get("COLAB_OUT") or "public/textures/apartment"
+    default_out = os.environ.get("KAGGLE_OUT") or os.environ.get("COLAB_OUT") or "public/textures/apartment"
     parser = argparse.ArgumentParser(
         description="Generate seamless WebP PBR textures and nocturnal horizon for Apartamento 4A."
     )
@@ -670,7 +679,13 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
         "--out",
         dest="out_dir",
         default=default_out,
-        help="Output directory for generated .webp files (default: $COLAB_OUT or public/textures/apartment).",
+        help="Output directory for generated .webp files (default: $KAGGLE_OUT, $COLAB_OUT, or public/textures/apartment).",
+    )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        help="Optional texture filename(s) to regenerate exclusively (repeatable, e.g. --only fabric_normal.webp).",
     )
     parser.add_argument(
         "--quality",
@@ -683,7 +698,7 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
 
 def main(argv: List[str]) -> int:
     args = parse_args(argv)
-    generate_all(Path(args.out_dir), quality=args.quality)
+    generate_all(Path(args.out_dir), quality=args.quality, only=args.only or None)
     return 0
 
 

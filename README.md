@@ -98,8 +98,8 @@ Los archivos estáticos se generan en `dist/`. / Static production files are out
 
 ### Nota de despliegue y CSP / Deployment & CSP Notes
 
-- **Base path (`VITE_BASE`):** `vite.config.js` defaults to `/chromalab/` for GitHub Pages builds and preview. Set `VITE_BASE=/` (or any custom subpath; trailing slashes are normalized automatically) when self-hosting elsewhere.
-- **Strict Content Security Policy & Offline Fonts:** Both HTML entrypoints use offline-first system font stacks (`font-src 'self'`, zero third-party font CDNs) and `<meta name="referrer" content="no-referrer">`.
+- **Base path (`VITE_BASE`) & canonical origin (`VITE_SITE_URL`):** `vite.config.js` defaults to `/chromalab/` and `https://nestorfernando3.github.io` for GitHub Pages builds and preview. Set `VITE_BASE=/` and `VITE_SITE_URL=https://your-domain.example` (trailing slashes are normalized automatically) when self-hosting elsewhere so OpenGraph and canonical URLs stay absolute.
+- **Strict Content Security Policy & Offline Fonts:** Both HTML entrypoints use offline-first system font stacks (`font-src 'self'`, zero third-party font CDNs), strict bundled stylesheets, and `<meta name="referrer" content="no-referrer">`.
   - `index.html` (3D Studio) allows `script-src 'self' 'wasm-unsafe-eval'` strictly for `MeshoptDecoder` WASM geometry decoding and `connect-src 'self' https://generativelanguage.googleapis.com` for optional BYOK Gemini requests.
   - `apartment.html` (Apartment 4A) keeps Studio-only loader/Meshopt chunks isolated and enforces `script-src 'self'` and `connect-src 'self'` (zero `'wasm-unsafe-eval'` and zero external network connections).
 

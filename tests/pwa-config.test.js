@@ -1,10 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { globSync } from 'glob';
-import viteConfigExport, { manualChunks, pwaOptions } from '../vite.config.js';
+import viteConfigExport, {
+    createSiteUrlHtmlPlugin,
+    manualChunks,
+    normalizeSiteUrl,
+    pwaOptions
+} from '../vite.config.js';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -16,11 +21,57 @@ describe('Vite manualChunks strategy', () => {
             isPreview: false
         });
 
+        expect(resolved.build?.target).toBe('es2022');
+        expect(resolved.build?.chunkSizeWarningLimit).toBe(600);
         expect(resolved.build?.rollupOptions?.output?.manualChunks).toBeTypeOf('function');
         expect(resolved.build?.rollupOptions?.input).toEqual({
             main: resolve(ROOT_DIR, 'index.html'),
             apartment: resolve(ROOT_DIR, 'apartment.html')
         });
+    });
+
+    it('normalizes VITE_SITE_URL and replaces %VITE_SITE_URL% placeholders in HTML', () => {
+        expect(normalizeSiteUrl(undefined)).toBe('https://nestorfernando3.github.io');
+        expect(normalizeSiteUrl('   ')).toBe('https://nestorfernando3.github.io');
+        expect(normalizeSiteUrl('https://chromalab.example.org///')).toBe(
+            'https://chromalab.example.org'
+        );
+
+        const defaultPlugin = createSiteUrlHtmlPlugin(undefined);
+        expect(
+            defaultPlugin.transformIndexHtml(
+                '<meta property="og:image" content="%VITE_SITE_URL%%BASE_URL%og-image.png" />'
+            )
+        ).toBe(
+            '<meta property="og:image" content="https://nestorfernando3.github.io%BASE_URL%og-image.png" />'
+        );
+
+        const customPlugin = createSiteUrlHtmlPlugin('https://lab.example.org/');
+        expect(
+            customPlugin.transformIndexHtml(
+                '<link rel="canonical" href="%VITE_SITE_URL%%BASE_URL%" />'
+            )
+        ).toBe('<link rel="canonical" href="https://lab.example.org%BASE_URL%" />');
+
+        const prevSite = process.env.VITE_SITE_URL;
+        try {
+            process.env.VITE_SITE_URL = 'https://custom.example.org/';
+            const resolved = viteConfigExport({
+                command: 'build',
+                mode: 'production',
+                isPreview: false
+            });
+            const htmlPlugin = resolved.plugins.find(
+                (p) => p && !Array.isArray(p) && p.name === 'chromalab-site-url-html'
+            );
+            expect(htmlPlugin).toBeDefined();
+            expect(htmlPlugin.transformIndexHtml('%VITE_SITE_URL%/x')).toBe(
+                'https://custom.example.org/x'
+            );
+        } finally {
+            if (prevSite === undefined) delete process.env.VITE_SITE_URL;
+            else process.env.VITE_SITE_URL = prevSite;
+        }
     });
 
     it('isolates three.js core, studio-only JSM, and @google/genai into dedicated vendor chunks', () => {
@@ -151,6 +202,7 @@ describe('PWA precache diet & zero-duplicate configuration', () => {
         expect(ignores).not.toContain('**/sw.js');
         expect(ignores).not.toContain('**/workbox-*.js');
         expect(ignores).toContain('**/vendor-genai-*.js');
+        expect(ignores).toContain('**/AiTutorGemini-*.js');
         expect(ignores).toContain('**/vendor-three-rect-light-*.js');
         expect(ignores).toContain('**/og-image.png');
         expect(ignores).toContain('**/manifest.json');
@@ -183,6 +235,7 @@ describe('PWA precache diet & zero-duplicate configuration', () => {
             'sw.js',
             'workbox-54d0af47.js',
             'assets/vendor-genai-DeadBeef.js',
+            'assets/AiTutorGemini-CafeBabe.js',
             'assets/vendor-three-rect-light-D9kvD43G.js',
             'og-image.png',
             'manifest.json',
@@ -293,7 +346,7 @@ describe('PWA offline query params & manifest metadata', () => {
         expect(matchesAny('unrelatedParam')).toBe(false);
     });
 
-    it('aligns manifest id, lang, and theme_color with DESIGN.md and index.html', () => {
+    it('aligns manifest id, lang, theme_color, categories, and shortcuts with DESIGN.md and index.html', () => {
         const { manifest } = pwaOptions;
         expect(manifest.id).toBe('./');
         expect(manifest.lang).toBe('es');
@@ -301,6 +354,20 @@ describe('PWA offline query params & manifest metadata', () => {
         expect(manifest.background_color).toBe('#0F0F12');
         expect(manifest.start_url).toBe('./');
         expect(manifest.scope).toBe('./');
+        expect(manifest.categories).toEqual(['education', 'graphics', 'utilities']);
+        expect(Array.isArray(manifest.shortcuts)).toBe(true);
+        expect(manifest.shortcuts.map((s) => s.url)).toEqual(['./', './apartment.html']);
+    });
+
+    it('declares CSP style-src self on both HTML entrypoints', () => {
+        for (const page of ['index.html', 'apartment.html']) {
+            const html = readFileSync(resolve(ROOT_DIR, page), 'utf8');
+            const match = html.match(
+                /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/i
+            );
+            expect(match, `${page} must define CSP meta tag`).not.toBeNull();
+            expect(match[1]).toContain("style-src 'self'");
+        }
     });
 
     it('removes dead legacy public/manifest.json', () => {

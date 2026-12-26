@@ -531,7 +531,14 @@ def _add_lathe_profile(
     segments: int = 40,
     color: Tuple[float, float, float] = (1.0, 1.0, 1.0),
 ) -> None:
-    """Revolves a 2D (radius, y) profile around Y axis with clean sharp-edge normals."""
+    """Revolves a 2D (radius, y) profile around Y axis with clean normals & non-overlapping V UVs."""
+    cum_len = [0.0]
+    for i in range(len(profile) - 1):
+        r0, y0 = profile[i]
+        r1, y1 = profile[i + 1]
+        cum_len.append(cum_len[-1] + math.hypot(r1 - r0, y1 - y0))
+    total_len = max(cum_len[-1], 1e-7)
+
     for i in range(len(profile) - 1):
         r0, y0 = profile[i]
         r1, y1 = profile[i + 1]
@@ -540,6 +547,8 @@ def _add_lathe_profile(
         seg_len = math.hypot(dr, dy)
         if seg_len < 1e-7:
             continue
+        v0 = cum_len[i] / total_len
+        v1 = cum_len[i + 1] / total_len
         # Outward radial/vertical normal for segment
         nr = dy / seg_len
         ny = -dr / seg_len
@@ -549,8 +558,8 @@ def _add_lathe_profile(
             ang = 2.0 * math.pi * (s / segments)
             ca, sa = math.cos(ang), math.sin(ang)
             u = s / segments
-            row0.append(mb.add_vertex((r0 * ca, y0, r0 * sa), (nr * ca, ny, nr * sa), (u, 0.0), color))
-            row1.append(mb.add_vertex((r1 * ca, y1, r1 * sa), (nr * ca, ny, nr * sa), (u, 1.0), color))
+            row0.append(mb.add_vertex((r0 * ca, y0, r0 * sa), (nr * ca, ny, nr * sa), (u, v0), color))
+            row1.append(mb.add_vertex((r1 * ca, y1, r1 * sa), (nr * ca, ny, nr * sa), (u, v1), color))
         for s in range(segments):
             if r0 < 1e-6:
                 mb.add_tri(row0[s], row1[s], row1[s + 1])
@@ -625,23 +634,30 @@ def _add_box(
         mb.add_quad(idxs[0], idxs[1], idxs[2], idxs[3])
 
 
-def _generate_still_life_textures() -> List[bytes]:
+def _generate_still_life_textures(
+    pedestal_ao: Optional[List[float]] = None,
+    cloth_ao: Optional[List[float]] = None,
+    size: int = 256,
+) -> List[bytes]:
     """
     Generates 3 compact 256x256 procedural PBR/AO PNG textures for studio_still_life.glb:
-      0: Warm limestone pedestal albedo + baked vertical contact AO
-      1: Woven studio linen cloth albedo + contact shadow AO under sphere & cylinder
+      0: Warm limestone pedestal albedo + contact AO (Cycles-baked when supplied)
+      1: Woven studio linen cloth albedo + contact shadow AO (Cycles-baked when supplied)
       2: Brushed anisotropic metallic roughness/albedo variation for cylinder
     """
-    size = 256
-
-    # Texture 0: Pedestal warm stone + subtle vertical AO darkening at base/neck
+    # Texture 0: Pedestal warm stone + Cycles or procedural AO
     ped_px = bytearray(size * size * 4)
     for y in range(size):
         v = y / (size - 1)
-        ao = 0.72 + 0.28 * math.sin(math.pi * min(1.0, v * 1.15))
+        fallback_ao = 0.72 + 0.28 * math.sin(math.pi * min(1.0, v * 1.15))
         for x in range(size):
             u = x / (size - 1)
             grain = 0.94 + 0.06 * math.sin(u * 42.0 + math.sin(v * 23.0) * 1.7) * math.cos(v * 31.0)
+            if pedestal_ao is not None:
+                raw_ao = max(0.0, min(1.0, pedestal_ao[y * size + x]))
+                ao = 0.45 + 0.55 * raw_ao
+            else:
+                ao = fallback_ao
             val = ao * grain
             r = int(max(0, min(255, round(156 * val))))
             g = int(max(0, min(255, round(152 * val))))
@@ -649,23 +665,26 @@ def _generate_still_life_textures() -> List[bytes]:
             idx = (y * size + x) * 4
             ped_px[idx : idx + 4] = bytes((r, g, b, 255))
 
-    # Texture 1: Draped linen cloth albedo + baked contact AO under sphere & cylinder
+    # Texture 1: Draped linen cloth albedo + Cycles or procedural contact shadow AO
     cloth_px = bytearray(size * size * 4)
     for y in range(size):
         v = y / (size - 1)
         for x in range(size):
             u = x / (size - 1)
             weave = 0.96 + 0.04 * (math.sin(u * 180.0) * math.cos(v * 180.0))
-            # Baked contact AO discs matching sphere (-0.19, 0.08), cylinder (0.21, -0.08), block (0.17, 0.21)
-            d_sphere = math.hypot((u - 0.35) / 0.21, (v - 0.54) / 0.21)
-            d_cyl = math.hypot((u - 0.70) / 0.15, (v - 0.39) / 0.15)
-            d_blk = math.hypot((u - 0.67) / 0.12, (v - 0.66) / 0.12)
-            ao = (
-                1.0
-                - 0.44 * math.exp(-d_sphere * d_sphere * 2.4)
-                - 0.38 * math.exp(-d_cyl * d_cyl * 2.6)
-                - 0.30 * math.exp(-d_blk * d_blk * 3.0)
-            )
+            if cloth_ao is not None:
+                raw_ao = max(0.0, min(1.0, cloth_ao[y * size + x]))
+                ao = 0.38 + 0.62 * raw_ao
+            else:
+                d_sphere = math.hypot((u - 0.35) / 0.21, (v - 0.54) / 0.21)
+                d_cyl = math.hypot((u - 0.70) / 0.15, (v - 0.39) / 0.15)
+                d_blk = math.hypot((u - 0.67) / 0.12, (v - 0.66) / 0.12)
+                ao = (
+                    1.0
+                    - 0.44 * math.exp(-d_sphere * d_sphere * 2.4)
+                    - 0.38 * math.exp(-d_cyl * d_cyl * 2.6)
+                    - 0.30 * math.exp(-d_blk * d_blk * 3.0)
+                )
             val = weave * ao
             r = int(max(0, min(255, round(224 * val))))
             g = int(max(0, min(255, round(217 * val))))
@@ -691,7 +710,8 @@ def _generate_still_life_textures() -> List[bytes]:
     ]
 
 
-def build_studio_still_life_glb_pure_python() -> bytes:
+def build_studio_still_life_parts() -> Dict[str, MeshBuilder]:
+    """Builds the exact 5 sculptural parts for studio_still_life.glb in glTF Y-up space."""
     # 1. Sculpted classical studio pedestal (y = 0.0 .. 1.00)
     pedestal = MeshBuilder(has_color=False)
     _add_lathe_profile(
@@ -799,7 +819,21 @@ def build_studio_still_life_glb_pure_python() -> bytes:
     accent = MeshBuilder(has_color=False)
     _add_box(accent, center=(0.17, 1.075, 0.21), size=(0.14, 0.14, 0.14))
 
-    images = _generate_still_life_textures()
+    return {
+        "pedestal": pedestal,
+        "cloth": cloth,
+        "sphere": sphere,
+        "cylinder": cylinder,
+        "accent": accent,
+    }
+
+
+def build_studio_still_life_glb_pure_python(
+    pedestal_ao: Optional[List[float]] = None,
+    cloth_ao: Optional[List[float]] = None,
+) -> bytes:
+    parts = build_studio_still_life_parts()
+    images = _generate_still_life_textures(pedestal_ao=pedestal_ao, cloth_ao=cloth_ao, size=256)
     samplers = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     textures = [
         {"sampler": 0, "source": 0},
@@ -854,11 +888,11 @@ def build_studio_still_life_glb_pure_python() -> bytes:
     ]
 
     meshes_spec = [
-        {"name": "Pedestal", "mesh": pedestal, "material": 0},
-        {"name": "StudioCloth", "mesh": cloth, "material": 1},
-        {"name": "MatteSphere", "mesh": sphere, "material": 2},
-        {"name": "MetallicCylinder", "mesh": cylinder, "material": 3, "translation": [0.21, 0.0, -0.08]},
-        {"name": "CalibrationBlock", "mesh": accent, "material": 4},
+        {"name": "Pedestal", "mesh": parts["pedestal"], "material": 0},
+        {"name": "StudioCloth", "mesh": parts["cloth"], "material": 1},
+        {"name": "MatteSphere", "mesh": parts["sphere"], "material": 2},
+        {"name": "MetallicCylinder", "mesh": parts["cylinder"], "material": 3, "translation": [0.21, 0.0, -0.08]},
+        {"name": "CalibrationBlock", "mesh": parts["accent"], "material": 4},
     ]
     return pack_glb(meshes_spec, materials, images=images, textures=textures, samplers=samplers)
 
@@ -897,139 +931,223 @@ def build_oklch_solid_glb_pure_python() -> bytes:
 
 
 # ==============================================================================
-# Blender (bpy) Execution Path for Google Colab GPU/CPU Offload
+# Blender (bpy) Cycles GPU Execution Path for Kaggle / Colab Offload
 # ==============================================================================
 
 def _blender_clear_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def _blender_mesh_from_builder(name: str, mb: MeshBuilder, mat) -> object:
-    mesh = bpy.data.meshes.new(name)
-    # Build polygons from triangle index list
+def _configure_cycles_gpu(samples: int = 48) -> str:
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = samples
+    if hasattr(scene.cycles, "use_adaptive_sampling"):
+        scene.cycles.use_adaptive_sampling = True
+    if hasattr(scene.cycles, "use_denoising"):
+        scene.cycles.use_denoising = False
+
+    device_label = "CPU"
+    try:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for backend in ("OPTIX", "CUDA"):
+            try:
+                prefs.compute_device_type = backend
+                prefs.get_devices()
+                gpu_devs = [d for d in prefs.devices if d.type == backend]
+                if gpu_devs:
+                    for d in prefs.devices:
+                        d.use = (d.type == backend)
+                    scene.cycles.device = "GPU"
+                    device_label = f"GPU/{backend} ({', '.join(d.name for d in gpu_devs)})"
+                    break
+            except Exception:
+                continue
+        if device_label == "CPU":
+            scene.cycles.device = "CPU"
+    except Exception as exc:
+        print(f"[blender] Cycles GPU probe fallback to CPU: {exc}", flush=True)
+        scene.cycles.device = "CPU"
+
+    print(f"[blender] Cycles bake engine configured: {device_label}, samples={samples}", flush=True)
+    return device_label
+
+
+def _blender_mesh_from_builder_zup(
+    name: str,
+    mb: MeshBuilder,
+    translation: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> object:
+    """Loads a glTF Y-up MeshBuilder into Blender Z-up space (x, -z, y) with UVMap (u, 1-v)."""
+    tx, ty, tz = translation
+    zup_verts = [(x + tx, -(z + tz), y + ty) for (x, y, z) in mb.positions]
     tris = [
         (mb.indices[i], mb.indices[i + 1], mb.indices[i + 2])
         for i in range(0, len(mb.indices), 3)
     ]
-    mesh.from_pydata(mb.positions, [], tris)
-    if mb.has_color and mb.colors:
-        color_layer = mesh.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="CORNER")
-        for poly in mesh.polygons:
-            for loop_idx in poly.loop_indices:
-                v_idx = mesh.loops[loop_idx].vertex_index
-                r, g, b = mb.colors[v_idx]
-                color_layer.data[loop_idx].color = (r, g, b, 1.0)
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(zup_verts, [], tris)
+    uv_layer = mesh.uv_layers.new(name="UVMap")
     for poly in mesh.polygons:
         poly.use_smooth = True
+        for loop_idx in poly.loop_indices:
+            v_idx = mesh.loops[loop_idx].vertex_index
+            u, v = mb.uvs[v_idx]
+            uv_layer.data[loop_idx].uv = (u, 1.0 - v)
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
-    obj.data.materials.append(mat)
     return obj
 
 
-def generate_with_blender(out_dir: Path) -> None:
+def _cycles_bake_ao_map(
+    obj: object,
+    size: int = 256,
+    ao_distance: float = 0.50,
+    ao_samples: int = 16,
+    margin: int = 6,
+) -> List[float]:
+    """
+    Bakes raytraced Cycles Ambient Occlusion via ShaderNodeAmbientOcclusion -> Emission -> EMIT bake.
+    Returns top-down (glTF UV origin) scalar float AO list [0..1] of length size * size.
+    """
+    img = bpy.data.images.new(f"{obj.name}_AO_Bake", width=size, height=size, alpha=False, float_buffer=True)
+    mat = bpy.data.materials.new(f"{obj.name}_AOBakeMat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    out_node = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit_node = nt.nodes.new("ShaderNodeEmission")
+    ao_node = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao_node.samples = ao_samples
+    ao_node.inputs["Distance"].default_value = ao_distance
+    tex_node = nt.nodes.new("ShaderNodeTexImage")
+    tex_node.image = img
+
+    nt.links.new(ao_node.outputs["AO"], emit_node.inputs["Color"])
+    nt.links.new(emit_node.outputs["Emission"], out_node.inputs["Surface"])
+
+    # Make the image texture node the active bake target
+    for n in nt.nodes:
+        n.select = False
+    tex_node.select = True
+    nt.nodes.active = tex_node
+
+    orig_mats = list(obj.data.materials)
+    obj.data.materials.clear()
+    obj.data.materials.append(mat)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+    bpy.context.scene.render.bake.margin = margin
+    bpy.ops.object.bake(type="EMIT")
+
+    # Restore original materials
+    obj.data.materials.clear()
+    for m in orig_mats:
+        obj.data.materials.append(m)
+
+    # Blender img.pixels is RGBA bottom-to-top; convert to top-to-bottom scalar AO for glTF PNGs
+    raw = list(img.pixels[:])
+    ao_topdown = [1.0] * (size * size)
+    for py in range(size):
+        row_b = (size - 1) - py
+        src_base = row_b * size * 4
+        dst_base = py * size
+        for px in range(size):
+            v = raw[src_base + px * 4]
+            ao_topdown[dst_base + px] = max(0.0, min(1.0, float(v)))
+
+    mean_ao = sum(ao_topdown) / len(ao_topdown)
+    min_ao = min(ao_topdown)
+    max_ao = max(ao_topdown)
+    print(
+        f"[blender] Baked Cycles AO for {obj.name} ({size}x{size}, dist={ao_distance}m): "
+        f"min={min_ao:.3f} mean={mean_ao:.3f} max={max_ao:.3f}",
+        flush=True,
+    )
+    return ao_topdown
+
+
+def bake_glb_ao_with_blender(
+    glb_path: Path,
+    out_ao_png: Path,
+    size: int = 512,
+    ao_distance: float = 0.18,
+    samples: int = 48,
+) -> None:
+    """Imports an existing uncompressed GLB into Blender, bakes Cycles GPU AO on its existing UVs, writes grayscale PNG."""
+    _blender_clear_scene()
+    _configure_cycles_gpu(samples=samples)
+    bpy.ops.import_scene.gltf(filepath=str(glb_path))
+
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not mesh_objs:
+        raise RuntimeError(f"No mesh objects found after importing {glb_path}")
+    target = max(mesh_objs, key=lambda o: len(o.data.polygons))
+    if not target.data.uv_layers:
+        raise RuntimeError(f"Mesh {target.name} in {glb_path} has no UV layer for AO baking")
+
+    ao_data = _cycles_bake_ao_map(target, size=size, ao_distance=ao_distance, ao_samples=16, margin=8)
+    rgba = bytearray(size * size * 4)
+    for idx, val in enumerate(ao_data):
+        b = int(max(0, min(255, round(val * 255.0))))
+        p = idx * 4
+        rgba[p : p + 4] = bytes((b, b, b, 255))
+    out_ao_png.parent.mkdir(parents=True, exist_ok=True)
+    out_ao_png.write_bytes(encode_png_rgba(size, size, rgba))
+    print(f"[blender] Wrote Cycles AO map: {out_ao_png} ({out_ao_png.stat().st_size:,} bytes)", flush=True)
+
+
+def generate_with_blender(out_dir: Path, samples: int = 48, debug_ao_dir: Optional[Path] = None) -> None:
+    """
+    Runs real Cycles GPU Ambient Occlusion baking on the exact sculpted Studio Still Life scene
+    (Pedestal + StudioCloth + MatteSphere + MetallicCylinder + CalibrationBlock) and packages
+    both studio_still_life.glb and oklch_solid.glb with exact preserved world bounds & materials.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- 1. OKLCH Solid ---
+    # 1. OKLCH Solid (exact linear OKLCH vertex colors & zero-drift Y-up geometry)
+    oklch_path = out_dir / "oklch_solid.glb"
+    oklch_bytes = build_oklch_solid_glb_pure_python()
+    oklch_path.write_bytes(oklch_bytes)
+    print(f"[blender] Exported {oklch_path} ({len(oklch_bytes):,} bytes, exact OKLCH vertex colors)", flush=True)
+
+    # 2. Studio Still Life — assemble exact 5-part geometry in Blender Z-up & bake Cycles GPU AO
     _blender_clear_scene()
-    solid_mb, collar_mb = build_oklch_solid_data()
+    _configure_cycles_gpu(samples=samples)
 
-    mat_solid = bpy.data.materials.new("OKLCHColorSolid")
-    mat_solid.use_nodes = True
-    nt = mat_solid.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    vcol = nt.nodes.new("ShaderNodeVertexColor")
-    vcol.layer_name = "Col"
-    nt.links.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.42
-    bsdf.inputs["Metallic"].default_value = 0.04
+    parts = build_studio_still_life_parts()
+    ped_obj = _blender_mesh_from_builder_zup("Pedestal", parts["pedestal"])
+    cloth_obj = _blender_mesh_from_builder_zup("StudioCloth", parts["cloth"])
+    _blender_mesh_from_builder_zup("MatteSphere", parts["sphere"])
+    _blender_mesh_from_builder_zup("MetallicCylinder", parts["cylinder"], translation=(0.21, 0.0, -0.08))
+    _blender_mesh_from_builder_zup("CalibrationBlock", parts["accent"])
 
-    mat_collar = bpy.data.materials.new("AnodizedBaseCollar")
-    mat_collar.use_nodes = True
-    bsdf_c = mat_collar.node_tree.nodes.get("Principled BSDF")
-    bsdf_c.inputs["Base Color"].default_value = (0.09, 0.10, 0.14, 1.0)
-    bsdf_c.inputs["Metallic"].default_value = 0.70
-    bsdf_c.inputs["Roughness"].default_value = 0.35
+    # Add a ground receiver plane at z=0 (glTF y=0) so Pedestal base receives realistic floor contact AO
+    bpy.ops.mesh.primitive_plane_add(size=6.0, location=(0.0, 0.0, -0.002))
 
-    _blender_mesh_from_builder("OKLCHSolid", solid_mb, mat_solid)
-    _blender_mesh_from_builder("BaseCollar", collar_mb, mat_collar)
+    # Bake raytraced Cycles GPU AO for draped StudioCloth (contact shadows under sphere/cylinder/block + drape pleats)
+    cloth_ao = _cycles_bake_ao_map(cloth_obj, size=256, ao_distance=0.45, ao_samples=16, margin=6)
+    # Bake raytraced Cycles GPU AO for sculpted Pedestal (overhang shadow under cloth + concave collar + floor rim)
+    ped_ao = _cycles_bake_ao_map(ped_obj, size=256, ao_distance=0.55, ao_samples=16, margin=6)
 
-    bpy.ops.export_scene.gltf(
-        filepath=str(out_dir / "oklch_solid.glb"),
-        export_format="GLB",
-        export_materials="EXPORT",
-        export_colors=True,
-        export_normals=True,
-    )
-    print(f"[blender] Exported {out_dir / 'oklch_solid.glb'}")
+    if debug_ao_dir is not None:
+        debug_ao_dir.mkdir(parents=True, exist_ok=True)
+        for name, data in (("still_life_cloth_ao.png", cloth_ao), ("still_life_pedestal_ao.png", ped_ao)):
+            px = bytearray(256 * 256 * 4)
+            for idx, val in enumerate(data):
+                b = int(max(0, min(255, round(val * 255.0))))
+                px[idx * 4 : idx * 4 + 4] = bytes((b, b, b, 255))
+            (debug_ao_dir / name).write_bytes(encode_png_rgba(256, 256, px))
 
-    # --- 2. Studio Still Life (with Cycles AO bake when GPU/Cycles available) ---
-    _blender_clear_scene()
-    bpy.context.scene.render.engine = "CYCLES"
-    bpy.context.scene.cycles.samples = 16
-
-    # Sculpted pedestal
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.45, depth=0.96, location=(0, 0.48, 0))
-    ped = bpy.context.active_object
-    ped.name = "Pedestal"
-    mat_ped = bpy.data.materials.new("PedestalStone")
-    mat_ped.use_nodes = True
-    bsdf_p = mat_ped.node_tree.nodes.get("Principled BSDF")
-    bsdf_p.inputs["Base Color"].default_value = (0.58, 0.56, 0.53, 1.0)
-    bsdf_p.inputs["Roughness"].default_value = 0.86
-    ped.data.materials.append(mat_ped)
-
-    # Matte diffuse sphere (roughness=0.92)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=36, ring_count=24, radius=0.22, location=(-0.19, 1.225, 0.08))
-    sph = bpy.context.active_object
-    sph.name = "MatteSphere"
-    bpy.ops.object.shade_smooth()
-    mat_sph = bpy.data.materials.new("MatteDiffuseSphere")
-    mat_sph.use_nodes = True
-    bsdf_s = mat_sph.node_tree.nodes.get("Principled BSDF")
-    bsdf_s.inputs["Base Color"].default_value = (0.85, 0.83, 0.80, 1.0)
-    bsdf_s.inputs["Roughness"].default_value = 0.92
-    bsdf_s.inputs["Metallic"].default_value = 0.0
-    sph.data.materials.append(mat_sph)
-
-    # Brushed metallic cylinder (metallic=0.85, roughness=0.22)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=44, radius=0.135, depth=0.61, location=(0.21, 1.31, -0.08))
-    cyl = bpy.context.active_object
-    cyl.name = "MetallicCylinder"
-    bpy.ops.object.shade_smooth()
-    mat_cyl = bpy.data.materials.new("BrushedSpecularCylinder")
-    mat_cyl.use_nodes = True
-    bsdf_m = mat_cyl.node_tree.nodes.get("Principled BSDF")
-    bsdf_m.inputs["Base Color"].default_value = (0.82, 0.84, 0.88, 1.0)
-    bsdf_m.inputs["Metallic"].default_value = 0.85
-    bsdf_m.inputs["Roughness"].default_value = 0.22
-    cyl.data.materials.append(mat_cyl)
-
-    # Draped cloth plane
-    bpy.ops.mesh.primitive_grid_add(x_subdivisions=32, y_subdivisions=32, size=1.15, location=(0, 1.005, 0))
-    cloth_obj = bpy.context.active_object
-    cloth_obj.name = "StudioCloth"
-    bpy.ops.object.shade_smooth()
-    for v in cloth_obj.data.vertices:
-        r = math.hypot(v.co.x, v.co.z)
-        if r > 0.45:
-            over = r - 0.45
-            v.co.y -= (over ** 1.25) * 1.9
-    mat_cloth = bpy.data.materials.new("StudioCloth")
-    mat_cloth.use_nodes = True
-    bsdf_cl = mat_cloth.node_tree.nodes.get("Principled BSDF")
-    bsdf_cl.inputs["Base Color"].default_value = (0.86, 0.83, 0.78, 1.0)
-    bsdf_cl.inputs["Roughness"].default_value = 0.88
-    cloth_obj.data.materials.append(mat_cloth)
-
-    bpy.ops.export_scene.gltf(
-        filepath=str(out_dir / "studio_still_life.glb"),
-        export_format="GLB",
-        export_materials="EXPORT",
-        export_normals=True,
-    )
-    print(f"[blender] Exported {out_dir / 'studio_still_life.glb'}")
+    still_path = out_dir / "studio_still_life.glb"
+    still_bytes = build_studio_still_life_glb_pure_python(pedestal_ao=ped_ao, cloth_ao=cloth_ao)
+    still_path.write_bytes(still_bytes)
+    print(f"[blender] Exported Cycles-AO-baked {still_path} ({len(still_bytes):,} bytes)", flush=True)
 
 
 def generate_pure_python(out_dir: Path) -> None:
@@ -1050,11 +1168,45 @@ def parse_cli_args() -> argparse.Namespace:
     argv = sys.argv[1:]
     if "--" in argv:
         argv = argv[argv.index("--") + 1 :]
-    parser = argparse.ArgumentParser(description="Generate ChromaLab M2 educational GLB models.")
+    default_out = os.environ.get("KAGGLE_OUT") or os.environ.get("COLAB_OUT") or "public/models"
+    parser = argparse.ArgumentParser(description="Generate ChromaLab educational GLB models with optional Cycles GPU AO baking.")
     parser.add_argument(
         "--out",
-        default=os.environ.get("COLAB_OUT", "public/models"),
+        default=default_out,
         help="Output directory for oklch_solid.glb and studio_still_life.glb",
+    )
+    parser.add_argument(
+        "--samples",
+        type=int,
+        default=48,
+        help="Cycles AO bake samples when running inside Blender (default: 48).",
+    )
+    parser.add_argument(
+        "--debug-ao-dir",
+        default=None,
+        help="Optional directory to dump raw baked Cycles AO preview PNGs.",
+    )
+    parser.add_argument(
+        "--bake-glb-ao",
+        default=None,
+        help="Optional uncompressed GLB path to bake Cycles GPU AO map for (requires Blender).",
+    )
+    parser.add_argument(
+        "--ao-out",
+        default=None,
+        help="Output PNG path when using --bake-glb-ao.",
+    )
+    parser.add_argument(
+        "--ao-size",
+        type=int,
+        default=512,
+        help="Output resolution for --bake-glb-ao (default: 512).",
+    )
+    parser.add_argument(
+        "--ao-distance",
+        type=float,
+        default=0.18,
+        help="Cycles AO ray distance in meters for --bake-glb-ao (default: 0.18).",
     )
     parser.add_argument(
         "--pure-python",
@@ -1066,9 +1218,24 @@ def parse_cli_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_cli_args()
+    if args.bake_glb_ao:
+        if not HAS_BPY:
+            raise RuntimeError("--bake-glb-ao requires running inside Blender (bpy).")
+        if not args.ao_out:
+            raise RuntimeError("--ao-out is required with --bake-glb-ao.")
+        bake_glb_ao_with_blender(
+            Path(args.bake_glb_ao),
+            Path(args.ao_out),
+            size=args.ao_size,
+            ao_distance=args.ao_distance,
+            samples=args.samples,
+        )
+        return 0
+
     out_dir = Path(args.out)
+    debug_dir = Path(args.debug_ao_dir) if args.debug_ao_dir else None
     if HAS_BPY and not args.pure_python:
-        generate_with_blender(out_dir)
+        generate_with_blender(out_dir, samples=args.samples, debug_ao_dir=debug_dir)
     else:
         generate_pure_python(out_dir)
     return 0

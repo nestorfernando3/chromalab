@@ -1,47 +1,65 @@
-name: Deploy static content to Pages
+name: Verify & Deploy static content to Pages
 
 on:
-  push:
-    branches: ["main"]
-  workflow_dispatch:
+    push:
+        branches: ['main']
+    pull_request:
+        branches: ['main']
+    workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+# Least-privilege top-level permissions; deploy-only scopes live on the deploy job
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
+    contents: read
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
-      - name: Run tests
-        run: npm test
-      - name: Build
-        run: npm run build
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: './dist'
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+    verify:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        concurrency:
+            group: ci-${{ github.ref }}
+            cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+            - name: Setup Node
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: 'npm'
+            - name: Install dependencies
+              run: npm ci
+            - name: Check formatting
+              run: npx prettier --check .
+            - name: Audit production dependencies
+              run: npm audit --omit=dev
+            - name: Run tests
+              run: npm test
+            - name: Build
+              run: npm run build
+            - name: Upload Pages artifact
+              if: github.event_name != 'pull_request'
+              uses: actions/upload-pages-artifact@v3
+              with:
+                  path: './dist'
+
+    deploy:
+        if: github.event_name != 'pull_request'
+        needs: verify
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        concurrency:
+            group: pages
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - name: Setup Pages
+              uses: actions/configure-pages@v5
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v4

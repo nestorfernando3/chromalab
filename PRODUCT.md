@@ -47,7 +47,7 @@ ChromaLab is an open virtual 3D laboratory for learning color theory, perceptual
 
 - `main.js` & `src/`: Main Studio on-demand render controller, `src/presets.js` (9 bilingual color theory, OKLCH/CVD perception, and lighting lessons with cultural references and pedagogical capsules), `src/model.js` (7 Meshopt/WebP subjects), `src/lighting.js`, `src/diagram.js` (keyboard HSL/OKLCH wheel & rig radar), `src/ui.js`, `src/onboarding.js`, `src/localization.js`, `src/runtime.js`, `src/pwa.js`, `src/ui/` (`AiTutor.js`, `HarmonyControls.js`, `LessonNavigator.js`, `LightControls.js`, `PracticeExporter.js`, `SandboxManager.js`), and `src/utils/` (`color.js`, `cvd.js`, `dom.js`, `events.js`, `math.js`).
 - `src/apartment/`: Modular walkable apartment engine (`config.js`, `builder.js`, `cityscape.js`, `textures.js`, `walk.js`, `apartment-lighting.js`, `apartment-i18n.js`, `unity-bridge.js`, `apartment-ui.js`, `apartment-main.js`).
-- `tests/*.test.js`: Automated Vitest suite (16+ test files covering color math, OKLCH/CVD conversions, studio engine/instruments/accessibility, PWA config & UI, CSS consolidation, pedagogy & BYOK tutor, apartment collision bounds, on-demand render scheduling, and Unity schema parity).
+- `tests/*.test.js`: Automated Vitest suite (19 test files, 427+ tests covering color math, OKLCH/CVD conversions, studio engine/instruments/accessibility, PWA config & UI, CSS consolidation, pedagogy & BYOK tutor, apartment collision bounds, on-demand render scheduling, and Unity schema parity).
 - `docs/guia-pedagogica.md` & `docs/pedagogical-guide.md`: Bilingual instructor and self-study guides with printable Classroom Exercise Cards and Pre-Submission Self-Check rubric.
 
 ## Product Principles

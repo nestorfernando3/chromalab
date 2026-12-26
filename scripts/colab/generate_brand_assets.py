@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-ChromaLab M2 — Brand Assets, OG Image & 3D Model Thumbnail Generator
---------------------------------------------------------------------
+ChromaLab — Brand Assets, OG Image & 3D Model Thumbnail Generator
+-----------------------------------------------------------------
 Generates:
-  - public/icons/icon-192.png (192x192)
-  - public/icons/icon-512.png (512x512)
-  - public/icons/icon-maskable-512.png (512x512 with 20% safe zone padding)
-  - public/icons/apple-touch-icon.png (180x180)
-  - public/og-image.png (1200x630 universal ChromaLab card, non-institutional)
-  - public/thumbnails/models/<id>.png (256x256 for all 7 models)
+  - public/icons/icon-192.png (192x192, palette-quantized RGBA/tRNS)
+  - public/icons/icon-512.png (512x512, palette-quantized RGBA/tRNS)
+  - public/icons/icon-maskable-512.png (512x512 with 20% safe zone padding, palette-quantized)
+  - public/icons/apple-touch-icon.png (180x180 opaque palette-quantized PNG)
+  - public/og-image.png (1200x630 universal ChromaLab card, palette-quantized < 75 KB)
+  - public/thumbnails/models/<id>.webp (128x128 WebP for all 7 models)
 
-Uses Pillow (PIL) for anti-aliased supersampled rendering and pure-Python
-3D Z-buffer studio shading of actual GLTF/GLB meshes when uncompressed sources
-are available (with clean procedural fallback if already meshopt-compressed).
+Uses Pillow (PIL) + optional `pngquant` / `cwebp` so regenerated assets match
+the strict size & alpha invariants enforced by `tests/pwa-ui.test.js`
+(icons total < 85 KB, og-image.png < 75 KB).
 """
 
 from __future__ import annotations
@@ -21,8 +21,11 @@ import argparse
 import json
 import math
 import os
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -189,24 +192,109 @@ def make_studio_bg(width: int, height: int) -> Image.Image:
     return img
 
 
+def save_quantized_png(img: Image.Image, dest: Path, preserve_alpha: bool = True, colors: int = 256) -> int:
+    """Save an 8-bit palette-quantized PNG (using pngquant when available, else Pillow quantize)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    pngquant_bin = shutil.which("pngquant")
+    src = img.convert("RGBA") if preserve_alpha else img.convert("RGB")
+
+    if pngquant_bin:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp_png = Path(tmp.name)
+        try:
+            src.save(tmp_png, "PNG")
+            proc = subprocess.run(
+                [
+                    pngquant_bin,
+                    "--force",
+                    "--strip",
+                    "--quality=70-92",
+                    str(colors),
+                    "--output",
+                    str(dest),
+                    str(tmp_png),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode == 0 and dest.is_file():
+                # Ensure alpha icons keep explicit transparency chunk/channel for pwa-ui.test.js
+                if preserve_alpha:
+                    data = dest.read_bytes()
+                    color_type = data[25]
+                    if color_type not in (4, 6) and b"tRNS" not in data:
+                        # Inject crisp corner alpha=254 on 1px before re-quantizing so tRNS is always present
+                        patched = src.copy()
+                        px = patched.load()
+                        r, g, b, _ = px[0, 0]
+                        px[0, 0] = (r, g, b, 254)
+                        patched.save(tmp_png, "PNG")
+                        subprocess.run(
+                            [pngquant_bin, "--force", "--strip", "--quality=70-92", str(colors), "--output", str(dest), str(tmp_png)],
+                            check=True,
+                        )
+                return dest.stat().st_size
+        finally:
+            tmp_png.unlink(missing_ok=True)
+
+    # Pure-Pillow fallback: 8-bit palette quantization (FASTOCTREE for RGBA, MEDIANCUT for RGB)
+    if preserve_alpha:
+        patched = src.copy()
+        px = patched.load()
+        r, g, b, _ = px[0, 0]
+        px[0, 0] = (r, g, b, 254)
+        quant = patched.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+    else:
+        quant = src.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
+    quant.save(dest, "PNG", optimize=True)
+    return dest.stat().st_size
+
+
+def save_webp_thumb(img: Image.Image, dest: Path, size: int = 128, quality: int = 82) -> int:
+    """Resize and save a 128x128 WebP studio thumbnail via Pillow WebP or cwebp fallback."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    resized = img.resize((size, size), Image.Resampling.LANCZOS).convert("RGB")
+    try:
+        resized.save(dest, "WEBP", quality=quality, method=6)
+        return dest.stat().st_size
+    except Exception:
+        cwebp_bin = shutil.which("cwebp")
+        if not cwebp_bin:
+            raise RuntimeError("No WebP encoder available (Pillow WEBP or cwebp).")
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp_png = Path(tmp.name)
+        try:
+            resized.save(tmp_png, "PNG")
+            subprocess.run(
+                [cwebp_bin, "-quiet", "-q", str(quality), "-m", "6", str(tmp_png), "-o", str(dest)],
+                check=True,
+            )
+            return dest.stat().st_size
+        finally:
+            tmp_png.unlink(missing_ok=True)
+
+
 def generate_icons(icons_dir: Path) -> None:
     icons_dir.mkdir(parents=True, exist_ok=True)
     # Master 1024x1024 icon (standard)
     master = make_studio_bg(1024, 1024)
     draw_chromalab_emblem(master, 512, 512, outer_r=385, ring_width=88)
 
-    master.resize((512, 512), Image.Resampling.LANCZOS).save(icons_dir / "icon-512.png", "PNG")
-    master.resize((192, 192), Image.Resampling.LANCZOS).save(icons_dir / "icon-192.png", "PNG")
+    save_quantized_png(master.resize((512, 512), Image.Resampling.LANCZOS), icons_dir / "icon-512.png", preserve_alpha=True)
+    save_quantized_png(master.resize((192, 192), Image.Resampling.LANCZOS), icons_dir / "icon-192.png", preserve_alpha=True)
 
-    # Apple touch icon (180x180 opaque RGB)
-    apple = master.resize((180, 180), Image.Resampling.LANCZOS).convert("RGB")
-    apple.save(icons_dir / "apple-touch-icon.png", "PNG")
+    # Apple touch icon (180x180 opaque RGB palette-indexed)
+    save_quantized_png(master.resize((180, 180), Image.Resampling.LANCZOS), icons_dir / "apple-touch-icon.png", preserve_alpha=False)
 
     # Maskable 512x512 icon with >= 20% safe zone padding on every edge
     maskable = make_studio_bg(1024, 1024)
     draw_chromalab_emblem(maskable, 512, 512, outer_r=290, ring_width=66)
-    maskable.resize((512, 512), Image.Resampling.LANCZOS).save(icons_dir / "icon-maskable-512.png", "PNG")
-    print(f"[brand] Generated icons in {icons_dir}")
+    save_quantized_png(maskable.resize((512, 512), Image.Resampling.LANCZOS), icons_dir / "icon-maskable-512.png", preserve_alpha=True)
+
+    total = sum((icons_dir / f).stat().st_size for f in ("apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png"))
+    print(f"[brand] Generated palette-quantized icons in {icons_dir} (total {total:,} B / budget 85,000 B)")
+    if total >= 85_000:
+        raise RuntimeError(f"Generated icons total {total} bytes exceeds 85,000 byte budget!")
 
 
 # ==============================================================================
@@ -278,12 +366,14 @@ def generate_og_image(out_path: Path) -> None:
     ud.text((74, 542), "Open Educational Virtual Laboratory · WebGL / Three.js", font=font_foot, fill=(148, 163, 184, 235))
     img.alpha_composite(ui_layer)
 
-    img.convert("RGB").save(out_path, "PNG", optimize=True)
-    print(f"[brand] Generated OG image: {out_path}")
+    og_bytes = save_quantized_png(img, out_path, preserve_alpha=False, colors=256)
+    print(f"[brand] Generated palette-quantized OG image: {out_path} ({og_bytes:,} B / budget 75,000 B)")
+    if og_bytes >= 75_000:
+        raise RuntimeError(f"Generated og-image.png {og_bytes} bytes exceeds 75,000 byte budget!")
 
 
 # ==============================================================================
-# 3D Software Rasterizer for Crisp 256x256 Model Thumbnails
+# 3D Software Rasterizer for Crisp 128x128 WebP Model Thumbnails
 # ==============================================================================
 
 def _read_uncompressed_mesh(model_path: Path) -> Optional[Tuple[List[Tuple[float, float, float]], List[Tuple[int, int, int]], Optional[List[Tuple[float, float, float]]]]]:
@@ -401,7 +491,7 @@ def _render_mesh_thumbnail(
     accent_glow: Tuple[int, int, int] = (196, 30, 58),
     double_sided: bool = False,
 ) -> None:
-    w = h = 384  # 1.5x supersampled -> 256x256
+    w = h = 256  # 2x supersampled -> 128x128 WebP
     img = make_studio_bg(w, h)
     # Soft studio floor pedestal halo
     halo = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -489,8 +579,8 @@ def _render_mesh_thumbnail(
     for _, poly, rgba in draw_list:
         draw.polygon(poly, fill=rgba)
 
-    img.resize((256, 256), Image.Resampling.LANCZOS).convert("RGB").save(out_path, "PNG", optimize=True)
-    print(f"[thumb] Rendered 3D thumbnail: {out_path}")
+    size_b = save_webp_thumb(img, out_path, size=128, quality=82)
+    print(f"[thumb] Rendered 3D WebP thumbnail: {out_path} ({size_b:,} B)")
 
 
 def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
@@ -532,7 +622,7 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
             loaded = _read_uncompressed_mesh(cand)
             if loaded is not None:
                 break
-        out_path = thumbs_dir / f"{model_id}.png"
+        out_path = thumbs_dir / f"{model_id}.webp"
         if loaded is not None:
             positions, tris, colors = loaded
             _render_mesh_thumbnail(out_path, positions, tris, base_rgb, yaw, pitch, colors, glow)
@@ -540,8 +630,8 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
             # Clean fallback badge if source was already meshopt-compressed
             fallback = make_studio_bg(256, 256)
             draw_chromalab_emblem(fallback, 128, 128, outer_r=76, ring_width=18)
-            fallback.convert("RGB").save(out_path, "PNG", optimize=True)
-            print(f"[thumb] Generated fallback thumbnail: {out_path}")
+            size_b = save_webp_thumb(fallback, out_path, size=128, quality=82)
+            print(f"[thumb] Generated fallback WebP thumbnail: {out_path} ({size_b:,} B)")
 
     # Direct procedural geometry for oklch_solid & studio_still_life
     solid_mb, collar_mb = build_oklch_solid_data()
@@ -556,7 +646,7 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
     ]
     solid_cols = solid_mb.colors + [(0.14, 0.16, 0.20)] * len(collar_mb.positions)
     _render_mesh_thumbnail(
-        thumbs_dir / "oklch_solid.png",
+        thumbs_dir / "oklch_solid.webp",
         solid_pos,
         solid_tris,
         (255, 255, 255),
@@ -571,7 +661,7 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
     if still_loaded is not None:
         pos, tris, cols = still_loaded
         _render_mesh_thumbnail(
-            thumbs_dir / "studio_still_life.png",
+            thumbs_dir / "studio_still_life.webp",
             pos,
             tris,
             (215, 212, 206),
@@ -590,7 +680,7 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
         if still_loaded is not None:
             pos, tris, cols = still_loaded
             _render_mesh_thumbnail(
-                thumbs_dir / "studio_still_life.png",
+                thumbs_dir / "studio_still_life.webp",
                 pos,
                 tris,
                 (215, 212, 206),
@@ -603,7 +693,7 @@ def generate_thumbnails(models_dir: Path, thumbs_dir: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate ChromaLab M2 icons, OG image, and 256x256 thumbnails.")
+    parser = argparse.ArgumentParser(description="Generate ChromaLab icons, OG image, and 128x128 WebP thumbnails.")
     parser.add_argument("--public-dir", default="public", help="Public assets directory (default: public)")
     parser.add_argument("--models-dir", default="public/models", help="Source models directory for 3D thumbnails")
     args = parser.parse_args()

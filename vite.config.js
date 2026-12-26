@@ -22,6 +22,22 @@ export function normalizeBasePath(rawBase, fallback = '/chromalab/') {
     return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
 }
 
+export function normalizeSiteUrl(rawUrl, fallback = 'https://nestorfernando3.github.io') {
+    const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    const candidate = trimmed || fallback;
+    return candidate.replace(/\/+$/, '');
+}
+
+export function createSiteUrlHtmlPlugin(siteUrl = normalizeSiteUrl(process.env.VITE_SITE_URL)) {
+    const normalized = normalizeSiteUrl(siteUrl);
+    return {
+        name: 'chromalab-site-url-html',
+        transformIndexHtml(html) {
+            return html.replace(/%VITE_SITE_URL%/g, normalized);
+        }
+    };
+}
+
 export function manualChunks(id) {
     const normalized = id.replace(/\\/g, '/');
     if (normalized.includes('/node_modules/@google/genai/')) {
@@ -71,6 +87,22 @@ export const pwaOptions = {
         display: 'standalone',
         start_url: './',
         scope: './',
+        categories: ['education', 'graphics', 'utilities'],
+        shortcuts: [
+            {
+                name: '3D Color & Lighting Studio',
+                short_name: '3D Studio',
+                description:
+                    'Interactive 3D lighting rig, HSL/OKLCH harmony wheel, and CVD simulator',
+                url: './'
+            },
+            {
+                name: 'Apartamento 4A',
+                short_name: 'Apartment 4A',
+                description: 'Walkable 3D architectural lighting and Kelvin color-temperature lab',
+                url: './apartment.html'
+            }
+        ],
         icons: [
             {
                 src: './icons/icon-192.png',
@@ -104,6 +136,7 @@ export const pwaOptions = {
             'sw.js',
             'workbox-*.js',
             '**/vendor-genai-*.js',
+            '**/AiTutorGemini-*.js',
             '**/vendor-three-rect-light-*.js',
             '**/og-image.png',
             '**/manifest.json',
@@ -220,9 +253,13 @@ export default defineConfig(({ command, isPreview }) => ({
         command === 'build' || isPreview
             ? normalizeBasePath(process.env.VITE_BASE, '/chromalab/')
             : '/',
-    plugins: [VitePWA(pwaOptions)],
+    plugins: [createSiteUrlHtmlPlugin(process.env.VITE_SITE_URL), VitePWA(pwaOptions)],
     build: {
-        target: 'esnext',
+        // Safari 15.4+/16+ compatibility without bloating modern evergreen bundles
+        target: 'es2022',
+        // vendor-three WebGL core is inherently ~568 kB raw (~146 kB gz); raising the
+        // threshold to 600 kB keeps warning signal focused on app-chunk regressions.
+        chunkSizeWarningLimit: 600,
         rollupOptions: {
             input: {
                 main: resolve(rootDir, 'index.html'),
