@@ -26,7 +26,29 @@
   --apt-green: oklch(0.78 0.17 150);
   --apt-green-ink: color-mix(in oklch, var(--apt-green) 76%, #ffffff);
   --apt-error-ink: color-mix(in oklch, var(--apt-accent) 55%, #ffffff);
+
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.45);
+
+  --apt-header-h: 56px;
+  --apt-panel-w: 312px;
   --apt-target: 30px;
+  --target-min: 44px;
 }
 
 *,
@@ -1499,6 +1521,7 @@ body.apt-sheet-open #apt-hud .apt-look-pad {
   }
 
   .apt-back,
+  .apt-prompt,
   .apt-sheet-switch,
   .apt-capsule-summary {
     min-height: 44px;
@@ -1583,8 +1606,10 @@ body.apt-sheet-open #apt-hud .apt-look-pad {
   }
 
   .apt-render-status {
-    min-height: 36px;
-    padding: 4px 10px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0;
+    justify-content: center;
   }
 
   /* Reduce stacked mobile backdrop-filter layers (<= 1 active blur over live WebGL) */
@@ -1753,6 +1778,22 @@ body.apt-sheet-open #apt-hud .apt-look-pad {
 
   .apt-topbar-actions {
     gap: 4px;
+  }
+}
+
+/* Tablet Medium (601px-960px): fit all 9 lesson pills on one balanced row (no orphan 9) */
+@media (min-width: 601px) and (max-width: 960px) {
+  .apt-lesson-pills {
+    grid-template-columns: repeat(9, minmax(44px, 1fr));
+    gap: var(--space-xs);
+  }
+}
+
+/* Mobile Compact (<= 600px): symmetric 3x3 lesson pill grid (no 4+4+1 orphan row) */
+@media (max-width: 600px) {
+  .apt-lesson-pills {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 }
 

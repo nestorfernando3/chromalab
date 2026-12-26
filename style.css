@@ -31,10 +31,20 @@
   --border-strong: rgba(255, 255, 255, 0.22);
   --border-control: rgba(255, 255, 255, 0.4);
 
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 22px;
+  --radius-pill: 999px;
 
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
@@ -45,6 +55,7 @@
   --header-h: 64px;
   --progress-h: 4px;
   --panel-w: 320px;
+  --target-min: 44px;
 }
 
 *,
@@ -2521,13 +2532,13 @@ body.embed-mode .floating-tip {
   .lock-icon-btn,
   .light-delete-btn,
   .language-btn,
-  .lesson-dot {
+  .lesson-dot,
+  .pill-btn {
     min-width: 44px;
     min-height: 44px;
   }
 
   .vision-btn,
-  .pill-btn,
   .lock-toggle-btn,
   .ab-btn,
   .harmony-btn,
@@ -2571,15 +2582,17 @@ body.embed-mode .floating-tip {
 @media (max-width: 600px) {
   .vision-sim-bar {
     display: flex;
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: var(--space-2xs);
+    padding: var(--space-2xs);
   }
 
   .vision-btn {
-    flex: 1 1 30%;
+    flex: 1 0 auto;
     min-width: 0;
-    padding: 6px 6px;
+    padding: 6px 5px;
   }
 }
 
@@ -2589,8 +2602,8 @@ body.embed-mode .floating-tip {
   }
 
   .header-title h1 {
-    font-size: 13px;
-    letter-spacing: -0.03em;
+    font-size: 15px;
+    letter-spacing: -0.02em;
   }
 
   .app-header {
@@ -2603,6 +2616,22 @@ body.embed-mode .floating-tip {
   .header-right {
     flex-wrap: nowrap;
     gap: 3px;
+  }
+
+  .lesson-dots {
+    flex: 0 0 100%;
+    width: 100%;
+    padding: 0 max(0px, calc((100% - 224px) / 2));
+    gap: 0;
+  }
+
+  .panel-scroll {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+
+  .diagram-container {
+    padding: var(--space-2xs);
   }
 }
 

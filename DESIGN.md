@@ -1,25 +1,43 @@
 ---
 name: ChromaLab & Apartamento 4A
-description: Dark architectural studio design system combining precision Operate toolbars with full-bleed 3D Experience viewports.
+description: Dark architectural studio design system combining Apple HIG spatial deference with Microsoft Fluent 2 4px precision rails over full-bleed 3D Experience viewports.
+design_system:
+  primary: "Apple Human Interface Guidelines (Pro Darkroom & Spatial Instrument)"
+  complement: "Microsoft Fluent 2 (4px spacing ramp & explicit 6-state control matrix)"
+  adaptive_reference: "Google Material Design 3 Window Size Classes (Compact / Medium / Expanded / Large)"
+  telemetry_reference: "IBM Carbon Productive tabular-nums discipline"
+  rationale: "ChromaLab is a content-first 3D optical/color laboratory in Vanilla JS + Vite + Three.js + pure CSS where a full-bleed WebGL canvas must remain chromatically unbiased while floating precision rails serve both desktop classrooms and mobile touch walkthroughs."
 colors:
   studio-void: "#05070f"
   studio-base: "#0f0f12"
+  studio-elevated: "#18181f"
   panel-glass: "rgba(14, 17, 27, 0.88)"
+  panel-solid-mobile: "rgba(14, 17, 27, 0.94)"
   surface-subtle: "rgba(255, 255, 255, 0.06)"
   surface-hover: "rgba(255, 255, 255, 0.12)"
+  surface-active: "rgba(255, 255, 255, 0.16)"
   border-hairline: "rgba(255, 255, 255, 0.12)"
   border-strong: "rgba(255, 255, 255, 0.22)"
+  border-control: "rgba(255, 255, 255, 0.40)"
   text-primary: "#eef0f6"
   text-secondary: "#b8bfd1"
+  text-muted: "#98a0b6"
   amber-brass: "oklch(0.80 0.11 72)"
+  amber-brass-fallback: "#e5b978"
   crimson-accent: "oklch(0.58 0.21 25)"
+  crimson-accent-fallback: "#c41e3a"
   emerald-active: "oklch(0.78 0.17 150)"
+  emerald-active-fallback: "#4ade80"
+  idle-slate: "#64748b"
   kelvin-candle: "#ff9e42"
   kelvin-warm: "#ffc98a"
   kelvin-neutral: "#fff1e0"
   kelvin-cool: "#c9e0ff"
   kelvin-sky: "#a6c8ff"
 typography:
+  font-sans: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+  font-mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+  floor-px: 11
   display:
     fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
     fontSize: "1.4375rem"
@@ -31,6 +49,12 @@ typography:
     fontSize: "1.125rem"
     fontWeight: 600
     lineHeight: 1.25
+    letterSpacing: "-0.01em"
+  title:
+    fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 600
+    lineHeight: 1.3
     letterSpacing: "-0.01em"
   body:
     fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
@@ -44,19 +68,58 @@ typography:
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: "0.04em"
-rounded:
-  xs: "6px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "22px"
-  pill: "999px"
+  micro-telemetry:
+    fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.6875rem"
+    fontWeight: 600
+    lineHeight: 1.3
+    letterSpacing: "0.04em"
 spacing:
+  base-unit: "4px"
+  2xs: "2px"
   xs: "4px"
   sm: "8px"
   md: "12px"
   lg: "16px"
   xl: "24px"
+  2xl: "32px"
+grid:
+  canvas: "100vw x 100dvh full-bleed fixed viewport"
+  desktop-shell: "3-column top bar + dual 312px-320px dockable rails (~60% clear central stage)"
+  tablet-shell: "Compact top bar + slide-up drawers (Studio <= 62dvh) / gesture bottom sheets (4A 78dvh)"
+  mobile-shell: "Full-width top bar + bottom switcher / swipeable bottom sheets + safe-area insets"
+  inner-control-grid: "2-column (6px-8px gap) for presets, moods, viewpoints, CVD modes"
+rounded:
+  xs: "6px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  sheet: "18px 18px 0 0"
+  xl: "22px"
+  pill: "999px"
+shadows:
+  none: "none"
+  md: "0 8px 24px rgba(0, 0, 0, 0.35)"
+  lg: "0 18px 48px rgba(0, 0, 0, 0.55)"
+  apt-lg: "0 18px 42px rgba(0, 0, 0, 0.45)"
+  pwa: "0 14px 36px rgba(0, 0, 0, 0.48)"
+component_sizes:
+  header-height-studio: "64px"
+  header-height-apartment: "56px"
+  panel-width-studio: "320px"
+  panel-width-apartment: "312px"
+  control-height-desktop: "30px-36px"
+  touch-target-min: "44px"
+  icon-sm: "16px"
+  icon-md: "18px-20px"
+  slider-thumb-desktop: "16px"
+  slider-thumb-coarse: "24px"
+breakpoints:
+  narrow-phone-max: "480px"
+  mobile-compact-max: "600px"
+  tablet-medium-max: "960px"
+  desktop-expanded-min: "961px"
+  desktop-large-min: "1280px"
 components:
   button-pill:
     backgroundColor: "{colors.panel-glass}"
@@ -77,130 +140,153 @@ components:
 
 # Design System: ChromaLab & Apartamento 4A
 
-## Overview
+## 1. Design System Selection & Product Fit
 
 **Creative North Star: "The Nocturnal Light Instrument"**
 
-ChromaLab treats the browser viewport as a calibrated darkroom where 3D light and chromatic harmony are the primary artifact (**Experience** mode) and floating HUD rails serve as precision laboratory instruments (**Operate** mode). Everything in the interface recedes behind dark obsidian transparency so subtle shifts between 2700K tungsten amber, 4000K neutral gallery white, and 6500K skylight remain perceptually readable without UI color cast.
+ChromaLab is an open, offline-first 3D laboratory for color theory, OKLCH perceptual harmony, CVD accessibility, and architectural lighting built on **Vanilla ES Modules + Vite 7 + Three.js 0.182 + pure CSS custom properties** (zero external UI library, zero font CDN). Its users — visual arts, cinematography, photography, lighting students, educators, and self-directed practitioners — operate it across desktop studio displays, classroom projectors, and `390px` touch viewports.
 
-Because the tool serves both focused task execution (toggling practical lamps, dialing Kelvin values, jumping between architectural viewpoints) and immersive spatial observation, chrome stays restrained, flat by default, and completely still at rest. Zero decorative infinite animations run in steady-state HUD panels so both the user's attention and the GPU remain undisturbed (`0%` idle GPU).
+### Evaluation of the 4 Official Standards
 
-**Key Characteristics:**
+| Standard                                         | Verdict for ChromaLab             | Specific Adoption / Rejection                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **01 \| Apple Human Interface Guidelines (HIG)** | **Primary Authority**             | **Adopted:** Content-first spatial deference over a full-bleed 3D stage; translucent floating functional layer (`backdrop-filter: blur(16px)`) restricted strictly to chrome (never content); generous central whitespace (`~60%` unobstructed viewport); concentric corner radii; `44px` minimum touch targets; physical sheet detents (`collapsed / half / expanded`); stillness at rest. |
+| **02 \| Google Material Design 3 (M3)**          | **Adaptive Breakpoint Reference** | **Adopted:** Window-size-class responsiveness (`Compact <= 600px`, `Medium 601–960px`, `Expanded 961–1279px`, `Large >= 1280px`) and strict semantic contrast pairing (`>= 4.5:1`). **Rejected:** High-chroma dynamic surface tinting (violates the Neutral Surround Rule) and floating action buttons / ripple chrome.                                                                     |
+| **03 \| Microsoft Fluent 2**                     | **Bounded Structural Complement** | **Adopted:** Strict **4px spacing ramp** (`4 / 8 / 12 / 16 / 24 / 32px` with `2px/6px` micro-steps), 3-tier token discipline (Global → Semantic → Component), explicit **6-state control contract** (Rest, fine-pointer Hover, Pressed, Selected, Disabled, `2px` Focus-Visible), and compact `30–36px` desktop utility rails.                                                              |
+| **04 \| IBM Carbon Design System**               | **Numeric Telemetry Reference**   | **Adopted:** Productive precision on numeric readouts (`font-variant-numeric: tabular-nums` on Kelvin, percentages, ratios, lesson counters) and accessible CVD/high-contrast discipline. **Rejected:** Rigid opaque 16-column enterprise page grid and dense table chrome.                                                                                                                 |
 
-- Dark nocturnal canvas (`#05070f` / `#0f0f12`) engineered to minimize surround glare on color perception.
-- Dual-accent hierarchy pairing warm studio brass (`oklch(0.80 0.11 72)`) for spatial focus/Kelvin readouts with lab crimson (`oklch(0.58 0.21 25)`) for primary active states.
-- Precision tabular numerals (`font-variant-numeric: tabular-nums`) on all percentage intensities, lesson counters, and Kelvin readouts.
-- Crisp stroke-consistent inline SVG iconography (`16px–20px`) across every control, with zero emoji placeholders.
+---
 
-## Colors
+## 2. Unified Design Tokens (8 Categories)
 
-The palette is intentionally low-chroma in all structural surfaces so illuminated 3D models and architectural walls remain the chromatic reference.
+Every token below maps directly to CSS custom properties in [style.css](file:///Users/nestor/Documents/ChromaLab/style.css) (Main Studio), [src/apartment/apartment.css](file:///Users/nestor/Documents/ChromaLab/src/apartment/apartment.css) (Apartamento 4A), and [src/pwa.js](file:///Users/nestor/Documents/ChromaLab/src/pwa.js) (PWA UI).
 
-### Primary
+### 2.1 Colors
 
-- **Warm Studio Brass** (`oklch(0.80 0.11 72)`): Focus outlines, active viewpoint/mood accents, numerical readouts, and touch-look indicators.
-- **Lab Crimson** (`oklch(0.58 0.21 25)`): Active switches, selected lesson step pills, and primary studio rig states.
+Low-chroma structural surfaces ensure illuminated 3D models and architectural walls remain the sole chromatic reference.
 
-### Secondary
+| Role                            | Token (`style.css`)                                | Token (`apartment.css`)                | Value                                                                                              | Usage                                          |
+| ------------------------------- | -------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Canvas Void                     | `--bg`                                             | `--apt-bg`                             | `#0f0f12` / `#05070f`                                                                              | Full-bleed viewport & loading backdrop         |
+| Elevated Base                   | `--bg-elevated`                                    | —                                      | `#18181f`                                                                                          | Modal/card deep backing                        |
+| Panel Glass (Desktop)           | `--bg-panel`                                       | `--apt-panel`                          | `rgba(14, 17, 27, 0.88)`                                                                           | Floating HUD rails & desktop top bar           |
+| Panel Solid (Mobile)            | `rgba(14, 17, 27, 0.94)`                           | `rgba(14, 17, 27, 0.92)`               | `0.92–0.94` alpha                                                                                  | Mobile chrome with `backdrop-filter: none`     |
+| Surface Subtle / Hover / Active | `--surface`, `--surface-hover`, `--surface-active` | `--apt-surface`, `--apt-surface-hover` | `white @ 6% / 12% / 16%`                                                                           | Cards, chips, interactive state steps          |
+| Borders                         | `--border`, `--border-strong`, `--border-control`  | `--apt-border`, `--apt-border-strong`  | `white @ 12% / 22% / 40%`                                                                          | Hairlines, focused frames, control edges       |
+| Text Hierarchy                  | `--text`, `--text-secondary`, `--text-muted`       | `--apt-text`, `--apt-text-muted`       | `#eef0f6` / `#b8bfd1` / `#98a0b6`                                                                  | Primary, secondary, muted (`>= 4.5:1` AA)      |
+| Warm Studio Brass               | `--accent-brass`                                   | `--apt-warm`                           | `#e5b978` / `oklch(0.80 0.11 72)`                                                                  | Focus rings, active moods/viewpoints, readouts |
+| Lab Crimson                     | `--brand`                                          | `--apt-accent`                         | `#c41e3a` / `oklch(0.58 0.21 25)`                                                                  | Primary active states, switches, active lesson |
+| Active Render Emerald           | —                                                  | `--apt-green`                          | `#4ade80` / `oklch(0.78 0.17 150)`                                                                 | Active WebGL render dot only (`#64748b` idle)  |
+| Kelvin Blackbody Ramp           | Physical scale                                     | `.apt-kelvin-range`                    | `#ff9e42` (1800K) → `#ffc98a` (2700K) → `#fff1e0` (4000K) → `#c9e0ff` (6500K) → `#a6c8ff` (10000K) | Continuous Kelvin slider & warmth swatches     |
 
-- **Active Render Emerald** (`oklch(0.78 0.17 150)`): Used exclusively in the live render status dot when WebGL frames are actively computing; switches to muted slate (`#64748b`) when idle.
-- **Kelvin Calibration Ramp & Swatches** (`#ff9e42` at 1800K, `#ffc98a` at 2700K, `#fff1e0` at 4000K, `#c9e0ff` at 6500K, `#a6c8ff` at 10000K): Represent physical blackbody light temperatures across the continuous `1800K–10000K` slider and quick warmth pills inside zone controls.
+**The Neutral Surround Rule.** Structural surfaces never carry high saturation; chromatic accents are reserved for active control states, focus outlines, and physical Kelvin swatches so the UI never biases simultaneous contrast judgment.
 
-### Neutral
+### 2.2 Typography
 
-- **Obsidian Void** (`#05070f` / `#0f0f12`): Full-bleed viewport background and loading backdrop.
-- **Translucent Panel Slate** (`rgba(14, 17, 27, 0.88)`): Floating side drawers and mobile bottom sheets with hairline borders (`rgba(255, 255, 255, 0.12)`).
-- **Lab Chalk & Muted Slate** (`#eef0f6` / `#b8bfd1`): High-contrast primary and secondary copy meeting WCAG AA (`>= 4.5:1`) against dark translucent panels.
+- **Unified Stack (`style.css` & `apartment.css`):** `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`.
+- **Offline-First Zero-CDN Font Invariant:** Strict CSP `font-src 'self'` with zero Google Fonts or external `.woff2` fetches. Renders cleanly on system sans-serif when local `Inter` is absent.
 
-### Named Rules
-
-**The Neutral Surround Rule.** Structural surfaces never carry high saturation; chromatic accents are reserved for active control states, focus indicators, and physical Kelvin swatches so the UI never biases simultaneous contrast judgment.
-
-## Typography
-
-**Display & UI Font:** `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (unified across both `style.css` and `src/apartment/apartment.css`).
-
-**Offline-First Zero-CDN Font Invariant:** Both `index.html` and `apartment.html` enforce strict CSP `font-src 'self'` with zero third-party font CDNs (no Google Fonts) and zero bundled `.woff2` font files. `Inter` is optional/local-only; when absent, the interface renders cleanly on the platform's native system UI sans-serif with zero layout shift or external network calls.
-
-**Character:** Compact, tabular, and utilitarian. A single sans-serif family with disciplined weight and uppercase micro-label tracking keeps dense dual-panel controls scannable without visual noise.
-
-### Hierarchy
-
-- **Display** (`700`, `23px`, `1.15` line-height, `0.08em` tracking): Room identifier (`4A`) in the top bar.
-- **Headline** (`600–700`, `18px`, `1.25` line-height): Active lesson title and drawer titles.
-- **Body** (`400`, `13px–14px`, `1.45` line-height): Lesson goals, observation bullets, spatial practice tasks, and pedagogical capsule copy.
-- **Label & Telemetry** (`600`, `11px–12px`, `0.04em` tracking, `tabular-nums`): Section headers, Kelvin readouts, percentage intensities, and keyboard hints.
-
-### Named Rules
+| Tier              | Size                 | Weight    | Line Height | Tracking  | Usage                                                  |
+| ----------------- | -------------------- | --------- | ----------- | --------- | ------------------------------------------------------ |
+| Display           | `23px` (`1.4375rem`) | `700`     | `1.15`      | `0.08em`  | Room badge (`4A`) & primary hero titles                |
+| Headline          | `18px` (`1.125rem`)  | `600–700` | `1.25`      | `-0.01em` | Active lesson titles, modal headers                    |
+| Title             | `15px–16px`          | `600`     | `1.30`      | `-0.01em` | App title, panel headers                               |
+| Body              | `13px–14px`          | `400`     | `1.45–1.50` | `0em`     | Pedagogy copy, observation lists, tasks                |
+| Label             | `12px` (`0.75rem`)   | `600`     | `1.30`      | `0.04em`  | Section headers, control labels, chips                 |
+| Micro / Telemetry | `11px` (`0.6875rem`) | `600`     | `1.30`      | `0.04em`  | Compact badges, Kelvin/ratio readouts (`tabular-nums`) |
 
 **The 11px Floor Rule.** Every functional label, badge, readout, and interactive control maintains a minimum computed font size of `11px` (`>= 11px`).
 
-## Layout
+### 2.3 Spacing (Fluent 2 4px Ramp)
 
-- **Full-Bleed Experience Canvas:** `#scene-canvas` (Main Studio) and `#apartment-canvas` (Apartamento 4A) occupy `100vw × 100dvh` (`position: fixed; inset: 0`).
-- **Desktop Operate Rails (`> 960px`):** A 3-column translucent top bar (`--header-h: 64px` in Main Studio `style.css`; `min-height: 56px` `.apt-topbar` in Apartamento 4A `apartment.css`) frames two dockable `312px–320px` side drawers (`#teach-panel` left, `#controls-panel` right) leaving the central `~60%` viewport open for 3D exploration.
-- **Mobile Layouts (`<= 960px`):**
-  - **Main Studio (`index.html` / `style.css`):** A fixed 2-tab `#mobile-panel-bar` at the bottom toggles `#teach-panel` and `#controls-panel` as slide-up bottom drawers (`max-height: 62dvh`, closed by default).
-  - **Apartamento 4A (`apartment.html` / `apartment.css`):** Side drawers collapse into full-width swipeable bottom sheets (`78dvh` height) with drag-handle snap states (`collapsed`, `half`, `expanded`) and dual virtual touch pads (`#apt-joy-move`, `#apt-touch-look`) cleared cleanly above the sheet bar.
+| Token         | Value  | Role                                            |
+| ------------- | ------ | ----------------------------------------------- |
+| `--space-2xs` | `2px`  | Hairline micro-offset, badge stroke gap         |
+| `--space-xs`  | `4px`  | Tight icon-to-label gap, micro pill spacing     |
+| `--space-sm`  | `8px`  | Inner button grid gaps, compact control spacing |
+| `--space-md`  | `12px` | Card padding, header grid gutter, panel insets  |
+| `--space-lg`  | `16px` | Outer desktop margins, drawer header padding    |
+| `--space-xl`  | `24px` | Section separation, modal internal spacing      |
+| `--space-2xl` | `32px` | Major viewport clearance / modal outer padding  |
 
-## Elevation & Depth
+### 2.4 Grid & Adaptive Layout
 
-Panels use translucent dark backing (`backdrop-filter: blur(16px)` paired with `-webkit-backdrop-filter`) with `1px solid` hairline borders (`rgba(255, 255, 255, 0.12)`) and a single ambient drop shadow (`--shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55)` in Main Studio; `0 18px 42px rgba(0, 0, 0, 0.45)` in Apartamento 4A). Nested cards inside panels remain flat (`rgba(255, 255, 255, 0.06)` fill + `1px` border) with zero drop shadows.
+- **Full-Bleed 3D Canvas:** `#scene-canvas` and `#apartment-canvas` occupy `100vw × 100dvh` (`position: fixed; inset: 0`).
+- **Desktop Operate Rails (`>= 961px`):** 3-column translucent top bar (`64px` Studio / `56px` Apartamento 4A) framing two dockable side rails (`320px` Studio / `312px` 4A), preserving `~60%` central stage width at `1440px`.
+- **Tablet (`601px–960px`):** Single-layer compact top bar (`backdrop-filter: none`, opaque slate `>= 0.92`); side panels collapse into bottom drawers (`max-height: 62dvh` in Studio with 2-tab `#mobile-panel-bar`) or swipeable bottom sheets (`78dvh`, `collapsed / half / expanded` detents in 4A).
+- **Mobile (`<= 600px` & Narrow `<= 480px`):** Safe-area-aware edges (`env(safe-area-inset-*)`), single-row compact scrollable CVD strip (keeping mobile header height `<= 15%` of viewport), balanced `5 + 4` Studio lesson dots / `3×3` Apartamento 4A lesson grid (zero orphan rows), abbreviated back link / hidden secondary badges to prevent horizontal overflow, and dual virtual touch pads (`#apt-joy-move`, `#apt-touch-look`) cleared above sheets.
 
-**The Mobile Blur Budget Rule (`<= 960px`).** Maintain `<= 1` active `backdrop-filter` layer over live WebGL on mobile viewports: top bars, stacked HUD pills, touch controls, and closed/inactive drawers disable `backdrop-filter: none` and raise surface opacity (`>= 0.92`) on both surfaces.
+### 2.5 Border Radius (Concentric Scale)
 
-**The Idle Stillness Rule.** Steady-state HUD components never run infinite CSS `@keyframes` animations. Loading spinners stop animating (`animation: none`) and hide once the first WebGL frame settles (`#loading.hidden .loading-spinner` in Main Studio and `#apt-loading.hidden .apt-spinner` in Apartamento 4A).
+| Token            | Value           | Application                                         |
+| ---------------- | --------------- | --------------------------------------------------- |
+| `--radius-xs`    | `6px`           | Compact tags, micro toggles, nested chips           |
+| `--radius-sm`    | `8px`           | Standard panel buttons, inputs, swatches            |
+| `--radius-md`    | `12px`          | Inner cards, zone cards, toasts, mobile tab buttons |
+| `--radius-lg`    | `16px`          | Desktop floating panels/drawers, PWA update banner  |
+| `--radius-sheet` | `18px 18px 0 0` | Mobile swipeable bottom sheets (Apartamento 4A)     |
+| `--radius-xl`    | `22px`          | Studio modal dialogs & onboarding overlays          |
+| `--radius-pill`  | `999px`         | Top-bar capsules, status pills, 3D switch prompt    |
 
-## Shapes
+### 2.6 Elevation, Shadows & Blur Budget
 
-- **Top-bar pills & status chips:** Full pill (`999px` radius) to float cleanly above the 3D scene without hard corners.
-- **Drawers, Modals & Bottom Sheets:** Generous architectural rounding (`16px` `--radius-lg` desktop drawers and PWA update banner, `22px` `--radius-xl` Studio dialogs, `18px 18px 0 0` Apartamento 4A mobile bottom sheets).
-- **Inner Cards, Toasts & Interactive Chips:** `12px` (`--radius-md`) card and toast radii paired with `6px–8px` (`--radius-sm` / compact `6px`) control radii so interactive chips nest visually inside cards.
+| Level             | Token            | Value                                                                    | Application                                    |
+| ----------------- | ---------------- | ------------------------------------------------------------------------ | ---------------------------------------------- |
+| Flat (Layer 0–1)  | `none`           | `none` + `1px solid var(--border)`                                       | Nested cards inside drawers (zero drop shadow) |
+| Raised (Layer 2)  | `--shadow-md`    | `0 8px 24px rgba(0, 0, 0, 0.35)`                                         | Floating mobile tabs, compact popovers         |
+| Overlay (Layer 3) | `--shadow-lg`    | `0 18px 48px rgba(0, 0, 0, 0.55)` (`0 18px 42px rgba(0,0,0,0.45)` in 4A) | Floating HUD drawers, modals, bottom sheets    |
+| Notification      | PWA toast/banner | `0 14px 36px rgba(0, 0, 0, 0.48)`                                        | Fixed bottom-right PWA stack (`z-index: 1200`) |
 
-## Components
+- **Paired Prefix Rule:** Every `backdrop-filter` declaration MUST pair with an identical `-webkit-backdrop-filter`. Desktop rails use `blur(16px)`.
+- **The Mobile Blur Budget Rule (`<= 960px`):** Maintain `<= 1` active `backdrop-filter` layer over live WebGL on tablet/mobile viewports; top bars, HUD pills, touch pads, and closed drawers set `backdrop-filter: none` and raise opacity to `>= 0.92`.
+- **The Idle Stillness Rule:** Zero infinite CSS `@keyframes` animations run in steady-state HUD chrome. Spinners halt (`animation: none`) once `#loading` / `#apt-loading` receives `.hidden`.
 
-### Buttons & Action Pills
+### 2.7 Component Sizes
 
-- **Shape:** Pill (`999px`) in the top bar; compact radius (`6px–8px`) inside panels.
-- **States:** Default subtle fill (`rgba(255, 255, 255, 0.06)`), hover lift only on `(hover: hover) and (pointer: fine)`, `2px solid` brass `:focus-visible` ring, `scale(0.96)` active press, and `44px` minimum tap height/width on `(pointer: coarse)` or mobile viewports.
+| Component                 | Desktop (`pointer: fine`)           | Tablet / Mobile (`<= 960px` or `pointer: coarse`)                                                       |
+| ------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Top Bar Height            | `64px` (Studio) / `56px` min (4A)   | Auto-compact (`<= 112px` Studio 2-row / `56px` 4A)                                                      |
+| Side Rail Width           | `320px` (Studio) / `312px` (4A)     | `100%` minus safe-area insets (bottom drawer/sheet)                                                     |
+| Interactive Controls      | `30px–36px` height                  | **`>= 44px`** min height (and `>= 44px` width for icon buttons; `40px` emergency floor only `<= 384px`) |
+| Inline SVG Icons          | `16px–20px` (`stroke-width="1.75"`) | `16px–20px` inside `44px` hit box                                                                       |
+| Range Sliders             | `16px` thumb                        | `44px` hit track + `24px` thumb                                                                         |
+| Crosshair / Switch Prompt | `6px` dot / compact pill            | Tappable `<button>` pill (`>= 44px` height)                                                             |
 
-### Practical Zone Cards, Continuous Kelvin Slider & Warmth Pills
+### 2.8 Responsive Breakpoints
 
-- **Style:** `12px` rounded container (`rgba(255, 255, 255, 0.06)` with `1px` border), dimming to `0.7` opacity when the zone switch is off.
-- **Controls:** Power toggle switch (`role="switch"`), intensity range slider with `tabular-nums` percentage readout, continuous `1800K–10000K` (`step="100"`) `.apt-kelvin-range` blackbody gradient slider (`#ff9e42` 0%, `#ffc98a` 11%, `#fff1e0` 27%, `#c9e0ff` 57%, `#a6c8ff` 100%) with `tabular-nums` Kelvin readout, three quick warmth preset buttons (`2700K` / `4000K` / `6500K`), and a native color picker synced bidirectionally with 3D wall switches.
+| Breakpoint       | Range                                 | M3 Size Class Equivalent | Primary Structural Shift                                                                      |
+| ---------------- | ------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
+| Narrow Phone     | `<= 480px` (`<= 384px` ultra-compact) | Compact (Small)          | Icon-only back button (4A), hidden app icon & tighter header gap (Studio)                     |
+| Mobile Compact   | `<= 600px`                            | Compact                  | Studio CVD bar wraps into balanced 2-row pill grid (`flex: 1 1 30%`)                          |
+| Tablet Medium    | `601px – 960px`                       | Medium                   | Bottom drawer/sheet mode, `backdrop-filter` stripped from chrome, `44px` touch targets active |
+| Desktop Expanded | `961px – 1279px`                      | Expanded                 | Docked left/right floating rails + 3-column translucent header                                |
+| Desktop Large    | `>= 1280px`                           | Large                    | Full spacious stage (`~60%+` unobstructed central 3D canvas)                                  |
 
-### Vision / CVD & Mono Selectors (Both Surfaces)
+---
 
-- **Style:** 5-mode linear-light (`color-interpolation-filters="linearRGB"`) selector exposing `Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, and `Mono`. Rendered as a segmented top-bar selector in Main Studio (`index.html`) and a responsive button grid (`#apt-vision-grid`) inside `#controls-panel` in Apartamento 4A (`apartment.html`, filtering `#apartment-canvas` only so HUD chrome remains unaffected and idle GPU stays at `0%`).
+## 3. Component States & Accessibility Contract
 
-### A/B Lighting Compare Controls (Both Surfaces)
+- **6 Explicit States:** Rest (`--surface`), Hover (strictly guarded inside `@media (hover: hover) and (pointer: fine)` with `:not(.active):not([aria-pressed="true"]):not(:disabled)`), Active/Pressed (`scale(0.96)`), Selected (brass/crimson tint + `aria-pressed="true"`), Disabled (`opacity: 0.45`, non-interactive), Focus-Visible (`2px solid` brass outline with `2px` or inset `-2px` offset).
+- **Motion Respect:** Universal `@media (prefers-reduced-motion: reduce)` reduces all durations to `0.01ms !important` and halts spinners.
+- **Vision & CVD Parity:** 5-mode linear-light (`color-interpolation-filters="linearRGB"`) simulation (`Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, `Mono`) applied to the 3D canvas only while keeping HUD chrome readable.
+- **Bilingual Parity:** Spanish (`es`) and English (`en`) strings must fit without clipping or breaking alignment at all breakpoints.
 
-- **Style:** Paired snapshot action buttons (`Store A` / `Compare A/B` with active state and `aria-pressed`) in both Main Studio (`index.html`) and Apartamento 4A (`#apt-ab-store`, `#apt-ab-compare` in `apartment.html`), swapping two lighting states instantaneously (`durationMs: 0`) while keeping camera framing locked.
+---
 
-### PWA Update Banner & Status Toasts (`src/pwa.js`)
-
-- **Style:** Fixed bottom-right safe-area stack (`z-index: 1200`, `max-width: 380px`) using `DESIGN.md` tokens (`rgba(14, 17, 27, 0.94)` panel slate backdrop, `#eef0f6` primary text, `#b8bfd1` secondary copy, `rgba(255, 255, 255, 0.12)` hairline border, `16px` update banner radius, `12px` toast radius, `#e5b978` brass primary action button with `44px` minimum tap target) for prompted service-worker updates (`registerType: 'prompt'`) and offline/online status toasts.
-
-### Viewpoint & Mood Selectors
-
-- **Style:** 2-column responsive button grids (`gap: 6px`) inside `#controls-panel` with active brass/crimson tinting and `aria-pressed` state sync.
-
-### Crosshair & 3D Switch Prompt
-
-- **Style:** Centered `6px` crosshair dot visible only during desktop pointer lock; `#apt-switch-prompt` is a tappable `<button type="button">` pill (`>= 44px` tap target on coarse pointers) appearing above the bottom bar when aiming within `3.2m` under pointer lock or within `4.0m` for unlocked pointer click/tap, adapting its prompt label between desktop (`E` / click) and touch (`Tap to toggle`).
-
-## Do's and Don'ts
+## 4. Do's and Don'ts
 
 ### Do:
 
+- **Do** read this `DESIGN.md` before modifying any view, component, or stylesheet.
 - **Do** use crisp inline SVGs (`stroke="currentColor"`, `stroke-width="1.75"`) for all UI icons.
-- **Do** enforce `min-height: 44px` (and `min-width: 44px` for square/circular controls) on `(pointer: coarse)` devices.
-- **Do** keep `tabular-nums` on all Kelvin, percentage, and lesson counter readouts.
-- **Do** stop all CSS animations (`animation: none`) when `#loading` (`style.css`) or `#apt-loading` (`apartment.css`) transitions to `.hidden`.
+- **Do** enforce `min-height: 44px` (and `min-width: 44px` for square/circular controls) on `(pointer: coarse)` and `<= 960px` viewports.
+- **Do** keep `tabular-nums` on all Kelvin, percentage, ratio, and lesson counter readouts.
+- **Do** verify every UI change visually in a real browser across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) using `node .agents/skills/frontend-design-systems/scripts/visual-audit.mjs`.
 
 ### Don't:
 
 - **Don't** use emoji or Unicode symbols as substitutes for an icon system.
 - **Don't** render functional UI text below `11px`.
 - **Don't** add infinite CSS `@keyframes` pulses, shimmers, or spinners to steady-state HUD elements.
+- **Don't** introduce raw un-tokenized hex colors, off-grid spacing, or unpaired `backdrop-filter` rules.
 - **Don't** hardcode institutional or proprietary exclusivity strings anywhere in the design system.
