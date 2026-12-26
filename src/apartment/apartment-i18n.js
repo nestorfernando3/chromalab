@@ -8,8 +8,8 @@ const APARTMENT_COPY = {
                 'Explora un apartamento 3D recorrible como laboratorio abierto de teoría del color, armonías e iluminación arquitectónica.'
         },
         header: {
-            back: 'Volver al laboratorio',
-            backShort: 'Lab',
+            back: 'Estudio 3D',
+            backShort: 'Estudio',
             title: '4A',
             subtitle: 'Laboratorio Arquitectónico de Color y Luz',
             renderActive: 'Render activo',
@@ -57,6 +57,7 @@ const APARTMENT_COPY = {
             prev: 'Anterior',
             next: 'Siguiente',
             goal: 'Objetivo',
+            labCheckHeading: 'Lectura en vivo',
             observe: 'Qué observar en el espacio',
             practice: 'Práctica espacial',
             task: 'Tarea',
@@ -68,6 +69,39 @@ const APARTMENT_COPY = {
             perceptualNote: 'Nota perceptual'
         },
         controls: {
+            meter: {
+                heading: 'Fotómetro en vivo',
+                keyFill: 'Key : Fill',
+                share: 'Prácticas / Rig',
+                shareBarAria: 'Proporción de iluminancia prácticas frente a rig',
+                cct: 'Mezcla CCT',
+                cctUniform: 'Uniforme',
+                cctTint: 'Tinte / RGB',
+                cctNonKelvin: 'Sin Kelvin fijo',
+                cctZonesOff: 'Zonas apagadas',
+                exposure: 'Exposición / Zonas',
+                lightsCount: '{count} luces',
+                contrast: {
+                    dark: 'Sin luz',
+                    single: 'Fuente única',
+                    soft: 'Suave',
+                    balanced: 'Equilibrado',
+                    dramatic: 'Dramático',
+                    high: 'Alto contraste'
+                }
+            },
+            isolationHeading: 'Aislar fuentes',
+            isolation: {
+                all: 'Completa',
+                rig: 'Solo Rig',
+                practicals: 'Prácticas'
+            },
+            isolationTitles: {
+                all: 'Escena completa (rig y prácticas)',
+                rig: 'Solo Rig de estudio (silenciar prácticas)',
+                practicals: 'Solo luces prácticas (silenciar rig)'
+            },
+            exposureLabel: 'Exposición',
             zonesHeading: 'Zonas Prácticas',
             rigHeading: 'Rig de Estudio (Sala)',
             rigToggle: 'Activar luces de lección',
@@ -91,6 +125,7 @@ const APARTMENT_COPY = {
             kelvinLessonTint: 'Tinte de lección',
             kelvinCustom: 'Color personalizado',
             visionHeading: 'Simulación visual (CVD / Mono)',
+            visionMonoTitle: 'Alternar luminancia Mono (atajo V o M)',
             vision: {
                 normal: 'Normal',
                 protanopia: 'Protanopia',
@@ -112,9 +147,13 @@ const APARTMENT_COPY = {
                 kitchen: 'Cocina e isla',
                 calibration: 'Trío de calibración'
             },
-            unityTitle: 'Puente a Unity (opcional)',
+            unityTitle: 'Ficha PNG y puente a Unity',
             unityDesc:
-                'Exporta o importa un JSON con el rig, las zonas, la temperatura en Kelvin y la pose de cámara para intercambiar escenas con el proyecto Unity Apartment4A. Requiere tu propia instalación y licencia de Unity; el apartamento web funciona completo sin ella.',
+                'Exporta una ficha fotométrica PNG lista para entrega o intercambia presets JSON (rig, zonas, Kelvin y cámara) con el proyecto opcional Unity Apartment4A.',
+            exportSheetBtn: 'Exportar ficha PNG',
+            exportSheetTitle: 'Exportar ficha fotométrica PNG (1280×860)',
+            sheetExported: 'Ficha fotométrica PNG descargada.',
+            sheetExportError: 'No se pudo exportar la ficha PNG. Inténtalo de nuevo.',
             unityExportBtn: 'Exportar preset JSON',
             unityImportBtn: 'Importar preset JSON',
             unityExported: 'Preset descargado. Ábrelo desde el proyecto Unity Apartment4A.',
@@ -130,12 +169,27 @@ const APARTMENT_COPY = {
             warmReset: 'Luz cálida hogar restaurada (2700K)',
             viewpointChanged: 'Punto de vista: {viewpoint}',
             cvdChanged: 'Simulación visual: {mode}',
+            isolationChanged: 'Aislamiento de luz: {mode}',
             abStored: 'Referencia de iluminación A guardada',
             abShowingA: 'Mostrando referencia A',
             abShowingB: 'Mostrando estado actual B',
             zoneToggle: '{zone}: {state}',
             zoneOn: 'luz encendida',
             zoneOff: 'luz apagada'
+        },
+        sheet: {
+            title: 'ChromaLab — Apartamento 4A',
+            viewpoint: 'Vista',
+            vision: 'Visión',
+            rigHeading: 'Rig de Estudio',
+            zonesHeading: 'Zonas Prácticas de Iluminación',
+            on: 'ON',
+            off: 'OFF',
+            yes: 'Sí',
+            no: 'No',
+            isolation: 'Modo',
+            syncZones: 'Tinte lección',
+            footer: 'ChromaLab — Apartamento 4A · Laboratorio Virtual Abierto de Color e Iluminación · Licencia MIT'
         },
         zones: {
             living: {
@@ -159,7 +213,7 @@ const APARTMENT_COPY = {
                 'Walk through an interactive 3D apartment configured as an open virtual laboratory for color theory and architectural lighting.'
         },
         header: {
-            back: 'Back to studio',
+            back: '3D Studio',
             backShort: 'Studio',
             title: '4A',
             subtitle: 'Architectural Color & Lighting Lab',
@@ -208,6 +262,7 @@ const APARTMENT_COPY = {
             prev: 'Previous',
             next: 'Next',
             goal: 'Goal',
+            labCheckHeading: 'Live Lab Check',
             observe: 'What to observe in the room',
             practice: 'Spatial practice',
             task: 'Task',
@@ -219,6 +274,39 @@ const APARTMENT_COPY = {
             perceptualNote: 'Perceptual note'
         },
         controls: {
+            meter: {
+                heading: 'Live Photometric Meter',
+                keyFill: 'Key : Fill',
+                share: 'Practicals / Rig',
+                shareBarAria: 'Practical versus rig illuminance proportion',
+                cct: 'CCT Mix',
+                cctUniform: 'Uniform',
+                cctTint: 'Tint / RGB',
+                cctNonKelvin: 'Non-Kelvin',
+                cctZonesOff: 'Zones off',
+                exposure: 'Exposure / Zones',
+                lightsCount: '{count} lights',
+                contrast: {
+                    dark: 'Unlit',
+                    single: 'Single source',
+                    soft: 'Soft',
+                    balanced: 'Balanced',
+                    dramatic: 'Dramatic',
+                    high: 'High contrast'
+                }
+            },
+            isolationHeading: 'Isolate Sources',
+            isolation: {
+                all: 'Full',
+                rig: 'Rig Only',
+                practicals: 'Practicals'
+            },
+            isolationTitles: {
+                all: 'Full scene (rig and practicals)',
+                rig: 'Studio rig only (mute practicals)',
+                practicals: 'Practical lights only (mute rig)'
+            },
+            exposureLabel: 'Exposure',
             zonesHeading: 'Practical Zones',
             rigHeading: 'Studio Rig (Living Area)',
             rigToggle: 'Enable lesson studio rig',
@@ -242,6 +330,7 @@ const APARTMENT_COPY = {
             kelvinLessonTint: 'Lesson tint',
             kelvinCustom: 'Custom color',
             visionHeading: 'Vision Simulation (CVD / Mono)',
+            visionMonoTitle: 'Toggle Mono luminance view (V or M shortcut)',
             vision: {
                 normal: 'Normal',
                 protanopia: 'Protanopia',
@@ -263,9 +352,13 @@ const APARTMENT_COPY = {
                 kitchen: 'Kitchen & Island',
                 calibration: 'Calibration Trio'
             },
-            unityTitle: 'Unity Bridge (Optional)',
+            unityTitle: 'PNG Sheet & Unity Bridge',
             unityDesc:
-                'Export or import a JSON preset with the rig, zones, Kelvin values, and camera pose to exchange scenes with the Apartment4A Unity project. Requires your own Unity installation and license; the web apartment works fully without it.',
+                'Export a darkroom PNG photometric sheet ready for review, or exchange JSON presets (rig, zones, Kelvin, and camera) with the optional Apartment4A Unity project.',
+            exportSheetBtn: 'Export PNG Sheet',
+            exportSheetTitle: 'Export photometric PNG sheet (1280×860)',
+            sheetExported: 'Photometric PNG sheet downloaded.',
+            sheetExportError: 'Could not export the PNG sheet. Please try again.',
             unityExportBtn: 'Export JSON preset',
             unityImportBtn: 'Import JSON preset',
             unityExported: 'Preset downloaded. Open it from the Apartment4A Unity project.',
@@ -281,12 +374,27 @@ const APARTMENT_COPY = {
             warmReset: 'Warm home lighting restored (2700K)',
             viewpointChanged: 'Viewpoint: {viewpoint}',
             cvdChanged: 'Vision simulation: {mode}',
+            isolationChanged: 'Light isolation: {mode}',
             abStored: 'Lighting snapshot A stored',
             abShowingA: 'Showing snapshot A',
             abShowingB: 'Showing current state B',
             zoneToggle: '{zone}: {state}',
             zoneOn: 'on',
             zoneOff: 'off'
+        },
+        sheet: {
+            title: 'ChromaLab — Apartment 4A',
+            viewpoint: 'View',
+            vision: 'Vision',
+            rigHeading: 'Studio Rig',
+            zonesHeading: 'Practical Lighting Zones',
+            on: 'ON',
+            off: 'OFF',
+            yes: 'Yes',
+            no: 'No',
+            isolation: 'Mode',
+            syncZones: 'Lesson tint',
+            footer: 'ChromaLab — Apartment 4A · Open Virtual Color & Lighting Lab · MIT License'
         },
         zones: {
             living: {

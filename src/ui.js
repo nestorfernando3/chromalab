@@ -499,7 +499,7 @@ export class UI {
         if (typeof document !== 'undefined') {
             const aptLink = document.getElementById('btn-apartment');
             if (aptLink) {
-                let targetHref = resolveBaseHref('apartment.html', this._baseUrl);
+                let targetHref = resolveBaseHref('./', this._baseUrl);
                 let embedParam = null;
                 if (typeof window !== 'undefined' && window.location?.search) {
                     embedParam = new URLSearchParams(window.location.search).get('embed');

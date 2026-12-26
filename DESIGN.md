@@ -159,7 +159,7 @@ ChromaLab is an open, offline-first 3D laboratory for color theory, OKLCH percep
 
 ## 2. Unified Design Tokens (8 Categories)
 
-Every token below maps directly to CSS custom properties in [style.css](style.css) (Main Studio), [src/apartment/apartment.css](src/apartment/apartment.css) (Apartamento 4A), and [src/pwa.css](src/pwa.css) / [src/pwa.js](src/pwa.js) (PWA UI).
+Every token below maps directly to CSS custom properties in [src/apartment/apartment.css](src/apartment/apartment.css) (Apartamento 4A, default view at `index.html`), [style.css](style.css) (Estudio 3D at `studio.html`), and [src/pwa.css](src/pwa.css) / [src/pwa.js](src/pwa.js) (PWA UI). Legacy `apartment.html` serves a strict-CSP zero-flash redirect to `./`.
 
 ### 2.1 Colors
 

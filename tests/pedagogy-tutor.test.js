@@ -1714,6 +1714,7 @@ describe('Repo-Wide R1 Non-Exclusivity & Cleanup Verification', () => {
         const textExts = new Set(['.js', '.html', '.css', '.json', '.md', '.webmanifest', '.txt']);
         const targets = [
             resolve(ROOT_DIR, 'index.html'),
+            resolve(ROOT_DIR, 'studio.html'),
             resolve(ROOT_DIR, 'apartment.html'),
             resolve(ROOT_DIR, 'package.json'),
             resolve(ROOT_DIR, 'README.md'),

@@ -14,7 +14,7 @@ import { computeRigTelemetry } from '../src/utils/rig-metrics.js';
 import { appEvents } from '../src/utils/events.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const indexHtml = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+const indexHtml = readFileSync(resolve(ROOT, 'studio.html'), 'utf8');
 const styleCss = readFileSync(resolve(ROOT, 'style.css'), 'utf8');
 const uiJsSource = readFileSync(resolve(ROOT, 'src/ui.js'), 'utf8');
 
@@ -145,9 +145,7 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
         expect(preload.getAttribute('as')).toBe('fetch');
         expect(preload.hasAttribute('crossorigin')).toBe(true);
 
-        expect(parsedDoc.getElementById('btn-apartment')?.getAttribute('href')).toBe(
-            '%BASE_URL%apartment.html'
-        );
+        expect(parsedDoc.getElementById('btn-apartment')?.getAttribute('href')).toBe('%BASE_URL%');
         expect(parsedDoc.head.innerHTML).not.toMatch(/href="\.\/|content="\.\//);
     });
 
@@ -705,7 +703,7 @@ describe('UI orchestrator fixes (embed, async races, i18n, a11y, inert drawers, 
         ui.setLanguage('en');
 
         const aptHref = document.getElementById('btn-apartment').getAttribute('href');
-        expect(aptHref).toContain('/chromalab/apartment.html?');
+        expect(aptHref).toContain('/chromalab/?');
         expect(aptHref).toContain('lang=en');
         expect(aptHref).toContain('embed=1');
 

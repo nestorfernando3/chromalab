@@ -26,6 +26,7 @@ describe('Vite manualChunks strategy', () => {
         expect(resolved.build?.rollupOptions?.output?.manualChunks).toBeTypeOf('function');
         expect(resolved.build?.rollupOptions?.input).toEqual({
             main: resolve(ROOT_DIR, 'index.html'),
+            studio: resolve(ROOT_DIR, 'studio.html'),
             apartment: resolve(ROOT_DIR, 'apartment.html')
         });
     });
@@ -229,6 +230,7 @@ describe('PWA precache diet & zero-duplicate configuration', () => {
 
         const expectedIncluded = [
             'index.html',
+            'studio.html',
             'apartment.html',
             'models/head.glb',
             'icons/icon-192.png',
@@ -366,11 +368,11 @@ describe('PWA offline query params & manifest metadata', () => {
         expect(manifest.scope).toBe('./');
         expect(manifest.categories).toEqual(['education', 'graphics', 'utilities']);
         expect(Array.isArray(manifest.shortcuts)).toBe(true);
-        expect(manifest.shortcuts.map((s) => s.url)).toEqual(['./', './apartment.html']);
+        expect(manifest.shortcuts.map((s) => s.url)).toEqual(['./', './studio.html']);
     });
 
-    it('declares strict CSP style-src self (without unsafe-inline) and worker-src self on both HTML entrypoints', () => {
-        for (const page of ['index.html', 'apartment.html']) {
+    it('declares strict CSP style-src self (without unsafe-inline) and worker-src self on all HTML entrypoints', () => {
+        for (const page of ['index.html', 'studio.html', 'apartment.html']) {
             const html = readFileSync(resolve(ROOT_DIR, page), 'utf8');
             const match = html.match(
                 /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/i
@@ -405,7 +407,11 @@ describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () =>
 
         const isDenied = (pathname) => denylist.some((re) => re.test(pathname));
 
-        // Clean & .html apartment URLs (with or without query params) must NOT be hijacked to index.html
+        // Clean & .html studio and apartment URLs (with or without query params) must NOT be hijacked to index.html
+        expect(isDenied('/chromalab/studio')).toBe(true);
+        expect(isDenied('/chromalab/studio/')).toBe(true);
+        expect(isDenied('/chromalab/studio.html')).toBe(true);
+        expect(isDenied('/chromalab/studio.html?lang=en')).toBe(true);
         expect(isDenied('/chromalab/apartment')).toBe(true);
         expect(isDenied('/chromalab/apartment/')).toBe(true);
         expect(isDenied('/chromalab/apartment.html')).toBe(true);
@@ -481,7 +487,7 @@ describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () =>
                 })
             ).toBe(true);
 
-            // Rejects cross-origin navigations, non-navigate requests, and studio root navigations
+            // Rejects cross-origin navigations, non-navigate requests, and root navigations
             expect(
                 aptRule.urlPattern({
                     request: { mode: 'navigate' },
@@ -500,6 +506,20 @@ describe('PWA update prompt lifecycle & MPA offline navigation fallbacks', () =>
                     url: new URL('https://example.test/chromalab/')
                 })
             ).toBe(false);
+
+            // Studio route also has NetworkFirst with studio.html precacheFallback
+            const studioRule = rules.find(
+                (rule) =>
+                    typeof rule.urlPattern === 'function' &&
+                    rule.urlPattern({
+                        request: { mode: 'navigate' },
+                        url: new URL('https://example.test/chromalab/studio.html')
+                    })
+            );
+            expect(studioRule).toBeDefined();
+            expect(studioRule.handler).toBe('NetworkFirst');
+            expect(studioRule.options?.cacheName).toBe('chromalab-studio-nav');
+            expect(studioRule.options?.precacheFallback).toEqual({ fallbackURL: 'studio.html' });
         } finally {
             if (prevSelf === undefined) delete globalThis.self;
             else globalThis.self = prevSelf;

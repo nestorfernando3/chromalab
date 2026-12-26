@@ -918,6 +918,8 @@ describe('R1 Universal Non-Exclusivity Check (Unity, Scripts, Docs & Spec Files)
             ...collectFilesRecursive(resolve(ROOT_DIR, 'docs')),
             resolve(ROOT_DIR, 'PRODUCT.md'),
             resolve(ROOT_DIR, 'DESIGN.md'),
+            resolve(ROOT_DIR, 'index.html'),
+            resolve(ROOT_DIR, 'studio.html'),
             resolve(ROOT_DIR, 'apartment.html'),
             resolve(ROOT_DIR, 'README.md')
         ];

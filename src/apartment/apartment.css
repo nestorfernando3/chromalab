@@ -18,6 +18,7 @@
   --apt-idle-slate: #64748b;
   --apt-accent: #c41e3a;
   --apt-accent: oklch(0.58 0.21 25);
+  --apt-accent-hover: color-mix(in oklch, var(--apt-accent) 82%, black);
   --apt-accent-border: color-mix(in oklch, var(--apt-accent) 72%, #ffffff);
   --apt-warm: #e5b978;
   --apt-warm: oklch(0.8 0.11 72);
@@ -30,6 +31,8 @@
   --apt-green: #4ade80;
   --apt-green: oklch(0.78 0.17 150);
   --apt-green-ink: color-mix(in oklch, var(--apt-green) 76%, #ffffff);
+  --apt-green-tint: color-mix(in oklch, var(--apt-green) 16%, transparent);
+  --apt-green-border: color-mix(in oklch, var(--apt-green) 38%, transparent);
   --apt-error-ink: color-mix(in oklch, var(--apt-accent) 55%, #ffffff);
 
   /* D65-referenced Planckian blackbody Kelvin ramp (synced with src/utils/color-core.js) */
@@ -865,6 +868,61 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
   text-wrap: pretty;
 }
 
+/* ── Live Lab Check (Teach Panel Instrument) ── */
+.apt-lab-check {
+  gap: var(--space-xs);
+}
+
+.apt-lab-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.apt-lab-check-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: var(--apt-warm-tint-soft);
+  border: 1px solid var(--apt-warm-border);
+  color: var(--apt-warm-ink);
+}
+
+.apt-lab-check[data-status="achieved"] .apt-lab-check-badge {
+  background: var(--apt-green-tint);
+  border-color: var(--apt-green-border);
+  color: var(--apt-green-ink);
+}
+
+.apt-lab-check[data-status="dark"] .apt-lab-check-badge {
+  background: var(--apt-surface);
+  border-color: var(--apt-border);
+  color: var(--apt-text-muted);
+}
+
+.apt-lab-check-reading {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--apt-text);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+.apt-lab-check-tweak {
+  margin: 0;
+  font-size: 12px;
+  color: var(--apt-text-muted);
+  text-wrap: pretty;
+}
+
 /* ── Pedagogical Capsule Section ── */
 .apt-capsule-section {
   padding: 12px 0 0;
@@ -917,6 +975,127 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
 }
 
 /* ── Controls Panel Content ── */
+/* Live Photometric Meter (2x2 tabular-nums grid) */
+.apt-meter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.apt-meter-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--apt-surface);
+  border: 1px solid var(--apt-border);
+  min-width: 0;
+}
+
+.apt-meter-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--apt-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apt-meter-value {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--apt-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apt-meter-sub {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--apt-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apt-meter-bar {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 6px;
+  margin-top: var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--apt-surface-hover);
+  overflow: hidden;
+}
+
+.apt-meter-bar-practicals {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--apt-warm);
+  transition: width 160ms ease-out;
+}
+
+.apt-meter-bar-rig {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--apt-accent);
+  transition: width 160ms ease-out;
+}
+
+/* Quick Lighting Isolation Control (3-way segmented bar) */
+.apt-isolation-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+.apt-isolation-btn {
+  min-height: var(--apt-target);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--apt-border);
+  background: var(--apt-surface);
+  color: var(--apt-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    transform 100ms ease-out,
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.apt-isolation-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.apt-isolation-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.apt-isolation-btn.active,
+.apt-isolation-btn[aria-pressed="true"] {
+  background: var(--apt-warm-tint);
+  border-color: var(--apt-warm);
+  color: var(--apt-warm-bright);
+  font-weight: 600;
+}
+
 .apt-pill-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1152,6 +1331,32 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
 
 .apt-switch:checked::after {
   transform: translateX(18px);
+}
+
+.apt-primary-btn {
+  width: 100%;
+  min-height: var(--apt-target);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--apt-accent-border);
+  background: var(--apt-accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 100ms ease-out,
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.apt-primary-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.apt-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .apt-secondary-btn {
@@ -1539,9 +1744,14 @@ body.apt-sheet-open #apt-hud .apt-look-pad {
   .apt-secondary-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
   .apt-ab-compare-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
   .apt-warmth-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
+  .apt-isolation-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover,
   .apt-pill-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover {
     background: var(--apt-surface-hover);
     border-color: var(--apt-border-strong);
+  }
+
+  .apt-primary-btn:not(:disabled):hover {
+    background: var(--apt-accent-hover);
   }
 
   .apt-lang-btn:not(.active):not([aria-pressed="true"]):not(:disabled):hover {

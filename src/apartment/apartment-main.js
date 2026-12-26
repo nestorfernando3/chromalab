@@ -543,7 +543,7 @@ export function bindCanvasTouchControls({
 /**
  * Binds Apartment 4A keyboard shortcuts:
  *  - Digit1–Digit5 / Numpad1–Numpad5: teleport to viewpoints
- *  - KeyM: toggle Mono (luminance) vision simulation (0% idle GPU — never wakes render scheduler)
+ *  - KeyM / KeyV: toggle Mono (luminance) vision simulation (0% idle GPU — never wakes render scheduler)
  *  - KeyE: toggle aimed 3D wall switch (locked or unlocked when facing a switch within 3.2 m)
  */
 export function bindApartmentShortcuts({
@@ -557,7 +557,7 @@ export function bindApartmentShortcuts({
         if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
         if (shouldBlockApartmentKeyboard(event.target, event)) return;
 
-        if (event.code === 'KeyM') {
+        if (event.code === 'KeyM' || event.code === 'KeyV') {
             ui?.toggleMonoMode?.();
             return;
         }
@@ -928,6 +928,14 @@ function initApartmentApp() {
         },
         onSheetStateChange: () => {
             refreshSwitchPrompt();
+        },
+        getExposure: () => renderer.toneMappingExposure,
+        onExposureChange: (val) => {
+            renderer.toneMappingExposure = clamp(Number(val) || 1.15, 0.5, 2.0);
+            scheduler?.requestRender();
+        },
+        renderSync: () => {
+            renderer.render(scene, camera);
         },
         getCameraPose: () => ({
             position: {

@@ -668,6 +668,8 @@ describe('R1 Universal Non-Exclusivity Check (Apartment)', () => {
     it('apartment.html and src/apartment/** contain zero UPCA-exclusive strings', () => {
         const forbidden = /upca|pca\.edu\.co|polit[eé]cnico/i;
         const filesToScan = [
+            resolve(ROOT_DIR, 'index.html'),
+            resolve(ROOT_DIR, 'studio.html'),
             resolve(ROOT_DIR, 'apartment.html'),
             ...collectFilesRecursive(resolve(ROOT_DIR, 'src/apartment'))
         ];
@@ -684,8 +686,8 @@ describe('R1 Universal Non-Exclusivity Check (Apartment)', () => {
         }
     });
 
-    it('apartment.html provides #teach-panel, #controls-panel, #apt-joy-move, and #apt-touch-look', () => {
-        const html = readFileSync(resolve(ROOT_DIR, 'apartment.html'), 'utf8');
+    it('index.html (default Apartment 4A view) provides #teach-panel, #controls-panel, #apt-joy-move, and #apt-touch-look', () => {
+        const html = readFileSync(resolve(ROOT_DIR, 'index.html'), 'utf8');
         expect(html).toContain('id="teach-panel"');
         expect(html).toContain('id="controls-panel"');
         expect(html).toContain('id="apt-joy-move"');

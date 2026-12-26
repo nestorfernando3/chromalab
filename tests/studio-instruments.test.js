@@ -438,6 +438,8 @@ describe('src/ui/PracticeExporter.js — formatPracticeLightRows & buildPractice
 describe('R1 Universal Non-Exclusivity Check (Studio & Root)', () => {
     const targetFiles = [
         'index.html',
+        'studio.html',
+        'apartment.html',
         'package.json',
         'vite.config.js',
         'README.md',

@@ -87,3 +87,73 @@ export function simulateCvdHex(hex, mode = 'normal') {
     const sim = simulateCvdRgb(rgb.r, rgb.g, rgb.b, mode);
     return rgbToHex(sim.r, sim.g, sim.b);
 }
+
+const LINEAR_LUT_MAX = 4096;
+let srgbToLinearLut = null;
+let linearToSrgbLut = null;
+
+function ensureCvdLuts() {
+    if (!srgbToLinearLut) {
+        srgbToLinearLut = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            srgbToLinearLut[i] = srgbToLinear(i / 255);
+        }
+    }
+    if (!linearToSrgbLut) {
+        linearToSrgbLut = new Uint8Array(LINEAR_LUT_MAX + 1);
+        for (let i = 0; i <= LINEAR_LUT_MAX; i++) {
+            linearToSrgbLut[i] = clamp255(clamp01(linearToSrgb(i / LINEAR_LUT_MAX)) * 255);
+        }
+    }
+    return { srgbToLinearLut, linearToSrgbLut };
+}
+
+/**
+ * Apply linear-light CVD or BT.709 monochrome transform in-place to an ImageData-like
+ * `{ data: Uint8ClampedArray }` buffer using zero-allocation precomputed LUTs.
+ * @param {{ data: Uint8ClampedArray }} imgData
+ * @param {string} mode
+ * @returns {boolean} true when pixels were transformed
+ */
+export function applyCvdToImageData(imgData, mode = 'normal') {
+    if (!imgData?.data || !mode || mode === 'normal') return false;
+    const m = CVD_MATRICES[mode];
+    if (!m) return false;
+
+    const data = imgData.data;
+    const { srgbToLinearLut: toLin, linearToSrgbLut: toSrgb } = ensureCvdLuts();
+    const m0 = m[0];
+    const m1 = m[1];
+    const m2 = m[2];
+    const m4 = m[4];
+    const m5 = m[5];
+    const m6 = m[6];
+    const m7 = m[7];
+    const m9 = m[9];
+    const m10 = m[10];
+    const m11 = m[11];
+    const m12 = m[12];
+    const m14 = m[14];
+
+    for (let i = 0; i < data.length; i += 4) {
+        const lr = toLin[data[i]];
+        const lg = toLin[data[i + 1]];
+        const lb = toLin[data[i + 2]];
+
+        let outLr = m0 * lr + m1 * lg + m2 * lb + m4;
+        let outLg = m5 * lr + m6 * lg + m7 * lb + m9;
+        let outLb = m10 * lr + m11 * lg + m12 * lb + m14;
+
+        if (outLr < 0) outLr = 0;
+        else if (outLr > 1) outLr = 1;
+        if (outLg < 0) outLg = 0;
+        else if (outLg > 1) outLg = 1;
+        if (outLb < 0) outLb = 0;
+        else if (outLb > 1) outLb = 1;
+
+        data[i] = toSrgb[(outLr * LINEAR_LUT_MAX + 0.5) | 0];
+        data[i + 1] = toSrgb[(outLg * LINEAR_LUT_MAX + 0.5) | 0];
+        data[i + 2] = toSrgb[(outLb * LINEAR_LUT_MAX + 0.5) | 0];
+    }
+    return true;
+}

@@ -7,6 +7,7 @@ const styleCss = readFileSync(resolve(ROOT, 'style.css'), 'utf8');
 const apartmentCss = readFileSync(resolve(ROOT, 'src/apartment/apartment.css'), 'utf8');
 const pwaCss = readFileSync(resolve(ROOT, 'src/pwa.css'), 'utf8');
 const indexHtml = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+const studioHtml = readFileSync(resolve(ROOT, 'studio.html'), 'utf8');
 const apartmentHtml = readFileSync(resolve(ROOT, 'apartment.html'), 'utf8');
 
 /**
@@ -433,9 +434,10 @@ describe('Phase 2 UI/Design System & Strict CSP Invariants', () => {
         expect(cleanPwa).not.toContain('@keyframes');
     });
 
-    it('enforces strict CSP (style-src self, worker-src self), absolute OG/Twitter URLs, mobile-web-app-capable, and HTML semantics on both pages', () => {
+    it('enforces strict CSP (style-src self, worker-src self), absolute OG/Twitter URLs, mobile-web-app-capable, and HTML semantics on all pages', () => {
         for (const [name, html] of [
             ['index.html', indexHtml],
+            ['studio.html', studioHtml],
             ['apartment.html', apartmentHtml]
         ]) {
             expect(html, `${name} strict style-src`).toContain("style-src 'self';");
@@ -449,11 +451,11 @@ describe('Phase 2 UI/Design System & Strict CSP Invariants', () => {
             expect(html, `${name} twitter:card`).toContain('name="twitter:card"');
         }
 
-        expect(indexHtml).toContain('id="teach-panel-scroll" tabindex="-1"');
-        expect(indexHtml).toContain('data-i18n="sandbox.addPoint">Puntual<');
-        expect(indexHtml).toContain('data-i18n="sandbox.addDirectional">Direccional<');
-        expect(apartmentHtml).toContain('name="theme-color" content="#0F0F12"');
-        expect(apartmentHtml).toContain('id="apt-rig-intensity"');
-        expect(apartmentHtml).toMatch(/id="apt-rig-intensity"[\s\S]*?max="3"/);
+        expect(studioHtml).toContain('id="teach-panel-scroll" tabindex="-1"');
+        expect(studioHtml).toContain('data-i18n="sandbox.addPoint">Puntual<');
+        expect(studioHtml).toContain('data-i18n="sandbox.addDirectional">Direccional<');
+        expect(indexHtml).toContain('name="theme-color" content="#0F0F12"');
+        expect(indexHtml).toContain('id="apt-rig-intensity"');
+        expect(indexHtml).toMatch(/id="apt-rig-intensity"[\s\S]*?max="3"/);
     });
 });

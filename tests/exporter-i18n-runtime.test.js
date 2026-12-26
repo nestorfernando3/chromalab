@@ -612,8 +612,8 @@ describe('src/localization.js — ES/EN parity, dead key cleanup & unified ES la
         }
     });
 
-    it('every data-i18n* attribute in index.html resolves in both ES and EN', () => {
-        const html = readFileSync(resolve(ROOT_DIR, 'index.html'), 'utf8');
+    it('every data-i18n* attribute in studio.html resolves in both ES and EN', () => {
+        const html = readFileSync(resolve(ROOT_DIR, 'studio.html'), 'utf8');
         const matches = [...html.matchAll(/data-i18n(?:-(?:title|aria|placeholder))?="([^"]+)"/g)];
         expect(matches.length).toBeGreaterThan(20);
 

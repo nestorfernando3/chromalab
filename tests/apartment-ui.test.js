@@ -31,7 +31,7 @@ function collectKeys(obj, prefix = '') {
 }
 
 const ROOT_DIR = process.cwd();
-const APARTMENT_HTML = readFileSync(resolve(ROOT_DIR, 'apartment.html'), 'utf8');
+const APARTMENT_HTML = readFileSync(resolve(ROOT_DIR, 'index.html'), 'utf8');
 const APARTMENT_CSS = readFileSync(resolve(ROOT_DIR, 'src/apartment/apartment.css'), 'utf8');
 const APARTMENT_UI_SRC = readFileSync(resolve(ROOT_DIR, 'src/apartment/apartment-ui.js'), 'utf8');
 
@@ -222,7 +222,9 @@ describe('apartment.html security, PWA & semantic A11y', () => {
         expect(document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href')).toBe(
             '%BASE_URL%icons/apple-touch-icon.png'
         );
-        expect(document.querySelector('.apt-back')?.getAttribute('href')).toBe('%BASE_URL%');
+        expect(document.querySelector('.apt-back')?.getAttribute('href')).toBe(
+            '%BASE_URL%studio.html'
+        );
 
         const referrer = document.querySelector('meta[name="referrer"]');
         expect(referrer?.getAttribute('content')).toBe('no-referrer');
@@ -461,8 +463,8 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         expect(document.querySelector('.apt-back')?.getAttribute('href')).toContain('lang=en');
     });
 
-    it('anchors .apt-back href to BASE_URL (preserving lang & embed) so /chromalab/apartment/ never self-loops', () => {
-        window.history.replaceState({}, '', '/chromalab/apartment/?embed=1');
+    it('anchors .apt-back href to BASE_URL studio.html (preserving lang & embed)', () => {
+        window.history.replaceState({}, '', '/chromalab/?embed=1');
         const ui = new ApartmentUI({
             lightingController: createMockLightingController(),
             walkController: createMockWalkController(),
@@ -471,12 +473,12 @@ describe('ApartmentUI security, Kelvin swatches, i18n, mobile sheets & A11y', ()
         });
 
         const backHrefEs = document.querySelector('.apt-back')?.getAttribute('href');
-        expect(backHrefEs).toBe('/chromalab/?lang=es&embed=1');
-        expect(new URL(backHrefEs, window.location.href).pathname).toBe('/chromalab/');
+        expect(backHrefEs).toBe('/chromalab/studio.html?lang=es&embed=1');
+        expect(new URL(backHrefEs, window.location.href).pathname).toBe('/chromalab/studio.html');
 
         ui.applyLanguage('en');
         expect(document.querySelector('.apt-back')?.getAttribute('href')).toBe(
-            '/chromalab/?lang=en&embed=1'
+            '/chromalab/studio.html?lang=en&embed=1'
         );
     });
 

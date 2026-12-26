@@ -97,17 +97,17 @@ export const pwaOptions = {
         categories: ['education', 'graphics', 'utilities'],
         shortcuts: [
             {
-                name: '3D Color & Lighting Studio',
-                short_name: '3D Studio',
-                description:
-                    'Interactive 3D lighting rig, HSL/OKLCH harmony wheel, and CVD simulator',
+                name: 'Apartamento 4A',
+                short_name: 'Apartamento 4A',
+                description: 'Walkable 3D architectural lighting and Kelvin color-temperature lab',
                 url: './'
             },
             {
-                name: 'Apartamento 4A',
-                short_name: 'Apartment 4A',
-                description: 'Walkable 3D architectural lighting and Kelvin color-temperature lab',
-                url: './apartment.html'
+                name: 'Estudio 3D',
+                short_name: 'Estudio 3D',
+                description:
+                    'Interactive 3D lighting rig, HSL/OKLCH harmony wheel, and CVD simulator',
+                url: './studio.html'
             }
         ],
         icons: [
@@ -152,11 +152,36 @@ export const pwaOptions = {
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^lang$/, /^lesson$/, /^embed$/],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [
+            /\/studio(?:\.html|\/)?(?:\?|$)/i,
             /\/apartment(?:\.html|\/)?(?:\?|$)/i,
             /\/(?:assets|models|textures|thumbnails|icons)\//i,
             /\.(?:js|css|glb|webp|png|jpe?g|avif|svg|ico|json|webmanifest|woff2?)(?:\?|$)/i
         ],
         runtimeCaching: [
+            {
+                urlPattern: ({ request, url }) =>
+                    Boolean(request) &&
+                    request.mode === 'navigate' &&
+                    (typeof self === 'undefined' ||
+                        !self.location ||
+                        url.origin === self.location.origin) &&
+                    /\/studio(?:\.html|\/)?$/i.test(url.pathname),
+                handler: 'NetworkFirst',
+                options: {
+                    cacheName: 'chromalab-studio-nav',
+                    networkTimeoutSeconds: 3,
+                    expiration: {
+                        maxEntries: 5,
+                        maxAgeSeconds: SEVEN_DAYS_SECONDS
+                    },
+                    cacheableResponse: {
+                        statuses: [200]
+                    },
+                    precacheFallback: {
+                        fallbackURL: 'studio.html'
+                    }
+                }
+            },
             {
                 urlPattern: ({ request, url }) =>
                     Boolean(request) &&
@@ -270,6 +295,7 @@ export default defineConfig(({ command, isPreview }) => ({
         rollupOptions: {
             input: {
                 main: resolve(rootDir, 'index.html'),
+                studio: resolve(rootDir, 'studio.html'),
                 apartment: resolve(rootDir, 'apartment.html')
             },
             output: {

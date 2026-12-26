@@ -12,7 +12,22 @@ Laboratorio virtual interactivo y abierto para aprender teoría del color, armon
 
 ChromaLab es un laboratorio virtual abierto, gratuito y accesible para cualquier escuela, taller, docente o persona autodidacta en el mundo. Funciona al 100% en el navegador con tipografía del sistema lista sin conexión, política de seguridad estricta (CSP), cero cuentas obligatorias y cero claves requeridas, y opera sin conexión como PWA con aviso discreto de actualización.
 
-## Características principales (Estudio 3D · `index.html`)
+## Apartamento 4A (Vista por defecto · Laboratorio Arquitectónico 3D · `index.html`)
+
+Recorrido en primera persona donde las lecciones cromáticas conviven con la iluminación doméstica real (accesible directamente en `/` y vía redirección compatible en `apartment.html`):
+
+- **Fotómetro en vivo (2×2 `tabular-nums`):** razón `Key : Fill` + pasos `EV` y clasificación de contraste, reparto `Prácticas / Rig` con barra proporcional, mezcla `CCT` (`ΔK`) y exposición / luces activas en tiempo real.
+- **Aislamiento rápido de fuentes:** barra segmentada **Completa | Solo Rig | Prácticas** con restauración exacta del estado anterior al salir del aislamiento.
+- **Lectura del laboratorio en vivo (`Live Lab Check`):** diagnóstico físico determinista por lección (las 9 lecciones) que indica qué logra tu iluminación actual y un ajuste concreto para experimentar.
+- **Tres zonas prácticas e interruptores físicos 3D:** sala de estar, rincón de estudio y cocina e isla con placas interactivas en pared (tecla `E`, clic o toque).
+- **Cuatro ambientes Kelvin y deslizadores continuos (`1800K`–`10000K`):** Hogar cálido `2700K`, Galería neutra `4000K`, Luz de día `6500K` y Contraste cálido y frío (Sala `2700K`, Estudio `4000K`, Cocina `6500K`), más control de exposición y temperatura por zona.
+- **Simulación de daltonismo (CVD) y modo `Mono` en luz lineal** aplicada directamente sobre el lienzo 3D del apartamento (atajos `V` o `M`, con el HUD intacto) y **comparación instantánea A/B**.
+- **5 puntos de vista rápidos (`1`–`5`):** Entrada, Sala de estar, Rincón de estudio, Cocina e isla y **Trío de calibración**.
+- **Trío de calibración cromática:** esfera difusa mate, cilindro de metal cepillado y tarjeta gris neutra sobre la mesa de centro para leer difusión, reflejos especulares y balance de blancos.
+- **Exportación de ficha fotométrica PNG (`1280×860`) y presets JSON (puente Unity opcional):** descarga bajo demanda una ficha PNG lista para entrega (con render CVD/Mono, fotómetro, estado del rig, diagnóstico y tabla de zonas), o intercambia presets `.json` (`schemaVersion: "1.0.0"`) directamente en el navegador o con el proyecto URP opcional `unity/Apartment4A/` (ver [unity/Apartment4A/README.md](unity/Apartment4A/README.md)).
+- **Render inteligente bajo demanda:** **0% GPU en reposo** en ambas superficies, cámara libre por arrastre derecho sin bloqueo de puntero y controles táctiles en pantallas móviles.
+
+## Estudio 3D (Rueda HSL/OKLCH y Rig Libre · `studio.html`)
 
 - **9 lecciones interactivas** de teoría del color, percepción visual, luminancia OKLCH + daltonismo (`perceptual`), semiótica e iluminación con geometría de rig diferenciada.
 - **Instrumento interactivo HSL / OKLCH accesible por teclado** con rueda cromática arrastrable, candado de armonía, aviso visible de recorte de gama sRGB en OKLCH, vista superior del rig `key / fill / rim` y telemetría Key/Fill en vivo.
@@ -23,18 +38,6 @@ ChromaLab es un laboratorio virtual abierto, gratuito y accesible para cualquier
 - **Tutor formativo dual:** autocrítica local 100% sin conexión y diálogo socrático opcional con clave propia de Gemini (BYOK, almacenamiento por sesión por defecto y bloqueo automático en `<iframe>`/`?embed=true`).
 - **Bilingüe** (español / inglés) y **100% estático / offline (PWA)**.
 
-## Apartamento 4A (Laboratorio Arquitectónico 3D · `apartment.html`)
-
-Recorrido en primera persona donde las lecciones cromáticas conviven con la iluminación doméstica real:
-
-- **Tres zonas prácticas e interruptores físicos 3D:** sala de estar, rincón de estudio y cocina e isla con placas interactivas en pared (tecla `E`, clic o toque).
-- **Cuatro ambientes Kelvin y deslizadores continuos (`1800K`–`10000K`):** Hogar cálido `2700K`, Galería neutra `4000K`, Luz de día `6500K` y Contraste cálido y frío (Sala `2700K`, Estudio `4000K`, Cocina `6500K`), más deslizador continuo de temperatura de cuerpo negro por zona.
-- **Simulación de daltonismo (CVD) y modo `Mono` en luz lineal** aplicada directamente sobre el lienzo 3D del apartamento (`M`, con el HUD intacto) y **comparación instantánea A/B**.
-- **5 puntos de vista rápidos (`1`–`5`):** Entrada, Sala de estar, Rincón de estudio, Cocina e isla y **Trío de calibración**.
-- **Trío de calibración cromática:** esfera difusa mate, cilindro de metal cepillado y tarjeta gris neutra sobre la mesa de centro para leer difusión, reflejos especulares y balance de blancos.
-- **Render inteligente bajo demanda:** **0% GPU en reposo** en ambas superficies, cámara libre por arrastre derecho sin bloqueo de puntero y controles táctiles en pantallas móviles.
-- **Presets JSON bidireccionales y puente a Unity (opcional):** exporta e importa archivos `.json` (`schemaVersion: "1.0.0"`) directamente en el navegador para compartir ejercicios docentes sin instalar nada, y opcionalmente llévalos al proyecto URP incluido en `unity/Apartment4A/` (requiere tu propia instalación y licencia de Unity; ver [unity/Apartment4A/README.md](unity/Apartment4A/README.md)).
-
 ## Guías pedagógicas / Pedagogical Guides
 
 - [Secuencia didáctica, fichas imprimibles de aula y rúbrica (Español)](docs/guia-pedagogica.md)
@@ -44,8 +47,8 @@ Recorrido en primera persona donde las lecciones cromáticas conviven con la ilu
 
 ChromaLab is a free, open virtual color and 3D lighting laboratory built for educators, workshops, studios, and independent learners worldwide. It runs 100% client-side in modern desktop and mobile browsers with offline-first system typography, strict Content Security Policy (CSP), prompted PWA updates, zero mandatory accounts, and zero required API keys.
 
-- **3D Studio (`index.html`):** 9 bilingual lessons (including OKLCH perceptual lightness, live sRGB gamut clipping, and CVD verification), keyboard-accessible HSL/OKLCH color wheel with visible sRGB gamut-clipping badges, top-down Key/Fill/Rim rig radar with live telemetry strip, real-time linear-light Mono (`M`) and CVD simulation (`Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, `Mono`), instant A/B snapshot comparison (`A`/`B`), lesson lighting reset (`Shift+R`), `?` keyboard shortcuts dialog, `0%` idle GPU on-demand rendering, 7 Meshopt-compressed 3D subjects with WebP thumbnails, PNG practice sheet exporter (author/title, backdrop HEX/OKLCH, Key/Fill ratio, polar angle, 3D `(x, y, z)`, `OFF` badges, optional CVD-baked render + diagram with Vision pill, 5-light table cap with `+N` overflow), and an offline-first formative tutor with optional BYOK Gemini feedback (session-only storage by default, automatically locked in `<iframe>`/`?embed=true`).
-- **Apartment 4A (`apartment.html`):** First-person architectural walkthrough featuring three practical zones (`Living Room`, `Study Corner`, `Kitchen & Island`), interactive 3D wall switches (`E` key or click/tap), four Kelvin lighting moods (`2700K`, `4000K`, `6500K`, and `Warm-Cool Split` with Living `2700K`, Study `4000K`, Kitchen `6500K`), continuous `1800K`–`10000K` per-zone Kelvin sliders, linear-light Vision/CVD & `Mono` (`M`) simulation on the 3D canvas, instant A/B snapshot comparison, five quick viewpoints (`1`–`5`, including the dedicated Calibration Trio view), unlocked right-button drag look, a coffee-table Chromatic Calibration Trio (matte sphere, brushed metal cylinder, neutral gray card), `0%` idle GPU on-demand rendering, and lazy-loaded bidirectional JSON preset export/import playable directly in the browser (ideal for teacher-shared `.json` assignments with zero Unity required) or inside the optional `unity/Apartment4A/` URP companion (requires your own Unity installation and license; see [unity/Apartment4A/README.md](unity/Apartment4A/README.md)).
+- **Apartment 4A (Default View · `index.html`, with backward-compatible redirect at `apartment.html`):** First-person architectural walkthrough featuring a **Live Photometric Meter** (`Key:Fill` + `EV`, Practical/Rig proportion bar, `CCT` ΔK spread, Exposure & active lights), 3-way **Light Isolation** (`Full | Rig Only | Practicals`), deterministic **Live Lab Check** across all 9 lessons, three practical zones (`Living Room`, `Study Corner`, `Kitchen & Island`), interactive 3D wall switches (`E` key or click/tap), four Kelvin lighting moods (`2700K`, `4000K`, `6500K`, and `Warm-Cool Split`), continuous `1800K`–`10000K` per-zone Kelvin sliders, exposure control, linear-light Vision/CVD & `Mono` (`V` or `M`) simulation on the 3D canvas, instant A/B snapshot comparison, five quick viewpoints (`1`–`5`, including the dedicated Calibration Trio view), unlocked right-button drag look, a coffee-table Chromatic Calibration Trio, `0%` idle GPU on-demand rendering, lazy-loaded `1280×860` **PNG Photometric Practice Sheet export**, and bidirectional JSON preset export/import for browser sharing or the optional `unity/Apartment4A/` URP companion (see [unity/Apartment4A/README.md](unity/Apartment4A/README.md)).
+- **3D Studio (`studio.html`):** 9 bilingual lessons (including OKLCH perceptual lightness, live sRGB gamut clipping, and CVD verification), keyboard-accessible HSL/OKLCH color wheel with visible sRGB gamut-clipping badges, top-down Key/Fill/Rim rig radar with live telemetry strip, real-time linear-light Mono (`M`) and CVD simulation (`Normal`, `Protanopia`, `Deuteranopia`, `Tritanopia`, `Mono`), instant A/B snapshot comparison (`A`/`B`), lesson lighting reset (`Shift+R`), `?` keyboard shortcuts dialog, `0%` idle GPU on-demand rendering, 7 Meshopt-compressed 3D subjects with WebP thumbnails, PNG practice sheet exporter, and an offline-first formative tutor with optional BYOK Gemini feedback (session-only storage by default, automatically locked in `<iframe>`/`?embed=true`).
 - **Teacher & Learner Guide:** See [docs/pedagogical-guide.md](docs/pedagogical-guide.md) for the four-moment didactic sequence, 11 comparative observation prompts, Calibration Trio protocol, 5 printable Classroom Exercise Cards, 6-item Pre-Submission Self-Check checklist, BYOK classroom privacy guidance, and offline PWA prep.
 
 ## Parámetros de URL y atajos / URL Query Parameters & Shortcuts
@@ -64,7 +67,7 @@ ChromaLab is a free, open virtual color and 3D lighting laboratory built for edu
 | -------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | **3D Studio**        | `Left` / `Right` Arrow, `1`–`9`, `R`, `Shift+R`, `M`, `A`/`B`, `?` | Prev/next lesson, jump to lessons 1–9, reset camera (`R`), reset lesson lights (`Shift+R`), Mono (`M`), A/B (`A`/`B`), shortcuts dialog (`?`). |
 | **3D Studio**        | `Esc`, `Tab` + Arrows (`Shift` ±15°, `Home`/`End`, `PgUp`/`PgDn`)  | Close modals/drawers; keyboard-adjust color wheel hue handles and top-down rig radar angle/radius.                                             |
-| **Apartment 4A**     | `W A S D` or Arrow keys, `Shift`, `1`–`5`, `M`                     | First-person walk/sprint, jump to 5 viewpoints (`5` = Calibration Trio), toggle canvas `Mono` check (`M`).                                     |
+| **Apartment 4A**     | `W A S D` or Arrow keys, `Shift`, `1`–`5`, `M` / `V`               | First-person walk/sprint, jump to 5 viewpoints (`5` = Calibration Trio), toggle canvas `Mono` check (`M` or `V`).                              |
 | **Apartment 4A**     | Click canvas, right-drag, `E`, `Esc`, `Enter`/`Space`              | Pointer-lock or unlocked right-drag look, toggle wall switch (`<= 3.2 m` locked / `<= 4.0 m` click), release lock / toggle mobile sheet.       |
 | **Apartment 4A**     | Mobile dual touch pads & canvas tap                                | Left pad move (edge sprint), right pad or single-finger look, tap nearby switch to toggle.                                                     |
 
@@ -100,8 +103,8 @@ Los archivos estáticos se generan en `dist/`. / Static production files are out
 
 - **Base path (`VITE_BASE`) & canonical origin (`VITE_SITE_URL`):** `vite.config.js` defaults to `/chromalab/` and `https://nestorfernando3.github.io` for GitHub Pages builds and preview. Set `VITE_BASE=/` and `VITE_SITE_URL=https://your-domain.example` (trailing slashes are normalized automatically) when self-hosting elsewhere so OpenGraph and canonical URLs stay absolute.
 - **Strict Content Security Policy & Offline Fonts:** Both HTML entrypoints use offline-first system font stacks (`font-src 'self'`, zero third-party font CDNs), strict bundled stylesheets, and `<meta name="referrer" content="no-referrer">`.
-  - `index.html` (3D Studio) allows `script-src 'self' 'wasm-unsafe-eval'` strictly for `MeshoptDecoder` WASM geometry decoding and `connect-src 'self' https://generativelanguage.googleapis.com` for optional BYOK Gemini requests.
-  - `apartment.html` (Apartment 4A) keeps Studio-only loader/Meshopt chunks isolated and enforces `script-src 'self'` and `connect-src 'self'` (zero `'wasm-unsafe-eval'` and zero external network connections).
+  - `index.html` (Apartment 4A, default view) and `apartment.html` (strict-CSP backward-compatible redirect to `./`) keep Studio-only loader/Meshopt chunks isolated and enforce `script-src 'self'` and `connect-src 'self'` (zero `'wasm-unsafe-eval'` and zero external network connections).
+  - `studio.html` (3D Studio) allows `script-src 'self' 'wasm-unsafe-eval'` strictly for `MeshoptDecoder` WASM geometry decoding and `connect-src 'self' https://generativelanguage.googleapis.com` for optional BYOK Gemini requests.
 
 ## Stack Tecnológico / Tech Stack
 
