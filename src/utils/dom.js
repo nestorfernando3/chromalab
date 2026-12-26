@@ -127,18 +127,60 @@ export function attachDialogLightDismiss(dialog, onClose) {
     };
 }
 
+const TEXT_INPUT_TYPES = new Set([
+    '',
+    'text',
+    'search',
+    'url',
+    'tel',
+    'email',
+    'password',
+    'number',
+    'date',
+    'time',
+    'datetime-local',
+    'month',
+    'week'
+]);
+const RANGE_NAV_KEYS = new Set([
+    'ArrowLeft',
+    'ArrowRight',
+    'ArrowUp',
+    'ArrowDown',
+    'Home',
+    'End',
+    'PageUp',
+    'PageDown'
+]);
+
 /**
  * Return true if keyboard input is targeting an editable control or if any modal <dialog open> is active.
+ * Non-text `<input>` controls (`checkbox`, `radio`, `range`, `color`, `button`, `submit`, `reset`, `file`)
+ * return `false` so global shortcuts and navigation remain active; when `event` is provided, range navigation
+ * keys (`Arrow*`, `Home`, `End`, `PageUp`, `PageDown`) on `input[type="range"]` still return `true`.
  * @param {EventTarget|Element|null} target
+ * @param {KeyboardEvent|Object|null} [event=null]
  * @returns {boolean}
  */
-export function isEditableOrDialogTarget(target) {
+export function isEditableOrDialogTarget(target, event = null) {
     if (typeof document !== 'undefined' && document.querySelector?.('dialog[open]')) {
         return true;
     }
     if (!target) return false;
     const tag = target.tagName ? String(target.tagName).toUpperCase() : '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT') {
+        const attrType =
+            typeof target.getAttribute === 'function' ? target.getAttribute('type') : null;
+        const rawType = attrType !== null && attrType !== undefined ? attrType : target.type;
+        const inputType = String(rawType ?? '')
+            .trim()
+            .toLowerCase();
+        if (TEXT_INPUT_TYPES.has(inputType)) return true;
+        if (inputType === 'range' && event && RANGE_NAV_KEYS.has(event.key)) {
+            return true;
+        }
+    }
     if (target.isContentEditable) return true;
     if (typeof target.getAttribute === 'function') {
         const ce = target.getAttribute('contenteditable');

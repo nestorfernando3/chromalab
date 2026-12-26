@@ -14,6 +14,7 @@ import { LightingSystem } from '../src/lighting.js';
 import { formatPracticeLightRows, buildPracticeSheetMetadata } from '../src/ui/PracticeExporter.js';
 import { LightControls } from '../src/ui/LightControls.js';
 import { SandboxManager } from '../src/ui/SandboxManager.js';
+import { computeRigTelemetry } from '../src/utils/rig-metrics.js';
 
 const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = resolve(ROOT_DIR, 'public');
@@ -674,5 +675,125 @@ describe('W4-08 LightControls & SandboxManager Studio Instruments Ergonomics', (
                 'false'
             );
         });
+    });
+
+    it('resolves live preset light in selectLight() even when passed a stale localized clone, and routes #ctrl-cone/#ctrl-width through lightingSystem', () => {
+        const preset = createStudioPreset();
+        preset.lights[0].freeLight = true;
+        preset.lights[0].coneAngle = 45;
+        const lighting = {
+            ...createMockLighting(),
+            updateLightConeAngle: vi.fn(),
+            updateLightSize: vi.fn()
+        };
+
+        const lc = new LightControls(
+            lighting,
+            () => preset,
+            () => 'en',
+            vi.fn()
+        );
+        // Simulate renderLightSelector receiving shallow localized clones (like localizePreset does)
+        const staleClonePreset = {
+            ...preset,
+            lights: preset.lights.map((l) => ({ ...l }))
+        };
+        lc.renderLightSelector(staleClonePreset, null);
+        lc.selectLight(staleClonePreset.lights[0], { openMobileDrawer: false });
+
+        // Edit intensity and color on the live light
+        const intensitySlider = document.getElementById('ctrl-intensity');
+        intensitySlider.value = '4.6';
+        intensitySlider.dispatchEvent(new Event('input', { bubbles: true }));
+
+        const colorInput = document.getElementById('ctrl-color');
+        colorInput.value = '#11ee99';
+        colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+        // Edit spot cone angle -> routes through updateLightConeAngle so shadows invalidate
+        const coneSlider = document.getElementById('ctrl-cone');
+        expect(coneSlider).not.toBeNull();
+        coneSlider.value = '22';
+        coneSlider.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(lighting.updateLightConeAngle).toHaveBeenCalledWith('key-1', 22);
+        expect(preset.lights[0].coneAngle).toBe(22);
+
+        // Re-select via stale clone object -> controls MUST reflect live 4.6 / #11ee99, NOT stale 2.5 / #ffaa66
+        lc.selectLight(staleClonePreset.lights[0], { openMobileDrawer: false });
+        expect(Number(document.getElementById('ctrl-intensity').value)).toBeCloseTo(4.6, 2);
+        expect(document.getElementById('ctrl-color').value.toLowerCase()).toBe('#11ee99');
+    });
+
+    it('computeRigTelemetry matches Key/Fill polarity for Sandbox plain configs and real THREE.Light instances', () => {
+        const sandboxPresetLights = [
+            {
+                id: 'sb-ambient',
+                type: 'fill',
+                intensity: 1.0,
+                color: '#ffffff',
+                position: { x: 0, y: 3, z: 2 }
+            },
+            {
+                id: 'free-spot-1',
+                type: 'key',
+                freeLightType: 'spot',
+                intensity: 2.5,
+                color: '#ffffff',
+                position: { x: 1.5, y: 3, z: 1.5 }
+            }
+        ];
+
+        const threeLights = sandboxPresetLights.map((cfg) => {
+            const light =
+                cfg.type === 'key'
+                    ? new THREE.SpotLight(cfg.color, cfg.intensity, 0, Math.PI / 4, 0.5, 1.5)
+                    : new THREE.PointLight(cfg.color, cfg.intensity, 0, 1.8);
+            light.position.set(cfg.position.x, cfg.position.y, cfg.position.z);
+            light.name = cfg.id;
+            light.userData = { key: cfg.id, type: cfg.type, enabled: true, config: cfg };
+            return light;
+        });
+
+        const fromPreset = computeRigTelemetry(sandboxPresetLights, '#080810');
+        const fromThree = computeRigTelemetry(threeLights, '#080810');
+
+        expect(fromPreset.keyLight.id).toBe('free-spot-1');
+        expect(fromThree.keyLight.id).toBe('free-spot-1');
+        expect(fromPreset.keyToFillRatio).toBeGreaterThan(2);
+        expect(fromPreset.keyToFillRatio).toBe(fromThree.keyToFillRatio);
+    });
+
+    it('SandboxManager.setupSandboxButtons preserves DOM button identity with AbortController and cleans up on destroy()', () => {
+        const preset = { ...createStudioPreset(), isSandbox: true };
+        const lighting = createMockLighting();
+        lighting.addFreeLight.mockReturnValue({
+            id: 'free-spot-1',
+            type: 'key',
+            color: '#ffffff',
+            intensity: 2,
+            position: { x: 1, y: 2, z: 1 }
+        });
+
+        const btn = document.createElement('button');
+        btn.className = 'sandbox-add-btn';
+        btn.dataset.type = 'spot';
+        document.body.appendChild(btn);
+
+        const sm = new SandboxManager(
+            lighting,
+            () => preset,
+            () => 'en',
+            vi.fn()
+        );
+        sm.setupSandboxButtons();
+        sm.setupSandboxButtons(); // Re-bind must NOT clone/replace DOM button or duplicate listener
+
+        expect(document.querySelector('.sandbox-add-btn')).toBe(btn);
+        btn.click();
+        expect(lighting.addFreeLight).toHaveBeenCalledTimes(1);
+
+        sm.destroy();
+        btn.click();
+        expect(lighting.addFreeLight).toHaveBeenCalledTimes(1);
     });
 });

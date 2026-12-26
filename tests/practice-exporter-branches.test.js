@@ -6,6 +6,7 @@ import {
     buildPracticeSheetMetadata,
     sanitizeFilenameSegment
 } from '../src/ui/PracticeExporter.js';
+import { simulateCvdRgb } from '../src/utils/cvd.js';
 import { getAppCopy } from '../src/localization.js';
 import { appEvents } from '../src/utils/events.js';
 
@@ -708,5 +709,70 @@ describe('PracticeExporter — branch coverage & Blob URL lifecycle (W3-03)', ()
             triggerDownload: true
         });
         expect(empty.dataUrl).toBe('');
+    });
+
+    it('caps Retina 2880x1800 snapshots to <=1800x1320, matches simulateCvdRgb LUT output within ±1, and ellipsizes long titles', async () => {
+        const exporter = new PracticeExporter();
+
+        // Capture transformed RGBA pixels from putImageData
+        let capturedPixels = null;
+        const origImpl = document.createElement.getMockImplementation();
+        document.createElement.mockImplementation((tagName, options) => {
+            const el = origImpl(tagName, options);
+            if (String(tagName).toLowerCase() === 'canvas' && el.__ctx) {
+                el.__ctx.putImageData = vi.fn((imgData) => {
+                    capturedPixels = new Uint8ClampedArray(imgData.data);
+                });
+            }
+            return el;
+        });
+
+        await exporter.generateSheet({
+            canvas: makeSourceCanvas(2880, 1800),
+            preset: {
+                id: 'retina',
+                name: { en: 'Very Long Study Title '.repeat(12), es: 'Título '.repeat(20) },
+                category: { en: 'Category '.repeat(10), es: 'Categoría '.repeat(10) }
+            },
+            lights: [
+                {
+                    id: 'long-off',
+                    name: {
+                        en: 'Extremely Long Duplicated Softbox Key Light Copy Copy Copy',
+                        es: 'Luz Principal Duplicada Muy Larga Copia Copia Copia'
+                    },
+                    type: 'key',
+                    color: '#ffaa44',
+                    intensity: 3,
+                    position: { x: 2, y: 3, z: 2 },
+                    enabled: false
+                }
+            ],
+            lang: 'en',
+            cvdMode: 'protanopia',
+            applyCvdOnExport: true,
+            triggerDownload: false
+        });
+
+        // Snapshot canvas capped to <= 1800x1320 while preserving 16:10 aspect ratio
+        const snapshotCanvas = createdCanvases[0];
+        expect(snapshotCanvas.width).toBe(1800);
+        expect(snapshotCanvas.height).toBe(1125);
+
+        // LUT CVD output matches reference simulateCvdRgb(220, 80, 40, 'protanopia') within ±1
+        expect(capturedPixels).not.toBeNull();
+        const ref = simulateCvdRgb(220, 80, 40, 'protanopia');
+        expect(Math.abs(capturedPixels[0] - ref.r)).toBeLessThanOrEqual(1);
+        expect(Math.abs(capturedPixels[1] - ref.g)).toBeLessThanOrEqual(1);
+        expect(Math.abs(capturedPixels[2] - ref.b)).toBeLessThanOrEqual(1);
+
+        // Long header subline & light title ellipsized with '…'
+        const sheet = createdCanvases[createdCanvases.length - 1];
+        const sublineDraw = sheet.__calls.fillText.find((c) => c.y === 64);
+        const lightTitleDraw = sheet.__calls.fillText.find((c) =>
+            c.text.startsWith('Extremely Long')
+        );
+        expect(sublineDraw?.text.endsWith('…')).toBe(true);
+        expect(lightTitleDraw?.text.endsWith('…')).toBe(true);
     });
 });

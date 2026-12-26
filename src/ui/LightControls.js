@@ -83,12 +83,24 @@ export class LightControls {
     // ── Public API ────────────────────────────────────────────────────────────
 
     /** Select a light: updates 3D highlight, panel, and controls */
-    selectLight(light, { openMobileDrawer } = {}) {
-        this.selectedLightId = light.id;
+    selectLight(lightOrId, { openMobileDrawer } = {}) {
+        const preset = this.getCurrentPreset?.();
+        if (!preset || !Array.isArray(preset.lights)) return;
+
+        const lightId = typeof lightOrId === 'string' ? lightOrId : lightOrId?.id;
+        if (!lightId) return;
+
+        // Always resolve the canonical live config so edits never revert to stale localized clones
+        const liveLight =
+            preset.lights.find((l) => l.id === lightId) ||
+            (typeof lightOrId === 'object' ? lightOrId : null);
+        if (!liveLight) return;
+
+        this.selectedLightId = liveLight.id;
 
         // Update visual & ARIA selection in lights list
         document.querySelectorAll('.light-item').forEach((item) => {
-            const isSelected = item.dataset.lightId === light.id;
+            const isSelected = item.dataset.lightId === liveLight.id;
             item.classList.toggle('selected', isSelected);
             const selectBtn = item.querySelector('.light-item-select');
             if (selectBtn) {
@@ -97,9 +109,8 @@ export class LightControls {
         });
 
         // Highlight in 3D scene
-        const preset = this.getCurrentPreset();
         preset.lights.forEach((l) => {
-            this.lightingSystem.highlightLight(l.id, l.id === light.id);
+            this.lightingSystem.highlightLight(l.id, l.id === liveLight.id);
         });
 
         // Show controls panel
@@ -127,8 +138,8 @@ export class LightControls {
             if (controlsPanel) controlsPanel.inert = false;
         }
 
-        this.renderLightControls(light);
-        this.renderLightSelector(preset, light.id);
+        this.renderLightControls(liveLight);
+        this.renderLightSelector(preset, liveLight.id);
         this.onDiagramUpdate?.();
 
         if (shouldSwitchToMobileControls) {
@@ -171,7 +182,8 @@ export class LightControls {
         }
 
         // Keep preset data in sync for diagram updates
-        const lightConfig = this.getCurrentPreset().lights.find((l) => l.id === lightId);
+        const preset = this.getCurrentPreset?.();
+        const lightConfig = preset?.lights?.find?.((l) => l.id === lightId);
         if (lightConfig) {
             lightConfig.position.x = position.x;
             if (position.y != null) lightConfig.position.y = position.y;
@@ -207,7 +219,7 @@ export class LightControls {
             );
 
             btn.addEventListener('click', () =>
-                this.selectLight(light, { openMobileDrawer: false })
+                this.selectLight(light.id, { openMobileDrawer: false })
             );
             container.appendChild(btn);
         });
@@ -398,16 +410,23 @@ export class LightControls {
             this.onDiagramUpdate?.();
         });
 
-        // Spot cone angle
+        // Spot cone angle (routes through LightingCore so on-demand shadows invalidate)
         bindWithValueText(
             'ctrl-cone',
             'cone',
             (angleDeg) => {
-                const light = this.lightingSystem.lightObjects.get(lightId);
-                if (light?.isSpotLight) {
-                    light.angle = (angleDeg * Math.PI) / 180;
-                    if (light.userData.config) light.userData.config.coneAngle = angleDeg;
+                if (typeof this.lightingSystem.updateLightConeAngle === 'function') {
+                    this.lightingSystem.updateLightConeAngle(lightId, angleDeg);
+                } else {
+                    const light = this.lightingSystem.lightObjects?.get(lightId);
+                    if (light?.isSpotLight) {
+                        light.angle = (angleDeg * Math.PI) / 180;
+                        if (light.userData.config) light.userData.config.coneAngle = angleDeg;
+                    }
+                    this.lightingSystem.onChange?.();
                 }
+                const cfg = preset?.lights?.find((l) => l.id === lightId);
+                if (cfg) cfg.coneAngle = angleDeg;
                 appEvents.emit('requestRender');
             },
             0
@@ -415,19 +434,33 @@ export class LightControls {
 
         // RectAreaLight dimensions
         bindWithValueText('ctrl-width', 'width', (v) => {
-            const light = this.lightingSystem.lightObjects.get(lightId);
-            if (light?.isRectAreaLight) {
-                light.width = v;
-                if (light.userData.config) light.userData.config.width = v;
+            if (typeof this.lightingSystem.updateLightSize === 'function') {
+                this.lightingSystem.updateLightSize(lightId, v, undefined);
+            } else {
+                const light = this.lightingSystem.lightObjects?.get(lightId);
+                if (light?.isRectAreaLight) {
+                    light.width = v;
+                    if (light.userData.config) light.userData.config.width = v;
+                }
+                this.lightingSystem.onChange?.();
             }
+            const cfg = preset?.lights?.find((l) => l.id === lightId);
+            if (cfg) cfg.width = v;
             appEvents.emit('requestRender');
         });
         bindWithValueText('ctrl-height', 'height', (v) => {
-            const light = this.lightingSystem.lightObjects.get(lightId);
-            if (light?.isRectAreaLight) {
-                light.height = v;
-                if (light.userData.config) light.userData.config.height = v;
+            if (typeof this.lightingSystem.updateLightSize === 'function') {
+                this.lightingSystem.updateLightSize(lightId, undefined, v);
+            } else {
+                const light = this.lightingSystem.lightObjects?.get(lightId);
+                if (light?.isRectAreaLight) {
+                    light.height = v;
+                    if (light.userData.config) light.userData.config.height = v;
+                }
+                this.lightingSystem.onChange?.();
             }
+            const cfg = preset?.lights?.find((l) => l.id === lightId);
+            if (cfg) cfg.height = v;
             appEvents.emit('requestRender');
         });
 

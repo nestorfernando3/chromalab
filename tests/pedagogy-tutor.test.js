@@ -1740,3 +1740,127 @@ describe('Repo-Wide R1 Non-Exclusivity & Cleanup Verification', () => {
         expect(violations).toEqual([]);
     });
 });
+
+describe('Phase 2 Hardening — AiTutor Split, Offline Reset, Race Guard & Step Filtering', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it('splits online Gemini client into AiTutorGemini.js and breaks static import of PracticeExporter.js', () => {
+        const tutorSrc = readFileSync(resolve(ROOT_DIR, 'src/ui/AiTutor.js'), 'utf8');
+        expect(tutorSrc).not.toMatch(/from\s+['"]\.\/PracticeExporter\.js['"]/);
+        expect(tutorSrc).not.toMatch(/from\s+['"]\.\/AiTutorGemini\.js['"]/);
+        expect(tutorSrc).not.toMatch(/from\s+['"]@google\/genai['"]/);
+        expect(tutorSrc).toMatch(/import\(\s*['"]\.\/AiTutorGemini\.js['"]\s*\)/);
+        expect(existsSync(resolve(ROOT_DIR, 'src/ui/AiTutorGemini.js'))).toBe(true);
+    });
+
+    it('filters system_input, user_input, and thought steps in extractInteractionText and avoids false 5xx matches on plain text numbers', () => {
+        const leaked = extractInteractionText({
+            output_text: '',
+            steps: [
+                { type: 'system_input', content: [{ text: 'SECRET SYSTEM INSTRUCTION' }] },
+                { type: 'user_input', content: [{ text: 'RAW LEARNER PROMPT' }] },
+                { type: 'thought', content: [{ text: 'INTERNAL CHAIN OF THOUGHT' }] },
+                { type: 'model_output', content: [{ text: 'Try softening the fill intensity.' }] }
+            ]
+        });
+        expect(leaked).toBe('Try softening the fill intensity.');
+        expect(leaked).not.toContain('SECRET SYSTEM INSTRUCTION');
+        expect(leaked).not.toContain('RAW LEARNER PROMPT');
+        expect(leaked).not.toContain('INTERNAL CHAIN OF THOUGHT');
+
+        // All non-model steps with empty output_text yields empty string (no prompt echo)
+        expect(
+            extractInteractionText({
+                steps: [
+                    { type: 'system_input', text: 'SYSTEM' },
+                    { type: 'user_input', text: 'USER' }
+                ]
+            })
+        ).toBe('');
+
+        // Plain-text number "500" does not misclassify as 5xx server outage
+        const plainErr = sanitizeTutorError(new Error('Hypothesis limit is 500 chars'), 'en');
+        expect(plainErr).not.toMatch(/5xx server error/i);
+        expect(plainErr).toContain('Hypothesis limit is 500 chars');
+        expect(sanitizeTutorError(new Error('HTTP 503 service down'), 'en')).toMatch(/5xx/i);
+    });
+
+    it('clears lastAiResponse on #btn-tutor-offline & resetForLesson, guards overlapping submit race, and avoids double showModal()', async () => {
+        const { document } = mountTutorDom();
+        const dialog = document.getElementById('tutor-modal');
+        const keyInput = document.getElementById('tutor-api-key');
+        const offlineBtn = document.getElementById('btn-tutor-offline');
+        const outputEl = document.getElementById('tutor-feedback-output');
+        const askBtn = document.getElementById('btn-tutor-ask');
+
+        let resolveFirst;
+        let resolveSecond;
+        let callCount = 0;
+        const clientFactory = vi.fn().mockResolvedValue({
+            interactions: {
+                create: vi.fn((_payload, opts) => {
+                    callCount += 1;
+                    if (callCount === 1) {
+                        return new Promise((resolve, reject) => {
+                            resolveFirst = resolve;
+                            opts?.signal?.addEventListener('abort', () => {
+                                // Intentionally settle slightly later to simulate race
+                                queueMicrotask(() => reject(new Error('Aborted late')));
+                            });
+                        });
+                    }
+                    return new Promise((resolve) => {
+                        resolveSecond = resolve;
+                    });
+                })
+            }
+        });
+
+        const tutor = new AiTutor({
+            getPreset: () => getPreset('hsv'),
+            getLights: () => getPreset('hsv').lights,
+            getLang: () => 'en',
+            clientFactory
+        });
+
+        tutor.open();
+        // Calling open() again while dialog is open must NOT call showModal() a second time
+        expect(dialog.showModal).toHaveBeenCalledTimes(1);
+        tutor.open();
+        expect(dialog.showModal).toHaveBeenCalledTimes(1);
+
+        // Launch Request 1, then immediately launch Request 2 -> stale Request 1 finally must NOT clobber Request 2
+        keyInput.value = 'AIzaSyRaceConditionKey1234567890';
+        const p1 = tutor.submitLiveCritique();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        const p2 = tutor.submitLiveCritique();
+        await p1; // Request 1 settles while Request 2 is still active
+
+        expect(tutor.isLoading).toBe(true);
+        expect(askBtn.disabled).toBe(true);
+
+        resolveSecond({ output_text: 'Second live critique response.' });
+        await p2;
+
+        expect(tutor.isLoading).toBe(false);
+        expect(tutor.lastAiResponse).toBe('Second live critique response.');
+        expect(outputEl.textContent).toContain('Second live critique response.');
+
+        // Clicking #btn-tutor-offline MUST clear lastAiResponse and render local offline self-critique
+        offlineBtn.dispatchEvent({ type: 'click' });
+        expect(tutor.lastAiResponse).toBe('');
+        expect(outputEl.textContent).toMatch(/Offline Self-Critique/i);
+        expect(outputEl.textContent).not.toContain('Second live critique response.');
+
+        // resetForLesson() clears stale live critique when switching lessons
+        tutor.lastAiResponse = 'Old lesson reply';
+        tutor.resetForLesson();
+        expect(tutor.lastAiResponse).toBe('');
+        expect(resolveFirst).toBeDefined();
+    });
+});

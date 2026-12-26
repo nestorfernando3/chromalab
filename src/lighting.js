@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { LightingCore } from './lighting-core.js';
 import { localizeValue } from './runtime.js';
+import { appEvents } from './utils/events.js';
 
 let rectAreaSupportPromise = null;
 let rectAreaInitialized = false;
@@ -248,6 +249,7 @@ export class LightingSystem extends LightingCore {
 
         this.isDragging = true;
         this.draggedLight = light;
+        this._cancelTransitionForLight(light);
         this._dragOriginalPosition = light.position.clone();
 
         this.dragPlane.setFromNormalAndCoplanarPoint(UP_VECTOR, light.position);
@@ -327,6 +329,7 @@ export class LightingSystem extends LightingCore {
                 this.draggedLight.userData.config.position.x = newX;
                 this.draggedLight.userData.config.position.z = newZ;
             }
+            this._aimRectAreaLight(this.draggedLight);
 
             this.updateHelpers();
 
@@ -395,6 +398,7 @@ export class LightingSystem extends LightingCore {
     resetLightPosition(name) {
         const light = this.getLight(name);
         if (light) {
+            this._cancelTransitionForLight(light);
             const pos = light.userData.originalPosition || light.userData.config?.position;
             if (!pos) return;
             light.position.set(pos.x, pos.y, pos.z);
@@ -403,6 +407,7 @@ export class LightingSystem extends LightingCore {
                 light.userData.config.position.y = pos.y;
                 light.userData.config.position.z = pos.z;
             }
+            this._aimRectAreaLight(light);
             this.updateHelpers();
             if (this.onLightDrag) {
                 this.onLightDrag(name, { x: pos.x, y: pos.y, z: pos.z });
@@ -425,7 +430,11 @@ export class LightingSystem extends LightingCore {
                 `${localizeValue(sourceName, 'en')} Copy`
             ),
             type: light.userData.type || 'fill',
-            position: { x: pos.x + 0.5, y: pos.y, z: pos.z + 0.5 },
+            position: {
+                x: MathUtils.clamp(Number((pos.x + 0.5).toFixed(2)), -5, 5),
+                y: MathUtils.clamp(Number(pos.y.toFixed(2)), 0, 6),
+                z: MathUtils.clamp(Number((pos.z + 0.5).toFixed(2)), -5, 5)
+            },
             intensity: light.intensity,
             color: `#${light.color.getHexString()}`,
             coneAngle:
@@ -613,6 +622,7 @@ export class LightingSystem extends LightingCore {
             })
             .catch((err) => {
                 console.error('Failed to load RectAreaLight support:', err);
+                appEvents.emit('rectAreaSupportError', { lightId: light.name, error: err });
             });
         this._lastRectAreaPromise = promise;
         return promise;
@@ -690,8 +700,9 @@ export class LightingSystem extends LightingCore {
     _syncHelperColor(light, color) {
         const helperData = this.helperMap.get(light.name);
         if (helperData) {
+            const arrowsGroup = helperData.group.userData.arrows;
             helperData.group.children.forEach((child) => {
-                if (child.material && !child.userData.arrows && child.material.visible !== false) {
+                if (child !== arrowsGroup && child.material && child.material.visible !== false) {
                     child.material.color?.set(color);
                 }
             });
@@ -704,8 +715,13 @@ export class LightingSystem extends LightingCore {
         this.helpers.forEach((helper) => {
             if (helper.userData.light === light) {
                 if (helper.userData.type === 'helper') {
+                    const arrowsGroup = helper.userData.arrows;
                     helper.children.forEach((child) => {
-                        if (child.material && !child.userData.arrows) {
+                        if (
+                            child !== arrowsGroup &&
+                            child.material &&
+                            child.material.visible !== false
+                        ) {
                             child.material.color?.set(color);
                         }
                     });

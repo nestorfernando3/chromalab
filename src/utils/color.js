@@ -7,6 +7,7 @@ import {
     clamp255,
     normalizeHue,
     KELVIN_STOPS,
+    kelvinToRgb,
     kelvinToHex,
     hslToRgb,
     rgbToHex,
@@ -25,6 +26,7 @@ export {
     clamp255,
     normalizeHue,
     KELVIN_STOPS,
+    kelvinToRgb,
     kelvinToHex,
     hslToRgb,
     rgbToHex,
@@ -382,7 +384,12 @@ export function computeLightRigAngles(lights = []) {
     const maxRadius = 4;
 
     return lights.map((light, index) => {
-        const id = light.id || light.userData?.key || light.name || `light-${index}`;
+        const id =
+            light.userData?.key ||
+            light.userData?.config?.id ||
+            (typeof light.id === 'string' && light.id ? light.id : null) ||
+            light.name ||
+            `light-${index}`;
         const type = light.userData?.type || light.type || 'point';
         const label = light.userData?.displayName || light.name || id;
         const pos = light.position || { x: 0, y: 0, z: 0 };
@@ -428,10 +435,9 @@ export function computeLightRigAngles(lights = []) {
  * @returns {number}
  */
 export function relativeLuminance(r, g, b) {
-    const [rs, gs, bs] = [r, g, b].map((c) => {
-        const v = finiteOrZero(c) / 255;
-        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    });
+    const rs = srgbToLinear(clamp01(finiteOrZero(r) / 255));
+    const gs = srgbToLinear(clamp01(finiteOrZero(g) / 255));
+    const bs = srgbToLinear(clamp01(finiteOrZero(b) / 255));
     return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
 }
 

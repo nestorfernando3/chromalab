@@ -699,13 +699,13 @@ describe('ColorWheelInstrument & renderDiagram — Analogous drag, caching, typo
         expect(preset.baseHue).toBe(190);
         expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
 
-        // Home -> 0°, End -> 355°
+        // Home -> 0°, End -> 359°
         sendKey(document.activeElement, 'Home');
         expect(preset.baseHue).toBe(0);
         expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
 
         sendKey(document.activeElement, 'End');
-        expect(preset.baseHue).toBe(355);
+        expect(preset.baseHue).toBe(359);
         expect(document.activeElement.getAttribute('data-hue-index')).toBe('0');
 
         // Unrelated keys (e.g. Tab) are not hijacked
@@ -1065,10 +1065,16 @@ describe('W4-08 HarmonyControls Ergonomics — syncFromPreset, re-lock sync, foc
         expect(controls.chroma).toBeCloseTo(0.22, 4);
         expect(controls.oklchLightness).toBeCloseTo(0.74, 4);
 
-        // Lesson without defaultColorSpace preserves current manual colorSpace ('oklch')
+        // Lesson without defaultColorSpace resets colorSpace to 'hsl' and resets defaults (fixes Lesson 8 OKLCH leak)
+        controls.angleLocked = false;
+        controls.syncBackdrop = true;
         const presetNoDefault = makePreset({ id: 'rembrandt', baseHue: 40 });
         controls.syncFromPreset(presetNoDefault);
-        expect(controls.colorSpace).toBe('oklch');
+        expect(controls.colorSpace).toBe('hsl');
+        expect(controls.angleLocked).toBe(true);
+        expect(controls.syncBackdrop).toBe(false);
+        expect(controls.chroma).toBeCloseTo(0.16, 4);
+        expect(controls.oklchLightness).toBeCloseTo(0.68, 4);
 
         // Explicit defaultColorSpace: 'hsl' switches back to 'hsl'
         const presetHsl = makePreset({
@@ -1288,9 +1294,10 @@ describe('W4-08 diagram.js Ergonomics — hue label bounds, selected rig brass r
 
         dispatchPointer(svg, 'pointermove', pMove.clientX, pMove.clientY);
         expect(svg.classList.contains('is-dragging')).toBe(true);
-        expect(svg.querySelector('[data-hue-index="0"]').getAttribute('style')).toContain(
-            'grabbing'
-        );
+        const hue0DuringDrag = svg.querySelector('[data-hue-index="0"]');
+        expect(hue0DuringDrag.style.cursor).toBe('grabbing');
+        // Strict CSP style-src 'self': never inject inline style="" attributes on SVG handles
+        expect(hue0DuringDrag.getAttribute('style')).toBeNull();
 
         dispatchPointer(svg, 'pointerup', pMove.clientX, pMove.clientY);
         expect(svg.classList.contains('is-dragging')).toBe(false);
@@ -1361,5 +1368,145 @@ describe('W4-08 diagram.js Ergonomics — hue label bounds, selected rig brass r
         expect(Number(initialRigHandle.getAttribute('aria-valuenow'))).toBe(
             (beforeAngle + 5) % 360
         );
+    });
+
+    it('marks analogous primary handle at index 1 (baseHue), preserves baseHue on unlocked drag, and guards non-primary/right-click/rect caching', () => {
+        const root = document.createElement('div');
+        root.id = 'harmony-controls-content';
+        document.body.appendChild(root);
+
+        const svg = makeSvg();
+        const rectSpy = vi.spyOn(svg, 'getBoundingClientRect');
+        const preset = makePreset({ harmonyType: 'analogous', baseHue: 160 });
+        const lightingSystem = { updateLightColor: vi.fn() };
+
+        let wheel;
+        const controls = new HarmonyControls(
+            lightingSystem,
+            null,
+            null,
+            () => preset,
+            () => 'en',
+            () => {
+                wheel.setState({
+                    preset,
+                    lang: 'en',
+                    colorSpace: controls.colorSpace,
+                    locked: controls.angleLocked,
+                    customHues: controls.customHues
+                });
+            }
+        );
+        wheel = new ColorWheelInstrument(svg, {
+            onHueChange: (h) => controls.setBaseHue(h, { apply: true }),
+            onIndividualHueChange: (_idx, _h, hues) => controls.setCustomHues(hues, { apply: true })
+        });
+        controls.syncFromPreset(preset);
+        wheel.setState({ preset, lang: 'en', colorSpace: 'hsl', locked: true });
+
+        // Primary handle on Analogous is index 1 (160°), NOT index 0 (130°)
+        const handle0 = svg.querySelector('[data-hue-index="0"]');
+        const handle1 = svg.querySelector('[data-hue-index="1"]');
+        const handle2 = svg.querySelector('[data-hue-index="2"]');
+        expect(handle0.classList.contains('primary')).toBe(false);
+        expect(handle1.classList.contains('primary')).toBe(true);
+        expect(handle1.getAttribute('aria-label')).toContain('Base hue');
+
+        // Unlocking and nudging handle 2 by 5° must NOT jump baseHue by -30° to 130°
+        controls.setAngleLocked(false);
+        wheel.setState({ locked: false });
+        handle2.dispatchEvent({
+            type: 'keydown',
+            bubbles: true,
+            key: 'ArrowRight',
+            shiftKey: false,
+            altKey: false,
+            target: handle2,
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn()
+        });
+        expect(controls.baseHue).toBe(160);
+        expect(preset.baseHue).toBe(160);
+        expect(controls.customHues).toEqual([130, 160, 195]);
+
+        // Right-click & non-primary touch are ignored
+        const p1 = angleToClient(160);
+        handle1.dispatchEvent({
+            type: 'pointerdown',
+            bubbles: true,
+            pointerType: 'mouse',
+            button: 2,
+            isPrimary: true,
+            pointerId: 5,
+            clientX: p1.clientX,
+            clientY: p1.clientY,
+            target: handle1,
+            preventDefault: vi.fn()
+        });
+        expect(svg.classList.contains('is-dragging')).toBe(false);
+
+        // Pointer drag caches getBoundingClientRect() once on pointerdown (no per-move layout thrashing)
+        rectSpy.mockClear();
+        handle1.dispatchEvent({
+            type: 'pointerdown',
+            bubbles: true,
+            pointerType: 'mouse',
+            button: 0,
+            isPrimary: true,
+            pointerId: 7,
+            clientX: p1.clientX,
+            clientY: p1.clientY,
+            target: handle1,
+            preventDefault: vi.fn()
+        });
+        expect(rectSpy).toHaveBeenCalledTimes(1);
+
+        // Secondary pointerId move/up is ignored while pointerId 7 owns the drag
+        const pOther = angleToClient(300);
+        svg.dispatchEvent({
+            type: 'pointermove',
+            bubbles: true,
+            pointerId: 99,
+            clientX: pOther.clientX,
+            clientY: pOther.clientY,
+            target: svg,
+            preventDefault: vi.fn()
+        });
+        svg.dispatchEvent({
+            type: 'pointerup',
+            bubbles: true,
+            pointerId: 99,
+            clientX: pOther.clientX,
+            clientY: pOther.clientY,
+            target: svg,
+            preventDefault: vi.fn()
+        });
+        expect(svg.classList.contains('is-dragging')).toBe(true);
+        expect(controls.baseHue).toBe(160);
+
+        // Matching pointerId 7 moves smoothly using cached rect (still 1 getBoundingClientRect call)
+        const pTarget = angleToClient(180);
+        svg.dispatchEvent({
+            type: 'pointermove',
+            bubbles: true,
+            pointerId: 7,
+            clientX: pTarget.clientX,
+            clientY: pTarget.clientY,
+            target: svg,
+            preventDefault: vi.fn()
+        });
+        expect(rectSpy).toHaveBeenCalledTimes(1);
+        expect(controls.baseHue).toBe(180);
+
+        svg.dispatchEvent({
+            type: 'pointerup',
+            bubbles: true,
+            pointerId: 7,
+            clientX: pTarget.clientX,
+            clientY: pTarget.clientY,
+            target: svg,
+            preventDefault: vi.fn()
+        });
+        expect(svg.classList.contains('is-dragging')).toBe(false);
     });
 });

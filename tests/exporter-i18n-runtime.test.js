@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import * as domUtils from '../src/utils/dom.js';
+import { appEvents } from '../src/utils/events.js';
+import { computeRigTelemetry } from '../src/utils/rig-metrics.js';
 import * as runtime from '../src/runtime.js';
 import {
     getAppCopy,
@@ -339,13 +341,21 @@ describe('src/utils/dom.js — security hardening & shared helpers', () => {
         }
     });
 
-    it('exports isEditableOrDialogTarget handling inputs, contenteditable, and open dialogs', () => {
+    it('exports isEditableOrDialogTarget handling text vs non-text inputs, range nav keys, contenteditable, and open dialogs', () => {
         expect(typeof domUtils.isEditableOrDialogTarget).toBe('function');
 
         restoreDoc = installMockDocument([]);
 
         const btn = new MockNode('button');
-        const input = new MockNode('input');
+        const input = new MockNode('input'); // missing type -> text input
+        const textInput = new MockNode('input');
+        textInput.setAttribute('type', 'text');
+        const checkbox = new MockNode('input');
+        checkbox.setAttribute('type', 'checkbox');
+        const colorInput = new MockNode('input');
+        colorInput.setAttribute('type', 'color');
+        const rangeInput = new MockNode('input');
+        rangeInput.setAttribute('type', 'range');
         const textarea = new MockNode('textarea');
         const select = new MockNode('select');
         const editable = new MockNode('div');
@@ -356,6 +366,14 @@ describe('src/utils/dom.js — security hardening & shared helpers', () => {
         expect(domUtils.isEditableOrDialogTarget(null)).toBe(false);
         expect(domUtils.isEditableOrDialogTarget(btn)).toBe(false);
         expect(domUtils.isEditableOrDialogTarget(input)).toBe(true);
+        expect(domUtils.isEditableOrDialogTarget(textInput)).toBe(true);
+        expect(domUtils.isEditableOrDialogTarget(checkbox)).toBe(false);
+        expect(domUtils.isEditableOrDialogTarget(colorInput)).toBe(false);
+        expect(domUtils.isEditableOrDialogTarget(rangeInput)).toBe(false);
+        expect(domUtils.isEditableOrDialogTarget(rangeInput, { key: 'ArrowRight' })).toBe(true);
+        expect(domUtils.isEditableOrDialogTarget(rangeInput, { key: 'Home' })).toBe(true);
+        expect(domUtils.isEditableOrDialogTarget(rangeInput, { key: 'w' })).toBe(false);
+        expect(domUtils.isEditableOrDialogTarget(rangeInput, { key: 'm' })).toBe(false);
         expect(domUtils.isEditableOrDialogTarget(textarea)).toBe(true);
         expect(domUtils.isEditableOrDialogTarget(select)).toBe(true);
         expect(domUtils.isEditableOrDialogTarget(editable)).toBe(true);
@@ -364,6 +382,20 @@ describe('src/utils/dom.js — security hardening & shared helpers', () => {
         restoreDoc();
         restoreDoc = installMockDocument([new MockNode('dialog')]);
         expect(domUtils.isEditableOrDialogTarget(btn)).toBe(true);
+    });
+
+    it('appEvents.on ignores duplicate (event, callback) registration so off() detaches cleanly with no leak', () => {
+        const cb = vi.fn();
+        appEvents.on('dupTestEvent', cb);
+        appEvents.on('dupTestEvent', cb);
+
+        appEvents.emit('dupTestEvent', 42);
+        expect(cb).toHaveBeenCalledTimes(1);
+        expect(cb).toHaveBeenCalledWith(42);
+
+        appEvents.off('dupTestEvent', cb);
+        appEvents.emit('dupTestEvent', 99);
+        expect(cb).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -735,7 +767,26 @@ describe('src/ui/PracticeExporter.js — i18n, rig rigor, CVD diagram, contrast 
         expect(metaEs.lessonTitle).toBe('Estudio ChromaLab');
         expect(metaEs.backdropColor).toBe('#1A2030');
         expect(metaEs.backdropOklchCss).toMatch(/^oklch\(/);
-        expect(metaEs.keyToFillRatio).toBe(2);
+        const expectedRatio = computeRigTelemetry(
+            [
+                {
+                    id: 'k',
+                    type: 'key',
+                    color: '#ffaa00',
+                    intensity: 3,
+                    position: { x: 2, y: 3, z: 2 }
+                },
+                {
+                    id: 'f',
+                    type: 'fill',
+                    color: '#0088ff',
+                    intensity: 1.5,
+                    position: { x: -2, y: 2, z: 2 }
+                }
+            ],
+            '#1a2030'
+        ).keyToFillRatio;
+        expect(metaEs.keyToFillRatio).toBe(expectedRatio);
         expect(metaEs.overflowCount).toBe(0);
 
         const singleMeta = buildPracticeSheetMetadata({
@@ -896,8 +947,12 @@ describe('src/ui/PracticeExporter.js — i18n, rig rigor, CVD diagram, contrast 
             const enSheet = createdCanvases[createdCanvases.length - 1];
             const enTexts = enSheet.calls.fillText.map((c) => c.text);
             const enJoined = enTexts.join('\n');
+            const expectedEnRatio = computeRigTelemetry(
+                sevenLights.map((l, idx) => ({ ...l, enabled: idx !== 2 })),
+                '#080810'
+            ).keyToFillRatio;
             expect(enJoined).toContain('Vision: Deuteranopia');
-            expect(enJoined).toContain('2:1');
+            expect(enJoined).toContain(`${expectedEnRatio}:1`);
             expect(enJoined).toContain('OFF');
             expect(enJoined).toContain('+2 more');
             expect(enTexts.some((t) => t.endsWith('…'))).toBe(true);

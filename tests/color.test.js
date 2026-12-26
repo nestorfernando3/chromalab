@@ -9,6 +9,7 @@ import {
     clamp255,
     normalizeHue,
     KELVIN_STOPS,
+    kelvinToRgb,
     kelvinToHex,
     hslToRgb,
     rgbToHsl,
@@ -243,24 +244,29 @@ describe('color utilities', () => {
             expect(KELVIN_STOPS.map(([k]) => k)).toEqual([1800, 2700, 4000, 6500, 10000]);
         });
 
-        it('maps exact Kelvin stops, clamps bounds, interpolates midpoints, and handles non-finite inputs', () => {
-            expect(kelvinToHex(1800)).toBe('#ff9e42');
-            expect(kelvinToHex(2700)).toBe('#ffc98a');
-            expect(kelvinToHex(4000)).toBe('#fff1e0');
-            expect(kelvinToHex(6500)).toBe('#c9e0ff');
-            expect(kelvinToHex(10000)).toBe('#a6c8ff');
+        it('maps exact D65-referenced Planckian Kelvin stops, clamps bounds, avoids 5000K flux dip, and handles non-finite inputs', () => {
+            expect(kelvinToHex(1800)).toBe('#ff7e00');
+            expect(kelvinToHex(2700)).toBe('#ffa757');
+            expect(kelvinToHex(4000)).toBe('#ffcea6');
+            expect(kelvinToHex(6500)).toBe('#fffefa');
+            expect(kelvinToHex(10000)).toBe('#cadaff');
 
             // Clamped outside [1800, 10000]
-            expect(kelvinToHex(900)).toBe('#ff9e42');
-            expect(kelvinToHex(20000)).toBe('#a6c8ff');
+            expect(kelvinToHex(900)).toBe('#ff7e00');
+            expect(kelvinToHex(20000)).toBe('#cadaff');
 
-            // Midpoint interpolation between 2700K and 4000K (3350K)
-            expect(kelvinToHex(3350)).toBe('#ffddb5');
+            // Smooth continuous Planckian midpoints (peak-normalized max(R,G,B) === 255)
+            expect(kelvinToHex(3350)).toBe('#ffbc84');
+            expect(kelvinToHex(5000)).toBe('#ffe4ce');
+            for (let k = 1800; k <= 10000; k += 200) {
+                const { r, g, b } = kelvinToRgb(k);
+                expect(Math.max(r, g, b)).toBe(255);
+            }
 
-            // Non-finite falls back to 4000K neutral
-            expect(kelvinToHex(NaN)).toBe('#fff1e0');
-            expect(kelvinToHex(undefined)).toBe('#fff1e0');
-            expect(kelvinToHex(Infinity)).toBe('#fff1e0');
+            // Non-finite falls back to 4000K warm-neutral
+            expect(kelvinToHex(NaN)).toBe('#ffcea6');
+            expect(kelvinToHex(undefined)).toBe('#ffcea6');
+            expect(kelvinToHex(Infinity)).toBe('#ffcea6');
         });
     });
 });
@@ -308,6 +314,7 @@ describe('color-core split (src/utils/color-core.js)', () => {
             'clamp255',
             'normalizeHue',
             'KELVIN_STOPS',
+            'kelvinToRgb',
             'kelvinToHex',
             'hslToRgb',
             'rgbToHex',
@@ -321,7 +328,8 @@ describe('color-core split (src/utils/color-core.js)', () => {
             expect(colorFull[name]).toBe(colorCore[name]);
         }
 
-        expect(colorCore.kelvinToHex(2700)).toBe('#ffc98a');
+        expect(colorCore.kelvinToHex(2700)).toBe('#ffa757');
+        expect(colorCore.kelvinToRgb(6500)).toEqual({ r: 255, g: 254, b: 250 });
         expect(colorCore.getHarmonyColors(0, 'complementary')).toHaveLength(2);
         expect(colorCore.getHarmonyHues(30, 'triadic')).toEqual([30, 150, 270]);
     });

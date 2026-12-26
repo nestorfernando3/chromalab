@@ -261,7 +261,9 @@ const COPY = {
         },
         toast: {
             modelOfflineError:
-                'Sin conexión: este modelo 3D aún no está en caché. Se mantiene el modelo anterior.'
+                'Sin conexión: este modelo 3D aún no está en caché. Se mantiene el modelo anterior.',
+            softboxOfflineError:
+                'Sin conexión: el módulo de panel Softbox aún no está en caché. Conéctate una vez para activar su iluminación.'
         },
         footer: {
             by: 'Desarrollado por',
@@ -530,7 +532,9 @@ const COPY = {
         },
         toast: {
             modelOfflineError:
-                'Offline: this 3D model is not cached yet. Keeping the previous model.'
+                'Offline: this 3D model is not cached yet. Keeping the previous model.',
+            softboxOfflineError:
+                'Offline: the Softbox panel module is not cached yet. Connect once to enable softbox lighting.'
         },
         footer: {
             by: 'Developed by',

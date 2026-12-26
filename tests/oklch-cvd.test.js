@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
 import {
     clamp01,
     clamp255,
@@ -340,6 +341,25 @@ describe('Harmony hues, OKLCH harmonies, and light rig angles', () => {
                 intensity: 3.1,
                 enabled: true
             });
+
+            // Real THREE.SpotLight has a truthy numeric Object3D.id — userData.key must take precedence
+            const realSpot = new THREE.SpotLight('#ff8844', 2.5);
+            realSpot.name = 'hsv-key';
+            realSpot.position.set(2, 3, -2);
+            realSpot.userData = {
+                key: 'hsv-key',
+                type: 'key',
+                displayName: 'Key Light',
+                enabled: true
+            };
+            expect(typeof realSpot.id).toBe('number');
+            const [realEntry] = computeLightRigAngles([realSpot]);
+            expect(realEntry.id).toBe('hsv-key');
+            expect(realEntry.angleDeg).toBeCloseTo(45, 3);
+
+            // relativeLuminance handles negative/non-finite channels without NaN
+            expect(relativeLuminance(-20, 0, 0)).toBe(0);
+            expect(Number.isFinite(relativeLuminance(-5, NaN, 300))).toBe(true);
         });
     });
 });

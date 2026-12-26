@@ -9,7 +9,7 @@ import {
     SRGBColorSpace
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { createPortraitModel, createEnvironment } from './src/model.js';
+import { createPortraitModel, createEnvironment, setBackdropColor } from './src/model.js';
 import { LightingSystem } from './src/lighting.js';
 import { UI } from './src/ui.js';
 import { appEvents } from './src/utils/events.js';
@@ -77,6 +77,7 @@ export function createStudioRenderController({
 }) {
     let renderRequested = false;
     let rafId = null;
+    let isRendering = false;
     let lastFrameTime = nowFn();
     let isContextLost = false;
     let isHidden = Boolean(doc?.hidden);
@@ -103,7 +104,12 @@ export function createStudioRenderController({
         }
         if (!renderRequested) {
             renderRequested = true;
-            lastFrameTime = nowFn();
+            // Only reset lastFrameTime when waking from idle; never overwrite it
+            // when re-queuing during an active render() frame (avoids subtracting
+            // frame render duration from the next transition dt).
+            if (!isRendering) {
+                lastFrameTime = nowFn();
+            }
             rafId = requestFrame(render);
         }
     }
@@ -121,17 +127,22 @@ export function createStudioRenderController({
         const dt = Math.min(Math.max((now - lastFrameTime) / 1000, 0), 0.1);
         lastFrameTime = now;
 
-        if (lightingSystem.isTransitioning) {
-            lightingSystem.updateTransition(dt);
-            invalidateShadows();
-        }
+        isRendering = true;
+        try {
+            if (lightingSystem.isTransitioning) {
+                lightingSystem.updateTransition(dt);
+                invalidateShadows();
+            }
 
-        controls.update();
-        lightingSystem.updateHelpers();
-        renderer.render(scene, camera);
+            controls.update();
+            lightingSystem.updateHelpers();
+            renderer.render(scene, camera);
 
-        if (lightingSystem.isTransitioning) {
-            requestRenderIfNotRequested();
+            if (lightingSystem.isTransitioning) {
+                requestRenderIfNotRequested();
+            }
+        } finally {
+            isRendering = false;
         }
     }
 
@@ -308,7 +319,12 @@ function initStudioApp() {
     scene.fog = new FogExp2(0x080810, 0.04);
 
     // Camera
-    const camera = new PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    const camera = new PerspectiveCamera(
+        40,
+        window.innerWidth / (window.innerHeight || 1),
+        0.1,
+        100
+    );
     camera.position.set(2.5, 2.2, 5.5);
     camera.lookAt(0, 1.65, 0);
 
@@ -319,7 +335,7 @@ function initStudioApp() {
         alpha: false,
         preserveDrawingBuffer: true
     });
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(window.innerWidth, window.innerHeight || 1);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
@@ -340,6 +356,7 @@ function initStudioApp() {
     controls.target.set(0, 1.65, 0);
     controls.enablePan = false;
     controls.update();
+    controls.saveState();
 
     // Create model and environment
     createPortraitModel(scene);
@@ -360,6 +377,7 @@ function initStudioApp() {
 
     // UI - pass lighting system for drag, harmony, CVD, and practice export updates
     const ui = new UI(lightingSystem, scene, renderer, environment, runtimeConfig);
+    setBackdropColor(scene, environment, ui.activeBackgroundColor);
 
     lightingSystem.onLightDrag = (lightName, position) => {
         ui.onLightDragged(lightName, position);
@@ -369,6 +387,7 @@ function initStudioApp() {
 
     const pwaHandle = wireStudioPwa({ runtime: runtimeConfig });
 
+    renderController.applyResize();
     renderController.requestRender();
 
     if (import.meta.env?.DEV) {

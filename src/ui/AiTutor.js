@@ -1,11 +1,5 @@
-import {
-    computeLightRigAngles,
-    hexToRgb,
-    hexToOklch,
-    hueTemperature,
-    relativeLuminance
-} from '../utils/color.js';
-import { formatPracticeLightRows } from './PracticeExporter.js';
+import { hexToOklch } from '../utils/color.js';
+import { computeRigTelemetry, formatPracticeLightRows } from '../utils/rig-metrics.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage, parseRuntimeConfig } from '../runtime.js';
 import { localizePreset } from '../presets.js';
 import { getAppCopy } from '../localization.js';
@@ -20,19 +14,7 @@ export const SESSION_KEY_STORAGE = 'chromalab_gemini_api_key_session';
 export const DEVICE_KEY_STORAGE = 'chromalab_gemini_api_key_device';
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
-const SUBJECT_TARGET = { x: 0, y: 1.6, z: 0 };
-const REFERENCE_BACKDROP_DISTANCE = 3.0;
-
-const LIGHT_DECAY_BY_TYPE = {
-    key: 1.5,
-    rim: 1.5,
-    back: 1.5,
-    spot: 1.5,
-    fill: 1.8,
-    directional: 0,
-    rect: 2,
-    point: 2
-};
+const EXCLUDED_STEP_TYPES = new Set(['system_input', 'user_input', 'thought', 'thought_summary']);
 
 function safeStorageGet(storage, key) {
     try {
@@ -183,8 +165,11 @@ export function sanitizeTutorError(err, lang = DEFAULT_LANGUAGE) {
         err?.status ?? err?.statusCode ?? err?.response?.status ?? err?.error?.code ?? NaN
     );
     if (!Number.isFinite(status) && !isDynamicImportError) {
-        const match = /\b(400|401|403|429|5\d{2})\b/.exec(rawMessage);
-        if (match) status = Number(match[1]);
+        const match =
+            /(?:(?:http|status|code|error)[^\d]{0,12}|\b)(401|403|429)\b|(?:(?:http|status|code|error)[^\d]{0,12})(400|5\d{2})\b/i.exec(
+                rawMessage
+            );
+        if (match) status = Number(match[1] || match[2]);
     }
 
     let message = '';
@@ -282,59 +267,6 @@ export function getLocalizedCvdLabel(cvdMode, lang = DEFAULT_LANGUAGE) {
     return copy.vision?.[key] || copy.vision?.normal || key;
 }
 
-function angularDeltaDeg(a, b) {
-    const diff = Math.abs((((a - b) % 360) + 360) % 360);
-    return diff > 180 ? 360 - diff : diff;
-}
-
-function getLightDecay(light, rawSource) {
-    const explicitDecay = Number(rawSource?.decay ?? rawSource?.userData?.config?.decay);
-    if (Number.isFinite(explicitDecay) && explicitDecay >= 0) return explicitDecay;
-    const type = String(light?.type || 'point').toLowerCase();
-    return Object.prototype.hasOwnProperty.call(LIGHT_DECAY_BY_TYPE, type)
-        ? LIGHT_DECAY_BY_TYPE[type]
-        : 2;
-}
-
-function distanceToSubject(position) {
-    const x = Number(position?.x) || 0;
-    const y = Number(position?.y) || 0;
-    const z = Number(position?.z) || 0;
-    return Math.hypot(x - SUBJECT_TARGET.x, y - SUBJECT_TARGET.y, z - SUBJECT_TARGET.z);
-}
-
-function computeLightLuminance(hex) {
-    const rgb = hexToRgb(hex);
-    if (!rgb) return 0;
-    return relativeLuminance(rgb.r, rgb.g, rgb.b);
-}
-
-function computeEffectiveIlluminance(hex, intensity, dist, decay) {
-    const safeIntensity = Math.max(0, Number(intensity) || 0);
-    const lum = computeLightLuminance(hex);
-    const attenuation = decay === 0 ? 1 : 1 / Math.pow(Math.max(0.5, dist), decay);
-    return safeIntensity * lum * attenuation;
-}
-
-function computeEffectiveBackdropContrast(hex, intensity, dist, decay, backdropHex) {
-    const bgRgb = hexToRgb(backdropHex);
-    const lampRgb = hexToRgb(hex);
-    if (!bgRgb || !lampRgb) return 1;
-    const bgLum = relativeLuminance(bgRgb.r, bgRgb.g, bgRgb.b);
-    const lampLum = relativeLuminance(lampRgb.r, lampRgb.g, lampRgb.b);
-    const distanceFactor =
-        decay === 0
-            ? 1
-            : Math.min(1, Math.pow(REFERENCE_BACKDROP_DISTANCE / Math.max(0.5, dist), decay));
-    const effectiveLampLum = Math.min(
-        1,
-        Math.max(0, Number(intensity) || 0) * lampLum * distanceFactor
-    );
-    const lighter = Math.max(effectiveLampLum, bgLum);
-    const darker = Math.min(effectiveLampLum, bgLum);
-    return (lighter + 0.05) / (darker + 0.05);
-}
-
 export function buildTutorContext({
     preset = {},
     lights = null,
@@ -346,56 +278,25 @@ export function buildTutorContext({
     const normalizedLang = normalizeLanguage(lang);
     const localized = preset && preset.id ? localizePreset(preset, normalizedLang) : preset || {};
     const sourceLights = Array.isArray(lights) ? lights : localized.lights || [];
-    const rows = formatPracticeLightRows(sourceLights, normalizedLang);
-    const rigAngles = computeLightRigAngles(sourceLights);
     const safeBackdrop = backdropColor || '#080810';
+    const rows = formatPracticeLightRows(sourceLights, normalizedLang);
+    const telemetry = computeRigTelemetry(sourceLights, safeBackdrop);
 
     const enrichedLights = rows.map((row, index) => {
-        const rig = rigAngles[index] || { angleDeg: 0, radiusNorm: 0 };
-        const tempBucket = row.oklch.C < 0.03 ? 'neutral' : hueTemperature(row.hsl.h);
-        const dist = distanceToSubject(row.position);
-        const decay = getLightDecay(row, sourceLights[index]);
-        const effectiveIlluminance = computeEffectiveIlluminance(
-            row.hex,
-            row.intensity,
-            dist,
-            decay
-        );
-        const backdropContrast = computeEffectiveBackdropContrast(
-            row.hex,
-            row.intensity,
-            dist,
-            decay,
-            safeBackdrop
-        );
+        const metricLight = telemetry.lights[index];
         return {
             ...row,
-            angleDeg: Math.round(rig.angleDeg),
-            radiusNorm: Number((rig.radiusNorm || 0).toFixed(2)),
-            distanceToSubject: Number(dist.toFixed(2)),
-            decay,
-            effectiveIlluminance: Number(effectiveIlluminance.toFixed(4)),
-            temperature: tempBucket,
-            backdropContrast: Number(backdropContrast.toFixed(2))
+            angleDeg: metricLight?.angleDeg ?? row.angleDeg ?? 0,
+            radiusNorm: metricLight?.radiusNorm ?? 0,
+            distanceToSubject: metricLight?.distanceToSubject ?? 0,
+            decay: metricLight?.decay ?? 2,
+            effectiveIlluminance: metricLight?.effectiveIlluminance ?? 0,
+            temperature: metricLight?.temperature ?? 'neutral',
+            backdropContrast: metricLight?.backdropContrast ?? 1
         };
     });
 
     const activeLights = enrichedLights.filter((l) => l.enabled !== false);
-    const keyLight = activeLights.find((l) => l.type === 'key') || activeLights[0] || null;
-    const fillLight =
-        activeLights.find((l) => l !== keyLight && l.type === 'fill') ||
-        activeLights.find((l) => l !== keyLight) ||
-        null;
-
-    const keyToFillRatio =
-        keyLight &&
-        fillLight &&
-        fillLight !== keyLight &&
-        fillLight.effectiveIlluminance > 1e-6 &&
-        keyLight.effectiveIlluminance > 0
-            ? Number((keyLight.effectiveIlluminance / fillLight.effectiveIlluminance).toFixed(2))
-            : null;
-
     const lValues = activeLights.map((l) => l.oklch.L);
     const cValues = activeLights.map((l) => l.oklch.C);
     const lightnessSpread =
@@ -404,29 +305,6 @@ export function buildTutorContext({
         cValues.length > 0
             ? Number((cValues.reduce((sum, c) => sum + c, 0) / cValues.length).toFixed(3))
             : 0;
-
-    let warmCount = 0;
-    let coolCount = 0;
-    let neutralCount = 0;
-    for (const light of activeLights) {
-        if (light.temperature === 'warm' || light.temperature === 'neutral-warm') {
-            warmCount++;
-        } else if (light.temperature === 'cool' || light.temperature === 'neutral-cool') {
-            coolCount++;
-        } else {
-            neutralCount++;
-        }
-    }
-
-    const keyFillAngleSep =
-        keyLight && fillLight && fillLight !== keyLight
-            ? Math.round(angularDeltaDeg(keyLight.angleDeg, fillLight.angleDeg))
-            : null;
-
-    const maxBackdropContrast = activeLights.reduce(
-        (max, l) => Math.max(max, l.backdropContrast),
-        1
-    );
 
     const backdropOklch = hexToOklch(safeBackdrop);
     const fallbackTitle = normalizedLang === 'es' ? 'Estudio ChromaLab' : 'ChromaLab Study';
@@ -454,15 +332,15 @@ export function buildTutorContext({
         backdropLightness: Number(backdropOklch.L.toFixed(3)),
         lights: enrichedLights,
         metrics: {
-            enabledCount: activeLights.length,
-            keyToFillRatio,
-            keyFillAngleSep,
-            maxBackdropContrast: Number(maxBackdropContrast.toFixed(2)),
+            enabledCount: telemetry.enabledCount,
+            keyToFillRatio: telemetry.keyToFillRatio,
+            keyFillAngleSep: telemetry.keyFillAngleSep,
+            maxBackdropContrast: telemetry.maxBackdropContrast,
             avgChroma,
             lightnessSpread,
-            warmCount,
-            coolCount,
-            neutralCount
+            warmCount: telemetry.warmCount,
+            coolCount: telemetry.coolCount,
+            neutralCount: telemetry.neutralCount
         },
         hypothesis: sanitizeHypothesis(hypothesis)
     };
@@ -623,9 +501,13 @@ export function extractInteractionText(interaction) {
           : [];
     const chunks = [];
     for (const item of sources) {
+        const itemType = typeof item?.type === 'string' ? item.type.toLowerCase() : '';
+        if (itemType && EXCLUDED_STEP_TYPES.has(itemType)) continue;
         if (typeof item?.text === 'string') chunks.push(item.text);
         if (Array.isArray(item?.content)) {
             for (const part of item.content) {
+                const partType = typeof part?.type === 'string' ? part.type.toLowerCase() : '';
+                if (partType && EXCLUDED_STEP_TYPES.has(partType)) continue;
                 if (typeof part?.text === 'string') chunks.push(part.text);
             }
         }
@@ -674,6 +556,8 @@ function createAbortError(message, code = 'ABORT_ERR') {
     return err;
 }
 
+let cachedExecuteGemini = null;
+
 export async function requestGeminiTutorFeedback({
     apiKey,
     context,
@@ -704,116 +588,61 @@ export async function requestGeminiTutorFeedback({
         throw err;
     }
 
-    const controller = new AbortController();
-    let timedOut = false;
-    let timeoutId = null;
-
-    const onExternalAbort = () => {
-        if (!controller.signal.aborted) {
-            controller.abort(
-                signal?.reason instanceof Error
-                    ? signal.reason
-                    : createAbortError(
-                          normalizedLang === 'es'
-                              ? 'Consulta cancelada.'
-                              : 'Gemini request cancelled.'
-                      )
-            );
-        }
-    };
-
-    if (signal) {
-        if (signal.aborted) {
-            onExternalAbort();
-            throw controller.signal.reason || createAbortError('Request aborted.');
-        }
-        signal.addEventListener('abort', onExternalAbort, { once: true });
+    if (signal?.aborted) {
+        throw signal.reason instanceof Error
+            ? signal.reason
+            : createAbortError(
+                  normalizedLang === 'es' ? 'Consulta cancelada.' : 'Gemini request cancelled.'
+              );
     }
 
-    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-        timeoutId = setTimeout(() => {
-            timedOut = true;
-            controller.abort(
-                createAbortError(
-                    normalizedLang === 'es'
-                        ? 'La consulta a Gemini excedió el tiempo límite.'
-                        : 'Gemini request timed out.',
-                    'TIMEOUT'
-                )
-            );
-        }, timeoutMs);
-    }
+    const normalizedContext =
+        context && context.metrics ? context : buildTutorContext({ ...(context || {}), lang });
+    const { system_instruction, input } = buildGeminiPromptPayload(normalizedContext);
 
-    const abortPromise = new Promise((_resolve, reject) => {
-        const rejectOnAbort = () => {
-            const reason = controller.signal.reason;
-            if (reason instanceof Error) {
-                if (reason.name !== 'AbortError') reason.name = 'AbortError';
-                if (timedOut && !reason.code) reason.code = 'TIMEOUT';
-                reject(reason);
-            } else {
-                reject(
-                    createAbortError(
-                        timedOut ? 'Gemini request timed out.' : 'Gemini request aborted.',
-                        timedOut ? 'TIMEOUT' : 'ABORT_ERR'
-                    )
-                );
+    let executeGeminiTutorRequest = cachedExecuteGemini;
+    if (!executeGeminiTutorRequest) {
+        const modulePromise = import('./AiTutorGemini.js');
+        modulePromise.catch(() => {});
+
+        if (signal) {
+            let onAbort = null;
+            const abortRace = new Promise((_resolve, reject) => {
+                onAbort = () => {
+                    reject(
+                        signal.reason instanceof Error
+                            ? signal.reason
+                            : createAbortError(
+                                  normalizedLang === 'es'
+                                      ? 'Consulta cancelada.'
+                                      : 'Gemini request cancelled.'
+                              )
+                    );
+                };
+                signal.addEventListener('abort', onAbort, { once: true });
+            });
+            abortRace.catch(() => {});
+            try {
+                ({ executeGeminiTutorRequest } = await Promise.race([modulePromise, abortRace]));
+            } finally {
+                if (onAbort) signal.removeEventListener('abort', onAbort);
             }
-        };
-        if (controller.signal.aborted) {
-            rejectOnAbort();
         } else {
-            controller.signal.addEventListener('abort', rejectOnAbort, { once: true });
+            ({ executeGeminiTutorRequest } = await modulePromise);
         }
-    });
-
-    abortPromise.catch(() => {});
-
-    try {
-        const normalizedContext =
-            context && context.metrics ? context : buildTutorContext({ ...(context || {}), lang });
-        const { system_instruction, input } = buildGeminiPromptPayload(normalizedContext);
-
-        let ai;
-        if (typeof clientFactory === 'function') {
-            const clientPromise = Promise.resolve(clientFactory(trimmedKey));
-            clientPromise.catch(() => {});
-            ai = await Promise.race([clientPromise, abortPromise]);
-        } else {
-            const importPromise = import('@google/genai');
-            importPromise.catch(() => {});
-            const { GoogleGenAI } = await Promise.race([importPromise, abortPromise]);
-            ai = new GoogleGenAI({ apiKey: trimmedKey });
-        }
-
-        const createPromise = Promise.resolve(
-            ai.interactions.create(
-                {
-                    model: TUTOR_MODEL,
-                    input,
-                    system_instruction,
-                    store: false
-                },
-                { signal: controller.signal }
-            )
-        );
-        createPromise.catch(() => {});
-        const interaction = await Promise.race([createPromise, abortPromise]);
-
-        const text = extractInteractionText(interaction);
-        return {
-            mode: 'gemini',
-            model: TUTOR_MODEL,
-            text:
-                text ||
-                (normalizedContext.lang === 'es'
-                    ? 'El tutor no devolvió texto. Revisa tu clave o usa el diagnóstico local.'
-                    : 'The tutor returned an empty response. Check your key or use the offline critique.')
-        };
-    } finally {
-        if (timeoutId !== null) clearTimeout(timeoutId);
-        if (signal) signal.removeEventListener('abort', onExternalAbort);
+        cachedExecuteGemini = executeGeminiTutorRequest;
     }
+
+    return executeGeminiTutorRequest({
+        apiKey: trimmedKey,
+        system_instruction,
+        input,
+        lang: normalizedContext.lang,
+        clientFactory,
+        signal,
+        timeoutMs,
+        extractText: extractInteractionText
+    });
 }
 
 export class AiTutor {
@@ -824,6 +653,7 @@ export class AiTutor {
         getCvdMode = () => 'normal',
         getBackdropColor = () => '#080810',
         embedMode = undefined,
+        bindOpenButton = true,
         clientFactory = null,
         timeoutMs = TUTOR_REQUEST_TIMEOUT_MS
     } = {}) {
@@ -833,6 +663,7 @@ export class AiTutor {
         this.getCvdMode = getCvdMode;
         this.getBackdropColor = getBackdropColor;
         this.embedMode = embedMode !== undefined ? Boolean(embedMode) : hasEmbedQueryParam();
+        this._bindOpenButton = bindOpenButton !== false;
         this.clientFactory = clientFactory;
         this.timeoutMs = timeoutMs;
 
@@ -867,6 +698,15 @@ export class AiTutor {
         this.lastError = '';
         this._syncKeyUi();
         this.renderSnapshot();
+    }
+
+    resetForLesson() {
+        this._abortActiveRequest();
+        this.lastAiResponse = '';
+        this.lastError = '';
+        if (this.dialog?.open || this.dialog?.hasAttribute?.('open')) {
+            this.renderSnapshot();
+        }
     }
 
     _abortActiveRequest() {
@@ -1052,7 +892,9 @@ export class AiTutor {
 
         this._ensureKeyUiElements();
 
-        openBtn?.addEventListener('click', () => this.open(), { signal });
+        if (this._bindOpenButton) {
+            openBtn?.addEventListener('click', () => this.open(), { signal });
+        }
         closeBtn?.addEventListener('click', () => this.close(), { signal });
         this.dialog.addEventListener(
             'close',
@@ -1094,6 +936,8 @@ export class AiTutor {
         offlineBtn?.addEventListener(
             'click',
             () => {
+                this._abortActiveRequest();
+                this.lastAiResponse = '';
                 this.lastError = '';
                 this.renderSnapshot();
             },
@@ -1141,7 +985,9 @@ export class AiTutor {
         this.renderSnapshot();
 
         if (typeof this.dialog.showModal === 'function') {
-            this.dialog.showModal();
+            if (!this.dialog.open && !this.dialog.hasAttribute?.('open')) {
+                this.dialog.showModal();
+            }
         } else {
             this.dialog.setAttribute('open', '');
         }
@@ -1332,18 +1178,25 @@ export class AiTutor {
                 signal: controller.signal,
                 timeoutMs: this.timeoutMs
             });
+            if (this._activeAbortController !== controller || controller.signal.aborted) {
+                return;
+            }
             // Persist ONLY after format validation AND successful Gemini validation
             saveTutorKey(rawKey, { remember });
             if (keyInput) keyInput.value = '';
             this.lastAiResponse = res.text;
         } catch (err) {
+            if (this._activeAbortController !== controller) {
+                return;
+            }
             if (!controller._abortedOnClose) {
                 this.lastError = sanitizeTutorError(err, this._resolveLang());
             }
         } finally {
-            if (this._activeAbortController === controller) {
-                this._activeAbortController = null;
+            if (this._activeAbortController !== controller) {
+                return;
             }
+            this._activeAbortController = null;
             this.isLoading = false;
             if (submitBtn) submitBtn.disabled = this.isByokDisabled();
             this._syncKeyUi();

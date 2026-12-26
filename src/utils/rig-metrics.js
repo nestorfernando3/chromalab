@@ -5,12 +5,16 @@
  */
 import {
     computeLightRigAngles,
+    hexToCssOklch,
     hexToHsl,
     hexToOklch,
     hexToRgb,
     hueTemperature,
-    relativeLuminance
+    relativeLuminance,
+    rgbToHex
 } from './color.js';
+import { DEFAULT_LANGUAGE, normalizeLanguage, localizeValue } from '../runtime.js';
+import { getAppCopy, getLightTypeLabel } from '../localization.js';
 
 export const SUBJECT_TARGET = Object.freeze({ x: 0, y: 1.6, z: 0 });
 const REFERENCE_BACKDROP_DISTANCE = 3.0;
@@ -31,32 +35,114 @@ function angularDeltaDeg(a, b) {
     return diff > 180 ? 360 - diff : diff;
 }
 
-function extractLightHex(light) {
-    const rawColor = light?.color;
-    if (typeof rawColor === 'string' && /^#?[0-9a-f]{6}$/i.test(rawColor.trim())) {
-        const clean = rawColor.trim();
-        return clean.startsWith('#') ? clean.toLowerCase() : `#${clean.toLowerCase()}`;
+export function normalizeLightHex(color, fallback = '#ffffff') {
+    if (typeof color === 'string') {
+        const trimmed = color.trim();
+        if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
+        if (/^[0-9a-f]{6}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
     }
-    if (rawColor && typeof rawColor.getHexString === 'function') {
-        return `#${rawColor.getHexString()}`.toLowerCase();
+    if (color && typeof color.getHexString === 'function') {
+        return `#${color.getHexString().toLowerCase()}`;
     }
-    if (typeof rawColor === 'number' && Number.isFinite(rawColor)) {
-        return `#${Math.max(0, Math.min(0xffffff, Math.round(rawColor)))
+    if (typeof color === 'number' && Number.isFinite(color)) {
+        return `#${Math.max(0, Math.min(0xffffff, Math.round(color)))
             .toString(16)
             .padStart(6, '0')}`;
     }
-    return '#ffffff';
+    if (
+        color &&
+        typeof color.r === 'number' &&
+        typeof color.g === 'number' &&
+        typeof color.b === 'number'
+    ) {
+        return rgbToHex(color.r * 255, color.g * 255, color.b * 255).toLowerCase();
+    }
+    return fallback;
+}
+
+function extractLightHex(light) {
+    return normalizeLightHex(light?.color ?? light?.userData?.config?.color, '#ffffff');
 }
 
 function resolveLightType(light) {
-    return String(light?.userData?.type || light?.freeLightType || light?.type || 'point')
+    return String(light?.userData?.type || light?.type || light?.freeLightType || 'point')
         .trim()
         .toLowerCase();
+}
+
+function resolveLightId(light, index, fallbackPrefix = 'light') {
+    return (
+        light?.userData?.key ||
+        light?.userData?.config?.id ||
+        (typeof light?.id === 'string' && light.id ? light.id : null) ||
+        light?.userData?.id ||
+        light?.name ||
+        `${fallbackPrefix}-${index}`
+    );
+}
+
+/**
+ * Pure helper: convert an array of light configs or Three.js lights into
+ * structured HEX / HSL / OKLCH rows suitable for practice sheets, AI Tutor, and unit tests.
+ * @param {Array} lights
+ * @param {string} [lang=DEFAULT_LANGUAGE]
+ */
+export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
+    if (!Array.isArray(lights)) return [];
+    const normalizedLang = normalizeLanguage(lang);
+    const copy = getAppCopy(normalizedLang);
+    const lightFallback =
+        copy.practiceSheet?.lightFallback || (normalizedLang === 'es' ? 'Luz' : 'Light');
+    const rigAngles = computeLightRigAngles(lights);
+
+    return lights.map((light, index) => {
+        const cfg = light?.userData?.config || light || {};
+        const hex = normalizeLightHex(cfg.color ?? light?.color);
+        const hsl = hexToHsl(hex);
+        const oklch = hexToOklch(hex);
+        const oklchCss = hexToCssOklch(hex);
+        const hslCss = `hsl(${Math.round(hsl.h)}deg ${Math.round(hsl.s * 100)}% ${Math.round(hsl.l * 100)}%)`;
+
+        const pos = light?.position || cfg.position || { x: 0, y: 0, z: 0 };
+        const intensity =
+            typeof light?.intensity === 'number' ? light.intensity : Number(cfg.intensity ?? 1);
+        const enabled = resolveLightEnabled(light);
+        const type = resolveLightType(light);
+        const rig = rigAngles[index] || { angleDeg: 0 };
+
+        return {
+            id: resolveLightId(light, index + 1),
+            name:
+                localizeValue(
+                    light?.userData?.displayName || cfg.name || light?.name,
+                    normalizedLang
+                ) || `${lightFallback} ${index + 1}`,
+            role: localizeValue(cfg.role, normalizedLang),
+            type,
+            typeLabel: getLightTypeLabel(normalizedLang, type),
+            hex: hex.toUpperCase(),
+            hsl,
+            hslCss,
+            oklch,
+            oklchCss,
+            intensity: Number(intensity.toFixed(2)),
+            angleDeg: Math.round(rig.angleDeg),
+            position: {
+                x: Number((Number(pos.x) || 0).toFixed(2)),
+                y: Number((Number(pos.y) || 0).toFixed(2)),
+                z: Number((Number(pos.z) || 0).toFixed(2))
+            },
+            enabled
+        };
+    });
 }
 
 function resolveLightEnabled(light) {
     if (light?.userData?.enabled !== undefined) return Boolean(light.userData.enabled);
     if (light?.visible !== undefined) return Boolean(light.visible);
+    if (light?.userData?.config?.enabled !== undefined) {
+        return Boolean(light.userData.config.enabled);
+    }
     return light?.enabled !== false;
 }
 
@@ -152,7 +238,7 @@ export function computeRigTelemetry(lights = [], backdropColor = '#080810') {
         const temperature = oklch.C < 0.03 ? 'neutral' : hueTemperature(hsl.h);
 
         return {
-            id: light?.id || light?.userData?.id || `light-${index}`,
+            id: resolveLightId(light, index),
             type,
             hex: hex.toUpperCase(),
             intensity,

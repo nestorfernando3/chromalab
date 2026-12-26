@@ -1,22 +1,45 @@
+import { clamp01, clamp255, hexToCssOklch, linearToSrgb, srgbToLinear } from '../utils/color.js';
+import { CVD_MATRICES, CVD_MODES } from '../utils/cvd.js';
 import {
-    computeLightRigAngles,
-    hexToHsl,
-    hexToOklch,
-    hexToCssOklch,
-    rgbToHex
-} from '../utils/color.js';
-import { CVD_MODES, simulateCvdRgb } from '../utils/cvd.js';
+    computeRigTelemetry,
+    formatPracticeLightRows,
+    normalizeLightHex
+} from '../utils/rig-metrics.js';
 import { appEvents } from '../utils/events.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage, localizeValue } from '../runtime.js';
 import { getAppCopy, getLightTypeLabel } from '../localization.js';
 
+export { formatPracticeLightRows };
+
 const MAX_DISPLAYED_LIGHTS = 5;
+const MAX_SNAPSHOT_WIDTH = 1800;
+const MAX_SNAPSHOT_HEIGHT = 1320;
 const MAX_AUTHOR_LENGTH = 120;
 const MAX_JUSTIFICATION_LENGTH = 600;
 const CONTROL_AND_BIDI_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g;
 const CONTROL_AND_BIDI_PRESERVE_NL_RE =
     /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g;
 const UNSAFE_SVG_TAGS = new Set(['script', 'foreignobject', 'image', 'iframe', 'object', 'embed']);
+
+const LINEAR_LUT_MAX = 4096;
+let srgbToLinearLut = null;
+let linearToSrgbLut = null;
+
+function ensureCvdLuts() {
+    if (!srgbToLinearLut) {
+        srgbToLinearLut = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            srgbToLinearLut[i] = srgbToLinear(i / 255);
+        }
+    }
+    if (!linearToSrgbLut) {
+        linearToSrgbLut = new Uint8Array(LINEAR_LUT_MAX + 1);
+        for (let i = 0; i <= LINEAR_LUT_MAX; i++) {
+            linearToSrgbLut[i] = clamp255(clamp01(linearToSrgb(i / LINEAR_LUT_MAX)) * 255);
+        }
+    }
+    return { srgbToLinearLut, linearToSrgbLut };
+}
 
 export function sanitizeFilenameSegment(raw, fallback = 'studio', maxLen = 48) {
     const safeMax = Number.isFinite(maxLen) && maxLen > 0 ? Math.floor(maxLen) : 48;
@@ -52,99 +75,6 @@ function sanitizeJustification(raw) {
         .trim();
 }
 
-function normalizeHex(color, fallback = '#ffffff') {
-    if (typeof color === 'string') {
-        const trimmed = color.trim();
-        if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
-        if (/^[0-9a-f]{6}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
-    }
-    if (color && typeof color.getHexString === 'function') {
-        return `#${color.getHexString().toLowerCase()}`;
-    }
-    if (
-        color &&
-        typeof color.r === 'number' &&
-        typeof color.g === 'number' &&
-        typeof color.b === 'number'
-    ) {
-        return rgbToHex(color.r * 255, color.g * 255, color.b * 255).toLowerCase();
-    }
-    return fallback;
-}
-
-/**
- * Pure helper: convert an array of light configs or Three.js lights into
- * structured HEX / HSL / OKLCH rows suitable for practice sheets and unit tests.
- * @param {Array} lights
- * @param {string} lang
- */
-export function formatPracticeLightRows(lights = [], lang = DEFAULT_LANGUAGE) {
-    if (!Array.isArray(lights)) return [];
-    const normalizedLang = normalizeLanguage(lang);
-    const copy = getAppCopy(normalizedLang);
-    const lightFallback =
-        copy.practiceSheet?.lightFallback || (normalizedLang === 'es' ? 'Luz' : 'Light');
-    const rigAngles = computeLightRigAngles(lights);
-
-    return lights.map((light, index) => {
-        const cfg = light.userData?.config || light;
-        const hex = normalizeHex(cfg.color ?? light.color);
-        const hsl = hexToHsl(hex);
-        const oklch = hexToOklch(hex);
-        const oklchCss = hexToCssOklch(hex);
-        const hslCss = `hsl(${Math.round(hsl.h)}deg ${Math.round(hsl.s * 100)}% ${Math.round(hsl.l * 100)}%)`;
-
-        const pos = light.position || cfg.position || { x: 0, y: 0, z: 0 };
-        const intensity =
-            typeof light.intensity === 'number' ? light.intensity : Number(cfg.intensity ?? 1);
-        const enabled =
-            light.userData?.enabled !== undefined
-                ? Boolean(light.userData.enabled)
-                : light.visible !== undefined
-                  ? Boolean(light.visible)
-                  : cfg.enabled !== false;
-        const type = light.userData?.type || cfg.type || 'point';
-        const rig = rigAngles[index] || { angleDeg: 0 };
-
-        return {
-            id: cfg.id || light.name || `light-${index + 1}`,
-            name:
-                localizeValue(
-                    light.userData?.displayName || cfg.name || light.name,
-                    normalizedLang
-                ) || `${lightFallback} ${index + 1}`,
-            role: localizeValue(cfg.role, normalizedLang),
-            type,
-            typeLabel: getLightTypeLabel(normalizedLang, type),
-            hex: hex.toUpperCase(),
-            hsl,
-            hslCss,
-            oklch,
-            oklchCss,
-            intensity: Number(intensity.toFixed(2)),
-            angleDeg: Math.round(rig.angleDeg),
-            position: {
-                x: Number((Number(pos.x) || 0).toFixed(2)),
-                y: Number((Number(pos.y) || 0).toFixed(2)),
-                z: Number((Number(pos.z) || 0).toFixed(2))
-            },
-            enabled
-        };
-    });
-}
-
-function computeKeyToFillRatio(rows) {
-    const active = rows.filter((r) => r.enabled !== false);
-    if (active.length < 2) return null;
-    const keyLight = active.find((r) => r.type === 'key') || active[0];
-    const fillLight =
-        active.find((r) => r.type === 'fill' && r !== keyLight) ||
-        active.find((r) => r !== keyLight) ||
-        null;
-    if (!keyLight || !fillLight || fillLight.intensity <= 0) return null;
-    return Number((keyLight.intensity / fillLight.intensity).toFixed(2));
-}
-
 /**
  * Pure helper: build normalized metadata for a practice submission sheet.
  */
@@ -173,10 +103,11 @@ export function buildPracticeSheetMetadata({
 
     const sourceLights = Array.isArray(lights) ? lights : preset?.lights || [];
     const rows = formatPracticeLightRows(sourceLights, normalizedLang);
-    const resolvedBackdrop = normalizeHex(
+    const resolvedBackdrop = normalizeLightHex(
         backdropColor ?? preset?.backdropColor ?? preset?.background,
         '#080810'
     );
+    const telemetry = computeRigTelemetry(sourceLights, resolvedBackdrop);
 
     return {
         lang: normalizedLang,
@@ -188,7 +119,7 @@ export function buildPracticeSheetMetadata({
         cvdMode: safeCvd,
         backdropColor: resolvedBackdrop.toUpperCase(),
         backdropOklchCss: hexToCssOklch(resolvedBackdrop),
-        keyToFillRatio: computeKeyToFillRatio(rows),
+        keyToFillRatio: telemetry.keyToFillRatio,
         overflowCount: Math.max(0, rows.length - MAX_DISPLAYED_LIGHTS),
         authorName: sanitizeAuthorName(authorName),
         justification: sanitizeJustification(justification),
@@ -200,8 +131,11 @@ export function buildPracticeSheetMetadata({
 }
 
 function captureCanvasSync(sourceCanvas) {
-    const width = sourceCanvas.width || 1280;
-    const height = sourceCanvas.height || 720;
+    const rawW = sourceCanvas.width || 1280;
+    const rawH = sourceCanvas.height || 720;
+    const scale = Math.min(1, MAX_SNAPSHOT_WIDTH / rawW, MAX_SNAPSHOT_HEIGHT / rawH);
+    const width = Math.max(1, Math.round(rawW * scale));
+    const height = Math.max(1, Math.round(rawH * scale));
     const snap = document.createElement('canvas');
     snap.width = width;
     snap.height = height;
@@ -214,16 +148,46 @@ function captureCanvasSync(sourceCanvas) {
 
 function applyCvdToCanvas(canvas, mode) {
     if (!canvas || !mode || mode === 'normal') return;
+    const m = CVD_MATRICES[mode];
+    if (!m) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     try {
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const data = imgData.data;
+        const { srgbToLinearLut: toLin, linearToSrgbLut: toSrgb } = ensureCvdLuts();
+        const m0 = m[0];
+        const m1 = m[1];
+        const m2 = m[2];
+        const m4 = m[4];
+        const m5 = m[5];
+        const m6 = m[6];
+        const m7 = m[7];
+        const m9 = m[9];
+        const m10 = m[10];
+        const m11 = m[11];
+        const m12 = m[12];
+        const m14 = m[14];
+
         for (let i = 0; i < data.length; i += 4) {
-            const out = simulateCvdRgb(data[i], data[i + 1], data[i + 2], mode);
-            data[i] = out.r;
-            data[i + 1] = out.g;
-            data[i + 2] = out.b;
+            const lr = toLin[data[i]];
+            const lg = toLin[data[i + 1]];
+            const lb = toLin[data[i + 2]];
+
+            let outLr = m0 * lr + m1 * lg + m2 * lb + m4;
+            let outLg = m5 * lr + m6 * lg + m7 * lb + m9;
+            let outLb = m10 * lr + m11 * lg + m12 * lb + m14;
+
+            if (outLr < 0) outLr = 0;
+            else if (outLr > 1) outLr = 1;
+            if (outLg < 0) outLg = 0;
+            else if (outLg > 1) outLg = 1;
+            if (outLb < 0) outLb = 0;
+            else if (outLb > 1) outLb = 1;
+
+            data[i] = toSrgb[(outLr * LINEAR_LUT_MAX + 0.5) | 0];
+            data[i + 1] = toSrgb[(outLg * LINEAR_LUT_MAX + 0.5) | 0];
+            data[i + 2] = toSrgb[(outLb * LINEAR_LUT_MAX + 0.5) | 0];
         }
         ctx.putImageData(imgData, 0, 0);
     } catch {
@@ -497,7 +461,7 @@ function drawPracticeSheet(ctx, { W, H, metadata, renderSnapshot, diagramDrawabl
     ctx.fillStyle = '#a0a0b0';
     ctx.font = '500 15px Inter, system-ui, sans-serif';
     const subline = [metadata.lessonCategory, metadata.lessonTitle].filter(Boolean).join(' · ');
-    ctx.fillText(subline, 40, 64);
+    ctx.fillText(fitTextWithEllipsis(ctx, subline, W - 320), 40, 64);
 
     // Right header timestamp + localized Vision pill
     ctx.textAlign = 'right';
@@ -634,20 +598,12 @@ function drawPracticeSheet(ctx, { W, H, metadata, renderSnapshot, diagramDrawabl
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Name + localized type + Intensity
-        ctx.fillStyle = isOff ? '#9ca3b5' : '#f2f2f5';
-        ctx.font = '600 12.5px Inter, system-ui, sans-serif';
-        ctx.fillText(
-            `${row.name} (${getLightTypeLabel(metadata.lang, row.type)} · I:${row.intensity})`,
-            rightX + 74,
-            rowY + 20
-        );
-
-        // Disabled light OFF badge
+        // Disabled light OFF badge (measure first so title truncates cleanly before badge)
+        let badgeW = 0;
         if (isOff) {
             const badgeText = ps.offBadge;
             ctx.font = '700 10.5px Inter, system-ui, sans-serif';
-            const badgeW = ctx.measureText(badgeText).width + 14;
+            badgeW = ctx.measureText(badgeText).width + 14;
             const badgeX = rightX + rightW - 30 - badgeW;
             drawRoundedRect(ctx, badgeX, rowY + 8, badgeW, 18, 9);
             ctx.fillStyle = 'rgba(196, 30, 58, 0.28)';
@@ -660,6 +616,13 @@ function drawPracticeSheet(ctx, { W, H, metadata, renderSnapshot, diagramDrawabl
             ctx.fillText(badgeText, badgeX + badgeW / 2, rowY + 20.5);
             ctx.textAlign = 'left';
         }
+
+        // Name + localized type + Intensity (ellipsized within row bounds)
+        ctx.fillStyle = isOff ? '#9ca3b5' : '#f2f2f5';
+        ctx.font = '600 12.5px Inter, system-ui, sans-serif';
+        const titleMaxW = rightW - 104 - (isOff ? badgeW + 8 : 0);
+        const titleLine = `${row.name} (${getLightTypeLabel(metadata.lang, row.type)} · I:${row.intensity})`;
+        ctx.fillText(fitTextWithEllipsis(ctx, titleLine, titleMaxW), rightX + 74, rowY + 20);
 
         // HEX / HSL / OKLCH readout
         ctx.fillStyle = '#b4b4c4';

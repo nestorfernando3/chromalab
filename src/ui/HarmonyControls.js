@@ -13,6 +13,12 @@ import { getAppCopy } from '../localization.js';
 const HARMONY_IDS = ['complementary', 'analogous', 'triadic', 'split', 'tetradic', 'monochromatic'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+function getPrimaryHueIndex(harmonyType) {
+    const offsets = getHarmonyHues(0, harmonyType);
+    const idx = offsets.indexOf(0);
+    return idx >= 0 ? idx : 0;
+}
+
 function isDescendantOf(node, ancestor) {
     let cur = node;
     while (cur) {
@@ -77,15 +83,17 @@ export class HarmonyControls {
         this.baseHue = typeof preset.baseHue === 'number' ? preset.baseHue : 200;
         this.saturation = typeof preset.saturation === 'number' ? preset.saturation : 0.7;
         this.lightness = typeof preset.lightness === 'number' ? preset.lightness : 0.5;
-        if (preset.defaultColorSpace === 'oklch' || preset.defaultColorSpace === 'hsl') {
-            this.colorSpace = preset.defaultColorSpace;
-        }
-        if (typeof preset.chroma === 'number' && Number.isFinite(preset.chroma)) {
-            this.chroma = preset.chroma;
-        }
-        if (typeof preset.oklchLightness === 'number' && Number.isFinite(preset.oklchLightness)) {
-            this.oklchLightness = preset.oklchLightness;
-        }
+        this.colorSpace = preset.defaultColorSpace === 'oklch' ? 'oklch' : 'hsl';
+        this.chroma =
+            typeof preset.chroma === 'number' && Number.isFinite(preset.chroma)
+                ? preset.chroma
+                : 0.16;
+        this.oklchLightness =
+            typeof preset.oklchLightness === 'number' && Number.isFinite(preset.oklchLightness)
+                ? preset.oklchLightness
+                : 0.68;
+        this.angleLocked = true;
+        this.syncBackdrop = false;
         this.customHues = null;
         this.render();
     }
@@ -150,7 +158,8 @@ export class HarmonyControls {
         this.customHues =
             Array.isArray(hues) && hues.length > 0 ? hues.map((h) => normalizeHue(h)) : null;
         if (this.customHues && this.customHues.length > 0) {
-            this.baseHue = this.customHues[0];
+            const primaryIdx = getPrimaryHueIndex(this.harmonyType);
+            this.baseHue = this.customHues[primaryIdx] ?? this.customHues[0];
             const preset = this.getCurrentPreset?.();
             if (preset) preset.baseHue = this.baseHue;
         }

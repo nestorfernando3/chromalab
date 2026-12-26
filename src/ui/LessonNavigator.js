@@ -9,8 +9,8 @@ import { getAppCopy } from '../localization.js';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from '../runtime.js';
 import { isOnboardingOpen } from '../onboarding.js';
 
-function isTypingOrModalTarget(target) {
-    return isOnboardingOpen() || isEditableOrDialogTarget(target);
+function isTypingOrModalTarget(target, event = null) {
+    return isOnboardingOpen() || isEditableOrDialogTarget(target, event);
 }
 
 function isSliderRoleTarget(target) {
@@ -181,7 +181,7 @@ export class LessonNavigator {
         document.addEventListener(
             'keydown',
             (e) => {
-                if (isTypingOrModalTarget(e.target)) return;
+                if (isTypingOrModalTarget(e.target, e)) return;
                 if (e.metaKey || e.ctrlKey || e.altKey) return;
 
                 switch (e.key) {

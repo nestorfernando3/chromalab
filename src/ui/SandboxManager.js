@@ -47,36 +47,52 @@ export class SandboxManager {
         this.getCurrentPreset = getCurrentPreset;
         this.getLanguage = getLanguage;
         this.onLightsChanged = onLightsChanged;
+        this._buttonsAbortController = null;
+    }
+
+    destroy() {
+        this._buttonsAbortController?.abort();
+        this._buttonsAbortController = null;
     }
 
     /** Wire up the "Agregar Luz" buttons for sandbox mode */
     setupSandboxButtons() {
-        const preset = this.getCurrentPreset();
+        this._buttonsAbortController?.abort();
+        this._buttonsAbortController = null;
+
+        const preset = this.getCurrentPreset?.();
         if (!preset?.isSandbox) return;
 
-        document.querySelectorAll('.sandbox-add-btn').forEach((btn) => {
-            // Clone to remove stale listeners
-            const newBtn = btn.cloneNode(true);
-            btn.parentNode.replaceChild(newBtn, btn);
+        const AbortControllerCtor =
+            (typeof window !== 'undefined' && window.AbortController) || AbortController;
+        this._buttonsAbortController = new AbortControllerCtor();
+        const { signal } = this._buttonsAbortController;
 
-            newBtn.addEventListener('click', () => {
-                this.addSandboxLight(newBtn.dataset.type);
-            });
+        document.querySelectorAll('.sandbox-add-btn').forEach((btn) => {
+            btn.addEventListener(
+                'click',
+                () => {
+                    this.addSandboxLight(btn.dataset.type);
+                },
+                { signal }
+            );
         });
     }
 
     addSandboxLight(lightType) {
+        const preset = this.getCurrentPreset?.();
+        if (!preset || !Array.isArray(preset.lights)) return;
         const newConfig = this.lightingSystem.addFreeLight(lightType);
-        const preset = this.getCurrentPreset();
         preset.lights.push(newConfig);
         this.onLightsChanged(newConfig);
     }
 
     removeSandboxLight(lightId) {
+        const preset = this.getCurrentPreset?.();
+        if (!preset || !Array.isArray(preset.lights)) return;
         const removed = this.lightingSystem.removeLight(lightId);
         if (!removed) return;
 
-        const preset = this.getCurrentPreset();
         preset.lights = preset.lights.filter((l) => l.id !== lightId);
         this.onLightsChanged(null);
     }
@@ -92,7 +108,8 @@ export class SandboxManager {
         if (!container) return;
 
         clearChildren(container);
-        const preset = this.getCurrentPreset();
+        const preset = this.getCurrentPreset?.();
+        if (!preset || !Array.isArray(preset.lights)) return;
         const copy = getAppCopy(this.getLanguage());
 
         preset.lights.forEach((light) => {

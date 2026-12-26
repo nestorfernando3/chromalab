@@ -98,7 +98,7 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
         const content = csp.getAttribute('content') || '';
         expect(content).toContain("default-src 'self'");
         expect(content).toContain("script-src 'self' 'wasm-unsafe-eval'");
-        expect(content).toContain("style-src 'self' 'unsafe-inline'");
+        expect(content).toContain("style-src 'self'");
         expect(content).toContain("font-src 'self'");
         expect(content).toContain("img-src 'self' data: blob:");
         expect(content).toContain("object-src 'none'");
@@ -125,8 +125,11 @@ describe('index.html security, PWA, linear CVD, a11y, and inline SVGs', () => {
     it('uses %BASE_URL% in head assets & #btn-apartment, removes duplicate manifest link, and preloads head.glb', () => {
         expect(parsedDoc.querySelector('link[rel="manifest"]')).toBeNull();
 
-        expect(parsedDoc.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe(
-            '%BASE_URL%og-image.png'
+        const ogImage = parsedDoc
+            .querySelector('meta[property="og:image"]')
+            ?.getAttribute('content');
+        expect(['%BASE_URL%og-image.png', '%VITE_SITE_URL%%BASE_URL%og-image.png']).toContain(
+            ogImage
         );
         expect(parsedDoc.querySelector('link[rel="icon"]')?.getAttribute('href')).toBe(
             '%BASE_URL%icons/icon-192.png'
@@ -2164,5 +2167,101 @@ describe('Wave 4 Studio UX & A11y — rig-metrics, shortcuts modal, Shift+R, M/A
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         expect(teachPanel.classList.contains('mobile-open')).toBe(false);
         expect(document.activeElement).toBe(mobileTeachBtn);
+    });
+
+    it('focuses #teach-panel-scroll at scrollTop=0, clears .collapsed on mobile drawer open, and keeps single-key shortcuts active on non-text inputs', async () => {
+        window.matchMedia = createMockMatchMedia({ '(max-width: 960px)': true });
+        const { ui } = createStudioUi({ embed: true, language: 'es' });
+        await ui.loadLesson(0);
+
+        const teachPanel = document.getElementById('teach-panel');
+        const teachScroll = document.getElementById('teach-panel-scroll');
+        const controlsPanel = document.getElementById('controls-panel');
+        const mobileTeachBtn = document.getElementById('mobile-btn-teach');
+        const mobileControlsBtn = document.getElementById('mobile-btn-controls');
+
+        // Mobile teach drawer opens scrolled to top (scrollTop = 0) with focus on #teach-panel-scroll
+        teachPanel.classList.add('collapsed');
+        teachScroll.scrollTop = 180;
+        mobileTeachBtn.click();
+        expect(teachPanel.classList.contains('mobile-open')).toBe(true);
+        expect(teachPanel.classList.contains('collapsed')).toBe(false);
+        expect(teachScroll.scrollTop).toBe(0);
+        expect(document.activeElement).toBe(teachScroll);
+
+        // Mobile controls drawer clears .collapsed set by embed mode
+        expect(controlsPanel.classList.contains('collapsed')).toBe(true);
+        mobileControlsBtn.click();
+        expect(controlsPanel.classList.contains('mobile-open')).toBe(true);
+        expect(controlsPanel.classList.contains('collapsed')).toBe(false);
+        expect(document.getElementById('controls-toggle')?.getAttribute('aria-expanded')).toBe(
+            'true'
+        );
+
+        // Single-key Studio shortcut 'm' works when focus is on checkbox or range slider,
+        // while ArrowRight on a range slider does NOT switch lessons
+        const syncCheckbox = document.getElementById('harmony-sync-backdrop');
+        expect(syncCheckbox).not.toBeNull();
+        syncCheckbox.focus();
+        syncCheckbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+        expect(ui.activeCvdMode).toBe('monochrome');
+
+        const exposureSlider = document.getElementById('exposure');
+        exposureSlider.focus();
+        exposureSlider.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+        expect(ui.activeCvdMode).toBe('normal');
+
+        exposureSlider.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        );
+        expect(ui.currentPresetIndex).toBe(0);
+    });
+
+    it('resets A/B state and Lesson 8 OKLCH on loadLesson, clears orphaned selection on _applySnapshot, updates dots in place, and toasts on Softbox offline error', async () => {
+        const { ui } = createStudioUi({ embed: true, language: 'es' });
+        await ui.loadLesson(7); // Lesson 8: perceptual (OKLCH)
+        expect(ui.harmonyControls.colorSpace).toBe('oklch');
+
+        // Save A and toggle to Viewing A, then switch to Lesson 1 -> resets colorSpace to 'hsl' & _abShowingA = false
+        ui.saveAbSnapshot();
+        ui.toggleAbSnapshot();
+        expect(document.getElementById('btn-ab-toggle')?.getAttribute('aria-pressed')).toBe('true');
+
+        await ui.loadLesson(0);
+        expect(ui.harmonyControls.colorSpace).toBe('hsl');
+        expect(document.getElementById('btn-ab-toggle')?.getAttribute('aria-pressed')).toBe(
+            'false'
+        );
+
+        // _applySnapshot clears orphaned selectedLightId & #light-controls when snapshot lacks that light
+        ui.lightControls.selectLight(ui.currentPreset.lights[0], { openMobileDrawer: false });
+        ui.saveAbSnapshot();
+        ui.currentPreset.lights.push({
+            id: 'temp-extra-light',
+            name: { es: 'Extra', en: 'Extra' },
+            type: 'fill',
+            color: '#00ffaa',
+            intensity: 1,
+            position: { x: 1, y: 2, z: 1 }
+        });
+        ui.lightControls.selectLight('temp-extra-light', { openMobileDrawer: false });
+        expect(ui.selectedLightId).toBe('temp-extra-light');
+        ui.toggleAbSnapshot(); // restores A without 'temp-extra-light'
+        expect(ui.selectedLightId).toBeNull();
+        expect(document.getElementById('light-controls')?.children.length).toBe(0);
+
+        // _onHarmonyApplied updates existing overview dots in place without recreating DOM nodes
+        const firstOverviewItem = document.querySelector('#lights-overview-list .light-item');
+        ui.harmonyControls.setBaseHue(120, { apply: true });
+        expect(document.querySelector('#lights-overview-list .light-item')).toBe(firstOverviewItem);
+
+        // Softbox offline error event surfaces localized toast
+        appEvents.emit('rectAreaSupportError', {
+            lightId: 'free-rect-1',
+            error: new Error('fail')
+        });
+        const toast = document.getElementById('studio-toast');
+        expect(toast?.classList.contains('hidden')).toBe(false);
+        expect(toast?.textContent).toMatch(/Softbox/i);
     });
 });

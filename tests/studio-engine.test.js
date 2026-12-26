@@ -11,6 +11,8 @@ import {
     getModelRegistry,
     disposeMaterial,
     disposeObject3D,
+    createEnvironment,
+    disposeEnvironment,
     setBackdropColor,
     resolveAssetUrl,
     createPortraitModel
@@ -1845,5 +1847,265 @@ describe('Wave 4 W4-02 — LightingCore Split, Zero-Alloc Hover Raycast, Studio 
 
         manager.dispose();
         expect(manager._bufferCache.size).toBe(0);
+    });
+});
+
+describe('Phase 2 Hardening — RectAreaLight Aiming, Transition Hygiene, Render dt & Environment', () => {
+    it('aims RectAreaLight toward target on create, updateLightPosition, resetLightPosition, and updateTransition', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const renderer = { domElement: createMockCanvas() };
+        const lighting = new LightingSystem(scene, camera, renderer, {
+            enableDrag: false,
+            showHelpers: false
+        });
+
+        const cfg = lighting.addFreeLight('rect');
+        const rectLight = lighting.getLight(cfg.id);
+        expect(rectLight.isRectAreaLight).toBe(true);
+
+        const getForwardDir = (obj) => {
+            obj.updateMatrixWorld();
+            return new THREE.Vector3(0, 0, -1).applyQuaternion(obj.quaternion).normalize();
+        };
+        const expectedDirTo = (pos) =>
+            new THREE.Vector3(
+                lighting.target.x - pos.x,
+                lighting.target.y - pos.y,
+                lighting.target.z - pos.z
+            ).normalize();
+
+        // Oriented toward target on creation
+        expect(getForwardDir(rectLight).dot(expectedDirTo(rectLight.position))).toBeGreaterThan(
+            0.99
+        );
+
+        // Re-orients when dragged/moved to the rear (-Z)
+        lighting.updateLightPosition(cfg.id, 'x', -2.5);
+        lighting.updateLightPosition(cfg.id, 'z', -2.5);
+        expect(getForwardDir(rectLight).dot(expectedDirTo(rectLight.position))).toBeGreaterThan(
+            0.99
+        );
+
+        // Re-orients on resetLightPosition
+        lighting.resetLightPosition(cfg.id);
+        expect(getForwardDir(rectLight).dot(expectedDirTo(rectLight.position))).toBeGreaterThan(
+            0.99
+        );
+
+        // Re-orients during transitionToPreset / updateTransition
+        lighting.transitionToPreset(
+            {
+                id: 'rect-move',
+                lights: [{ ...cfg, position: { x: 3, y: 2.5, z: -2 } }]
+            },
+            200
+        );
+        lighting.updateTransition(0.1);
+        expect(getForwardDir(rectLight).dot(expectedDirTo(rectLight.position))).toBeGreaterThan(
+            0.99
+        );
+        lighting.dispose();
+    });
+
+    it('keeps fading-out lights visible during transitionToPreset until rawT>=1, syncs reused type/angle/castShadow, and cancels per-light transition on manual edit', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const core = new LightingCore(scene, camera, null, { maxShadowLights: 2 });
+
+        core.loadPreset({
+            id: 'start',
+            lights: [
+                {
+                    id: 'k1',
+                    type: 'key',
+                    color: '#ffffff',
+                    intensity: 3,
+                    coneAngle: 15,
+                    castShadow: false,
+                    position: { x: 2, y: 3, z: 2 }
+                },
+                {
+                    id: 'b1',
+                    type: 'back',
+                    color: '#ffaa44',
+                    intensity: 2,
+                    position: { x: 0, y: 3, z: -2 }
+                }
+            ]
+        });
+
+        // 1) Fade-out contract (Apartment 4A setRigEnabled(false)): stays visible until completion
+        core.transitionToPreset(
+            {
+                id: 'fade-out',
+                lights: [
+                    {
+                        id: 'k1',
+                        type: 'key',
+                        color: '#ffffff',
+                        intensity: 0,
+                        enabled: false,
+                        position: { x: 2, y: 3, z: 2 }
+                    },
+                    {
+                        id: 'b1',
+                        type: 'rim',
+                        color: '#ffaa44',
+                        intensity: 0,
+                        enabled: false,
+                        position: { x: 0, y: 3, z: -2 }
+                    }
+                ]
+            },
+            400
+        );
+
+        const k1 = core.getLight('k1');
+        const b1 = core.getLight('b1');
+        expect(k1.visible).toBe(true);
+        expect(b1.visible).toBe(true);
+        // Reused 'back' matched to 'rim' must sync userData.type -> 'rim'
+        expect(b1.userData.type).toBe('rim');
+        // Reused 'key' must reset angle back to default 45° and enable castShadow within budget
+        expect(k1.angle).toBeCloseTo((45 * Math.PI) / 180, 4);
+        expect(k1.castShadow).toBe(true);
+
+        // Mid-transition: still visible and intensity > 0
+        core.updateTransition(0.2);
+        expect(k1.visible).toBe(true);
+        expect(k1.intensity).toBeGreaterThan(0);
+
+        // End of transition (rawT >= 1): hidden cleanly
+        core.updateTransition(0.25);
+        expect(k1.visible).toBe(false);
+        expect(b1.visible).toBe(false);
+        expect(core.isTransitioning).toBe(false);
+
+        // 2) Manual light edit during transition cancels transition for that light (no overwrite!)
+        core.transitionToPreset(
+            {
+                id: 'back-on',
+                lights: [
+                    {
+                        id: 'k1',
+                        type: 'key',
+                        color: '#ff0000',
+                        intensity: 4,
+                        enabled: true,
+                        position: { x: 2, y: 3, z: 2 }
+                    }
+                ]
+            },
+            400
+        );
+        core.updateLightColor('k1', '#00ff88');
+        core.updateLightIntensity('k1', 1.25);
+        core.updateTransition(0.5);
+        expect(k1.intensity).toBeCloseTo(1.25, 4);
+        expect(`#${k1.color.getHexString()}`).toBe('#00ff88');
+
+        // 3) updateLightConeAngle & updateLightSize update config and trigger onChange() (shadow invalidation)
+        const onChangeSpy = vi.fn();
+        core.onChange = onChangeSpy;
+        core.updateLightConeAngle('k1', 25);
+        expect(k1.angle).toBeCloseTo((25 * Math.PI) / 180, 4);
+        expect(k1.userData.config.coneAngle).toBe(25);
+        expect(onChangeSpy).toHaveBeenCalledTimes(1);
+
+        core.dispose();
+    });
+
+    it('preserves full frame dt across self-rescheduling transitions in createStudioRenderController', () => {
+        let now = 1000;
+        const queued = [];
+        const updateTransition = vi.fn(() => {
+            // Simulate 12ms render time inside frame
+            now += 12;
+        });
+        const lightingSystem = {
+            isTransitioning: true,
+            updateTransition,
+            updateHelpers: vi.fn()
+        };
+        const controls = {
+            update: vi.fn(),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn()
+        };
+        const renderer = {
+            render: vi.fn(),
+            shadowMap: { autoUpdate: true, needsUpdate: false }
+        };
+
+        const ctrl = createStudioRenderController({
+            scene: {},
+            camera: {},
+            renderer,
+            controls,
+            lightingSystem,
+            requestFrame: (cb) => {
+                queued.push(cb);
+                return queued.length;
+            },
+            cancelFrame: vi.fn(),
+            nowFn: () => now
+        });
+
+        ctrl.requestRender(); // seeds lastFrameTime = 1000 from idle
+        const cb1 = queued.shift();
+        // Frame 1 fires at vsync t = 1016.67 (dt = 16.67ms); render takes 12ms so wall clock reaches 1028.67
+        cb1(1016.67);
+        expect(updateTransition).toHaveBeenLastCalledWith(expect.closeTo(0.01667, 4));
+
+        // Frame 2 fires at next vsync t = 1033.34 — dt must be 16.67ms (1033.34 - 1016.67), NOT 4.67ms!
+        const cb2 = queued.shift();
+        cb2(1033.34);
+        expect(updateTransition).toHaveBeenLastCalledWith(expect.closeTo(0.01667, 4));
+
+        ctrl.dispose();
+    });
+
+    it('boots with darkroom #080810 environment, supports disposeEnvironment, clamps duplicateLight, and wires saveState/applyResize in main.js', () => {
+        const scene = new THREE.Scene();
+        const env = createEnvironment(scene);
+        expect(`#${env.backdrop.material.color.getHexString()}`).toBe('#080810');
+        expect(`#${env.ground.material.color.getHexString()}`).toBe('#080810');
+
+        const bgDispose = vi.spyOn(env.backdrop.geometry, 'dispose');
+        const groundDispose = vi.spyOn(env.ground.geometry, 'dispose');
+        disposeEnvironment(scene, env);
+        expect(bgDispose).toHaveBeenCalledTimes(1);
+        expect(groundDispose).toHaveBeenCalledTimes(1);
+
+        // duplicateLight clamps position within [-5, 5]
+        const camera = new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+        const lighting = new LightingSystem(
+            scene,
+            camera,
+            { domElement: createMockCanvas() },
+            {
+                enableDrag: false,
+                showHelpers: false
+            }
+        );
+        lighting.createLight({
+            id: 'edge',
+            name: 'Edge',
+            type: 'fill',
+            color: '#ffffff',
+            intensity: 1,
+            position: { x: 4.9, y: 2, z: 4.8 }
+        });
+        const dup = lighting.duplicateLight('edge');
+        expect(dup.position.x).toBe(5);
+        expect(dup.position.z).toBe(5);
+        lighting.dispose();
+
+        // main.js saves OrbitControls target0 and runs applyResize + setBackdropColor on boot
+        const mainSrc = readFileSync(resolve(ROOT_DIR, 'main.js'), 'utf8');
+        expect(mainSrc).toContain('controls.saveState()');
+        expect(mainSrc).toContain('renderController.applyResize()');
+        expect(mainSrc).toContain('setBackdropColor(scene, environment, ui.activeBackgroundColor)');
     });
 });

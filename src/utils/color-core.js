@@ -23,16 +23,17 @@ export function normalizeHue(h) {
 }
 
 /**
- * Canonical 5-stop Kelvin-to-sRGB anchor ramp [1800K..10000K] shared by
- * Apartment lighting and Unity Bridge exports.
+ * Canonical 5-stop D65-referenced Planckian Kelvin-to-sRGB anchor ramp [1800K..10000K]
+ * shared by Apartment lighting, CSS Kelvin tracks, and Unity Bridge exports.
+ * Peak-normalized (`max(R, G, B) = 255`) so intermediate temperatures avoid flux dips.
  * @type {Array<[number, [number, number, number]]>}
  */
 export const KELVIN_STOPS = [
-    [1800, [255, 158, 66]],
-    [2700, [255, 201, 138]],
-    [4000, [255, 241, 224]],
-    [6500, [201, 224, 255]],
-    [10000, [166, 200, 255]]
+    [1800, [255, 126, 0]],
+    [2700, [255, 167, 87]],
+    [4000, [255, 206, 166]],
+    [6500, [255, 254, 250]],
+    [10000, [202, 218, 255]]
 ];
 
 /**
@@ -48,27 +49,47 @@ export function rgbToHex(r, g, b) {
 }
 
 /**
+ * Convert correlated color temperature in Kelvin to peak-normalized sRGB [0..255]
+ * using a D65-referenced Planckian blackbody curve (`max(R, G, B) === 255` across [1800K..10000K];
+ * 6500K ≈ neutral daylight `#fffefa`, non-finite defaults to 4000K).
+ * @param {number} kelvin
+ * @returns {{r:number,g:number,b:number}}
+ */
+export function kelvinToRgb(kelvin) {
+    const num = Number(kelvin);
+    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
+    const t = k / 100;
+
+    let r;
+    let g;
+    let b;
+
+    if (t <= 66) {
+        r = 255;
+        g = 99.4708025861 * Math.log(t) - 161.1195681661;
+        b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+    } else {
+        r = 329.698727446 * Math.pow(t - 60, -0.1332047592);
+        g = 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+        b = 255;
+    }
+
+    return {
+        r: clamp255(r),
+        g: clamp255(g),
+        b: clamp255(b)
+    };
+}
+
+/**
  * Convert correlated color temperature in Kelvin to a 6-digit hex color string,
  * clamping inputs to [1800, 10000] (non-finite defaults to 4000K).
  * @param {number} kelvin
  * @returns {string}
  */
 export function kelvinToHex(kelvin) {
-    const num = Number(kelvin);
-    const k = clamp(Number.isFinite(num) ? num : 4000, 1800, 10000);
-
-    for (let i = 0; i < KELVIN_STOPS.length - 1; i++) {
-        const [k0, c0] = KELVIN_STOPS[i];
-        const [k1, c1] = KELVIN_STOPS[i + 1];
-        if (k <= k1) {
-            const t = (k - k0) / (k1 - k0);
-            const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
-            const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
-            const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
-            return rgbToHex(r, g, b);
-        }
-    }
-    return '#a6c8ff';
+    const { r, g, b } = kelvinToRgb(kelvin);
+    return rgbToHex(r, g, b);
 }
 
 /**

@@ -622,7 +622,7 @@ export function preloadModel(modelId) {
 }
 
 export function createEnvironment(scene) {
-    const defaultColor = 0x737373; // 18% gray
+    const defaultColor = 0x080810; // Match initial Studio darkroom background & UI swatch
     const envRoughness = 0.98;
 
     const cycGeo = new CylinderGeometry(15, 15, 20, 48, 1, true, Math.PI * 0.5, Math.PI);
@@ -654,6 +654,22 @@ export function createEnvironment(scene) {
     scene.add(ambientLight);
 
     return { ground, backdrop, ambientLight };
+}
+
+export function disposeEnvironment(scene, environment) {
+    if (!environment) return;
+    if (environment.backdrop) {
+        scene?.remove?.(environment.backdrop);
+        disposeObject3D(environment.backdrop);
+    }
+    if (environment.ground) {
+        scene?.remove?.(environment.ground);
+        disposeObject3D(environment.ground);
+    }
+    if (environment.ambientLight) {
+        scene?.remove?.(environment.ambientLight);
+        environment.ambientLight.dispose?.();
+    }
 }
 
 export const BACKGROUND_PRESETS = [

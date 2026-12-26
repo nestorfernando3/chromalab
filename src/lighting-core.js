@@ -41,16 +41,81 @@ export class LightingCore {
         this.onChange = null;
     }
 
-    _countShadowCastingLights() {
+    _countShadowCastingLights(excludeLight = null) {
         let count = 0;
         for (const l of this.lights) {
-            if (l.castShadow) count++;
+            if (l !== excludeLight && l.castShadow) count++;
         }
         return count;
     }
 
-    _canCastShadow() {
-        return this._countShadowCastingLights() < this.maxShadowLights;
+    _canCastShadow(excludeLight = null) {
+        return this._countShadowCastingLights(excludeLight) < this.maxShadowLights;
+    }
+
+    _configureShadowForLight(light, type) {
+        const shadowSize =
+            this.shadowSize ??
+            (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
+        light.shadow.mapSize.width = shadowSize;
+        light.shadow.mapSize.height = shadowSize;
+        light.shadow.camera.near = 0.5;
+        light.shadow.camera.far = 20;
+        if (type === 'directional') {
+            light.shadow.camera.left = -4;
+            light.shadow.camera.right = 4;
+            light.shadow.camera.top = 4;
+            light.shadow.camera.bottom = -4;
+            light.shadow.bias = -0.0005;
+        } else {
+            light.shadow.bias = -0.0001;
+            light.shadow.radius = 4;
+        }
+        light.shadow.camera.updateProjectionMatrix?.();
+    }
+
+    _aimRectAreaLight(light) {
+        if (light?.isRectAreaLight && typeof light.lookAt === 'function') {
+            light.lookAt(this.target);
+        }
+    }
+
+    _cancelTransitionForLight(light) {
+        if (!this.isTransitioning || !this._transitionState || !light) return;
+        const remaining = this._transitionState.entries.filter((entry) => entry.light !== light);
+        if (remaining.length === 0) {
+            this.isTransitioning = false;
+            this._transitionState = null;
+        } else {
+            this._transitionState.entries = remaining;
+        }
+    }
+
+    _syncReusedLightProperties(light, cfg) {
+        const type = cfg.type;
+        light.userData.type = type;
+
+        if (light.isSpotLight) {
+            const defaultCone = type === 'rim' || type === 'back' ? 60 : 45;
+            const coneAngleDeg = typeof cfg.coneAngle === 'number' ? cfg.coneAngle : defaultCone;
+            light.angle = (coneAngleDeg * Math.PI) / 180;
+            light.shadow?.camera?.updateProjectionMatrix?.();
+        }
+
+        if (light.isRectAreaLight) {
+            light.width = typeof cfg.width === 'number' ? cfg.width : 2;
+            light.height = typeof cfg.height === 'number' ? cfg.height : 1.5;
+        }
+
+        if (type === 'key' || type === 'directional') {
+            const shouldCastShadow = cfg.castShadow !== false && this._canCastShadow(light);
+            light.castShadow = shouldCastShadow;
+            if (shouldCastShadow && light.shadow) {
+                this._configureShadowForLight(light, type);
+            }
+        } else {
+            light.castShadow = false;
+        }
     }
 
     _createLightObject(type, config) {
@@ -71,15 +136,7 @@ export class LightingCore {
                 const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
                 light.castShadow = shouldCastShadow;
                 if (shouldCastShadow) {
-                    const shadowSize =
-                        this.shadowSize ??
-                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
-                    light.shadow.mapSize.width = shadowSize;
-                    light.shadow.mapSize.height = shadowSize;
-                    light.shadow.camera.near = 0.5;
-                    light.shadow.camera.far = 20;
-                    light.shadow.bias = -0.0001;
-                    light.shadow.radius = 4;
+                    this._configureShadowForLight(light, 'key');
                 }
                 break;
             }
@@ -89,18 +146,7 @@ export class LightingCore {
                 const shouldCastShadow = config.castShadow !== false && this._canCastShadow();
                 light.castShadow = shouldCastShadow;
                 if (shouldCastShadow) {
-                    const shadowSize =
-                        this.shadowSize ??
-                        (typeof window !== 'undefined' && window.innerWidth < 768 ? 1024 : 2048);
-                    light.shadow.mapSize.width = shadowSize;
-                    light.shadow.mapSize.height = shadowSize;
-                    light.shadow.camera.near = 0.5;
-                    light.shadow.camera.far = 20;
-                    light.shadow.camera.left = -4;
-                    light.shadow.camera.right = 4;
-                    light.shadow.camera.top = 4;
-                    light.shadow.camera.bottom = -4;
-                    light.shadow.bias = -0.0005;
+                    this._configureShadowForLight(light, 'directional');
                 }
                 break;
             }
@@ -138,6 +184,7 @@ export class LightingCore {
         const light = this._createLightObject(type, config);
 
         light.position.set(position.x, position.y, position.z);
+        this._aimRectAreaLight(light);
         light.name = key;
         light.userData.type = type;
         light.userData.config = config;
@@ -204,12 +251,13 @@ export class LightingCore {
         if (this.onChange) this.onChange();
     }
 
-    _rekeyLight(oldKey, newKey, config) {
+    _rekeyLight(oldKey, newKey, config, { keepVisible = false } = {}) {
         const light = this.lightObjects.get(oldKey);
         if (!light) return;
         this.lightObjects.delete(oldKey);
         light.name = newKey;
         light.userData.key = newKey;
+        light.userData.type = config.type;
         light.userData.config = config;
         light.userData.displayName = config.name;
         light.userData.originalPosition = {
@@ -217,8 +265,9 @@ export class LightingCore {
             y: config.position.y,
             z: config.position.z
         };
-        light.userData.enabled = config.enabled !== false;
-        light.visible = config.enabled !== false;
+        const enabled = config.enabled !== false;
+        light.userData.enabled = enabled;
+        light.visible = keepVisible ? true : enabled;
         this.lightObjects.set(newKey, light);
 
         this._onRekeyLight(oldKey, newKey);
@@ -243,12 +292,15 @@ export class LightingCore {
         const available = [...this.lights];
         const matchedEntries = [];
 
-        // Pass 1: exact ID match; Pass 2: compatible type match
+        // Pass 1: exact ID + compatible type match; Pass 2: compatible type match
         const targetToOld = new Map();
         targetConfigs.forEach((cfg, idx) => {
             const key =
                 cfg.id || (typeof cfg.name === 'string' ? cfg.name : localizeValue(cfg.name, 'es'));
-            const exactIdx = available.findIndex((l) => l.name === key);
+            const bucket = compatibleBucket(cfg.type);
+            const exactIdx = available.findIndex(
+                (l) => l.name === key && compatibleBucket(l.userData.type) === bucket
+            );
             if (exactIdx !== -1) {
                 targetToOld.set(idx, available.splice(exactIdx, 1)[0]);
             }
@@ -275,22 +327,34 @@ export class LightingCore {
             const existing = targetToOld.get(idx);
 
             if (existing) {
+                const targetEnabled = cfg.enabled !== false;
+                const toIntensity = typeof cfg.intensity === 'number' ? cfg.intensity : 0;
+                const keepVisibleForFadeOut =
+                    !targetEnabled &&
+                    toIntensity <= 0 &&
+                    (existing.visible || existing.intensity > 0);
+
                 if (existing.name !== key) {
-                    this._rekeyLight(existing.name, key, cfg);
+                    this._rekeyLight(existing.name, key, cfg, {
+                        keepVisible: keepVisibleForFadeOut
+                    });
                 } else {
+                    existing.userData.type = cfg.type;
                     existing.userData.config = cfg;
                     existing.userData.displayName = cfg.name;
                     existing.userData.originalPosition = { ...cfg.position };
-                    existing.userData.enabled = cfg.enabled !== false;
-                    existing.visible = cfg.enabled !== false;
+                    existing.userData.enabled = targetEnabled;
+                    existing.visible = keepVisibleForFadeOut ? true : targetEnabled;
                 }
+
+                this._syncReusedLightProperties(existing, cfg);
 
                 matchedEntries.push({
                     light: existing,
                     fromColor: existing.color.clone(),
                     toColor: new Color(cfg.color),
                     fromIntensity: existing.intensity,
-                    toIntensity: cfg.intensity,
+                    toIntensity,
                     fromPosition: existing.position.clone(),
                     toPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
                     targetConfig: cfg
@@ -344,12 +408,19 @@ export class LightingCore {
                 fromIntensity,
                 toIntensity,
                 fromPosition,
-                toPosition
+                toPosition,
+                targetConfig
             } = entry;
             light.color.copy(fromColor).lerp(toColor, eased);
             light.intensity = MathUtils.lerp(fromIntensity, toIntensity, eased);
             light.position.copy(fromPosition).lerp(toPosition, eased);
+            this._aimRectAreaLight(light);
             this._syncHelperColor(light, light.color);
+
+            if (rawT >= 1 && toIntensity <= 0 && targetConfig?.enabled === false) {
+                light.visible = false;
+                light.userData.enabled = false;
+            }
         }
 
         this.updateHelpers();
@@ -373,6 +444,7 @@ export class LightingCore {
     updateLightIntensity(name, intensity) {
         const light = this.getLight(name);
         if (light) {
+            this._cancelTransitionForLight(light);
             light.intensity = intensity;
             if (light.userData.config) {
                 light.userData.config.intensity = intensity;
@@ -384,6 +456,7 @@ export class LightingCore {
     updateLightColor(name, color) {
         const light = this.getLight(name);
         if (light) {
+            this._cancelTransitionForLight(light);
             light.color.set(color);
             if (light.userData.config) {
                 light.userData.config.color = color;
@@ -396,18 +469,58 @@ export class LightingCore {
     updateLightPosition(name, axis, value) {
         const light = this.getLight(name);
         if (light) {
+            this._cancelTransitionForLight(light);
             light.position[axis] = value;
             if (light.userData.config?.position) {
                 light.userData.config.position[axis] = value;
             }
+            this._aimRectAreaLight(light);
             this.updateHelpers();
             if (this.onChange) this.onChange();
         }
     }
 
+    updateLightConeAngle(name, angleDeg) {
+        const light = this.getLight(name);
+        if (!light) return;
+        this._cancelTransitionForLight(light);
+        const num = Number(angleDeg);
+        if (!Number.isFinite(num)) return;
+        const clamped = MathUtils.clamp(num, 5, 90);
+        if (light.isSpotLight) {
+            light.angle = (clamped * Math.PI) / 180;
+            light.shadow?.camera?.updateProjectionMatrix?.();
+        }
+        if (light.userData.config) {
+            light.userData.config.coneAngle = clamped;
+        }
+        if (this.onChange) this.onChange();
+    }
+
+    updateLightSize(name, width, height) {
+        const light = this.getLight(name);
+        if (!light) return;
+        this._cancelTransitionForLight(light);
+        let changed = false;
+        if (width !== undefined && Number.isFinite(Number(width))) {
+            const w = MathUtils.clamp(Number(width), 0.1, 10);
+            if (light.isRectAreaLight) light.width = w;
+            if (light.userData.config) light.userData.config.width = w;
+            changed = true;
+        }
+        if (height !== undefined && Number.isFinite(Number(height))) {
+            const h = MathUtils.clamp(Number(height), 0.1, 10);
+            if (light.isRectAreaLight) light.height = h;
+            if (light.userData.config) light.userData.config.height = h;
+            changed = true;
+        }
+        if (changed && this.onChange) this.onChange();
+    }
+
     toggleLight(name, enabled) {
         const light = this.getLight(name);
         if (light) {
+            this._cancelTransitionForLight(light);
             light.visible = enabled;
             light.userData.enabled = enabled;
             if (light.userData.config) {

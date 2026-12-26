@@ -134,7 +134,10 @@ export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {})
                 if (!focusables.length) return;
                 const first = focusables[0];
                 const last = focusables[focusables.length - 1];
-                if (e.shiftKey && document.activeElement === first) {
+                if (card && !card.contains(document.activeElement)) {
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus();
+                } else if (e.shiftKey && document.activeElement === first) {
                     e.preventDefault();
                     last.focus();
                 } else if (!e.shiftKey && document.activeElement === last) {
@@ -149,7 +152,14 @@ export function setupOnboarding(onStartCallback, { skipAutoStart = false } = {})
     tipClose?.addEventListener(
         'click',
         () => {
-            document.getElementById('floating-tip')?.classList.add('hidden');
+            const tip = document.getElementById('floating-tip');
+            if (!tip) return;
+            if (tip.contains(document.activeElement)) {
+                const fallbackTarget =
+                    document.getElementById('studio-main') || document.getElementById('btn-help');
+                fallbackTarget?.focus?.();
+            }
+            tip.classList.add('hidden');
         },
         { signal }
     );
