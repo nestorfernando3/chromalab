@@ -42,6 +42,7 @@ const APARTMENT_COPY = {
         },
         panels: {
             teachTitle: 'Lecciones de Color',
+            guidedTitle: 'Aventura del Color',
             controlsTitle: 'Zonas y Luces',
             lessonTab: 'Lección',
             controlsTab: 'Zonas y Luces',
@@ -102,6 +103,7 @@ const APARTMENT_COPY = {
                 practicals: 'Solo luces prácticas (silenciar rig)'
             },
             exposureLabel: 'Exposición',
+            beginnerCardTitle: 'Luz del Apartamento',
             lightsHeading: 'Luces del espacio',
             zonesHeading: 'Zonas Prácticas',
             rigHeading: 'Rig de Estudio (Sala)',
@@ -213,6 +215,42 @@ const APARTMENT_COPY = {
                 name: 'Cocina e isla',
                 desc: 'Tira LED bajo alacenas, campana, foco de techo y colgantes sobre isla'
             }
+        },
+        progression: {
+            modeToFull: 'Modo Completo',
+            modeToGuided: 'Modo Guiado',
+            modeToggleAria: 'Cambiar entre Modo Guiado y Modo Completo',
+            resetBtn: 'Reiniciar',
+            resetAria: 'Reiniciar el progreso del recorrido guiado al Nivel 1',
+            stageStepperAria: 'Progresión de niveles de teoría del color',
+            missionTitle: 'Reto del nivel',
+            unlockGuideTitle: 'Controles y valores de este nivel',
+            controlsGuideTitle: 'Qué controlan estas herramientas',
+            nextStageBtn: 'Continuar al siguiente nivel',
+            nextStageNumbered: 'Continuar al Nivel {next}',
+            enterFullBtn: 'Explorar Modo Completo',
+            beginnerPowerAria: 'Encender o apagar las luces del apartamento',
+            beginnerKelvinLabel: 'Temperatura de color (K)',
+            beginnerIntensityLabel: 'Brillo general (%)',
+            warmth2700: '2700K Cálida',
+            warmth4000: '4000K Neutra',
+            warmth6500: '6500K Fría',
+            stageCounter: '{current} / {total}',
+            stagePillLabel: 'Nivel {stage}',
+            stageCompleted: 'Nivel {stage} completado',
+            stageUnlocked: 'Nivel {stage} desbloqueado: {title}',
+            modeChangedGuided: 'Modo Guiado activo: Nivel {stage}',
+            modeChangedFull: 'Modo Completo activo: todos los instrumentos visibles',
+            progressionReset: 'Progreso reiniciado al Nivel 1 con luz neutra 4000K',
+            missionProgress: '{done} / {total}',
+            missionDone: 'Nivel completado',
+            focusViewBtn: 'Ir a vista: {viewpoint}',
+            stageLockedAria: 'Nivel {stage} bloqueado: {title}',
+            stageUnlockedAria: 'Nivel {stage}: {title}',
+            stageCompletedAria: 'Nivel {stage} completado: {title}',
+            valuesLabel: 'Valores',
+            beginnerMixedHint: 'Mezcla',
+            fullModeHint: 'Todos los controles desbloqueados'
         }
     },
     en: {
@@ -256,6 +294,7 @@ const APARTMENT_COPY = {
         },
         panels: {
             teachTitle: 'Color Lessons',
+            guidedTitle: 'Color Journey',
             controlsTitle: 'Zones & Lights',
             lessonTab: 'Lesson',
             controlsTab: 'Zones & Lights',
@@ -316,6 +355,7 @@ const APARTMENT_COPY = {
                 practicals: 'Practical lights only (mute rig)'
             },
             exposureLabel: 'Exposure',
+            beginnerCardTitle: 'Apartment Light',
             lightsHeading: 'Room Lights',
             zonesHeading: 'Practical Zones',
             rigHeading: 'Studio Rig (Living Area)',
@@ -427,6 +467,42 @@ const APARTMENT_COPY = {
                 name: 'Kitchen & Island',
                 desc: 'Under-cabinet LED strip, range hood, ceiling can, and island pendants'
             }
+        },
+        progression: {
+            modeToFull: 'Full Mode',
+            modeToGuided: 'Guided Mode',
+            modeToggleAria: 'Switch between Guided Mode and Full Mode',
+            resetBtn: 'Reset',
+            resetAria: 'Reset guided progression back to Level 1',
+            stageStepperAria: 'Color theory progression stages',
+            missionTitle: 'Level Challenge',
+            unlockGuideTitle: 'Controls & values in this level',
+            controlsGuideTitle: 'What these controls do',
+            nextStageBtn: 'Continue to next level',
+            nextStageNumbered: 'Continue to Level {next}',
+            enterFullBtn: 'Explore Full Mode',
+            beginnerPowerAria: 'Toggle apartment lights on or off',
+            beginnerKelvinLabel: 'Color temperature (K)',
+            beginnerIntensityLabel: 'Master brightness (%)',
+            warmth2700: '2700K Warm',
+            warmth4000: '4000K Neutral',
+            warmth6500: '6500K Cool',
+            stageCounter: '{current} / {total}',
+            stagePillLabel: 'Level {stage}',
+            stageCompleted: 'Level {stage} completed',
+            stageUnlocked: 'Level {stage} unlocked: {title}',
+            modeChangedGuided: 'Guided Mode active: Level {stage}',
+            modeChangedFull: 'Full Mode active: all instruments visible',
+            progressionReset: 'Progression reset to Level 1 with neutral 4000K lighting',
+            missionProgress: '{done} / {total}',
+            missionDone: 'Level complete',
+            focusViewBtn: 'Go to view: {viewpoint}',
+            stageLockedAria: 'Level {stage} locked: {title}',
+            stageUnlockedAria: 'Level {stage}: {title}',
+            stageCompletedAria: 'Level {stage} completed: {title}',
+            valuesLabel: 'Values',
+            beginnerMixedHint: 'Mixed',
+            fullModeHint: 'All controls unlocked'
         }
     }
 };

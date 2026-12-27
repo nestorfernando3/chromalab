@@ -11,6 +11,17 @@ import { MOOD_PRESETS, WARMTH_PRESETS, ZONE_IDS } from './apartment-lighting.js'
 import { APARTMENT } from './config.js';
 import { applyApartmentTranslations, getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
 import { classifyContrastRatio, evaluateApartmentLabCheck } from './lab-check.js';
+import {
+    PROGRESSION_STAGE_COUNT,
+    evaluateStageTasks,
+    getStageCopy,
+    isBeginnerCardVisible,
+    isTierVisible,
+    loadProgressionProgress,
+    resetProgressionProgress,
+    resolveInitialProgressionMode,
+    saveProgressionProgress
+} from './progression.js';
 
 const SNAP_ORDER = ['collapsed', 'half', 'expanded'];
 const ISOLATION_MODES = ['all', 'rig', 'practicals'];
@@ -39,7 +50,8 @@ export class ApartmentUI {
         renderSync = null,
         baseUrl = undefined,
         initialLanguage = 'es',
-        initialLessonId = null
+        initialLessonId = null,
+        initialMode = null
     }) {
         this.lightingController = lightingController;
         this.walkController = walkController;
@@ -54,6 +66,22 @@ export class ApartmentUI {
         this.renderSync = renderSync;
         this._baseUrl = baseUrl;
         this.lang = normalizeLanguage(initialLanguage);
+
+        const savedProgress = loadProgressionProgress();
+        this.progressionMode = resolveInitialProgressionMode({
+            initialMode,
+            search: typeof window !== 'undefined' && window.location ? window.location.search : '',
+            initialLessonId,
+            savedProgress
+        });
+        this.currentStage = savedProgress.currentStage;
+        this.unlockedStage = savedProgress.unlockedStage;
+        this.completedStages = [...savedProgress.completedStages];
+        this.stageTasks = savedProgress.stageTasks;
+        this.lessonChanged = false;
+        this.comparedAB = false;
+        this._announcedCompletedStages = new Set(this.completedStages);
+        this._suppressProgressionEval = false;
 
         this.presetIds = getPresetNames();
         const startId =
@@ -98,6 +126,8 @@ export class ApartmentUI {
         this._syncCvdFilterDefs();
         this._bindLanguageSwitch();
         this._bindHeaderActions();
+        this._bindProgressionControls();
+        this._bindBeginnerLightControls();
         this._bindLessonControls();
         this._bindIsolationControls();
         this._bindViewpointsAndMoods();
@@ -107,11 +137,18 @@ export class ApartmentUI {
         this._bindPanelsAndSheets();
         this._bindTouchControls();
 
-        this.applyLanguage(this.lang);
-        this.selectLessonByIndex(this.currentLessonIndex, { durationMs: 0, announce: false });
-        this.setCvdMode('normal', { announce: false });
-        this.syncControlsFromLighting();
-        this._syncSheetLayout();
+        this._suppressProgressionEval = true;
+        try {
+            this.applyLanguage(this.lang);
+            this.selectLessonByIndex(this.currentLessonIndex, { durationMs: 0, announce: false });
+            this.setCvdMode('normal', { announce: false });
+            this.setProgressionMode(this.progressionMode, { announce: false, save: false });
+            this.syncControlsFromLighting({ fromLightingMutation: false, evaluate: false });
+            this._syncSheetLayout();
+        } finally {
+            this._suppressProgressionEval = false;
+        }
+        this._renderProgressionUI();
     }
 
     _readInitialExposure() {
@@ -139,11 +176,40 @@ export class ApartmentUI {
         this.srAnnouncer = document.getElementById('apt-sr-announcer');
 
         this.teachPanel = document.getElementById('teach-panel');
+        this.teachPanelTitle = document.getElementById('apt-teach-panel-title');
         this.controlsPanel = document.getElementById('controls-panel');
         this.teachSnapBtn = document.getElementById('apt-teach-snap-btn');
         this.controlsSnapBtn = document.getElementById('apt-controls-snap-btn');
         this.teachHandle = document.querySelector('[data-sheet-handle="teach-panel"]');
         this.controlsHandle = document.querySelector('[data-sheet-handle="controls-panel"]');
+
+        this.stageCounter = document.getElementById('apt-stage-counter');
+        this.modeToggleBtn = document.getElementById('apt-mode-toggle');
+        this.progressionResetBtn = document.getElementById('apt-progression-reset');
+        this.guidedSection = document.getElementById('apt-guided-section');
+        this.stagePills = document.getElementById('apt-stage-pills');
+        this.stageCategory = document.getElementById('apt-stage-category');
+        this.stageTitle = document.getElementById('apt-stage-title');
+        this.stageSummary = document.getElementById('apt-stage-summary');
+        this.stageFocusBtn = document.getElementById('apt-stage-focus-btn');
+        this.missionCard = document.getElementById('apt-mission-card');
+        this.missionBadge = document.getElementById('apt-mission-badge');
+        this.missionTasks = document.getElementById('apt-mission-tasks');
+        this.stageNextBtn = document.getElementById('apt-stage-next-btn');
+        this.enterFullBtn = document.getElementById('apt-enter-full-btn');
+        this.teachUnlockList = document.getElementById('apt-teach-unlock-list');
+        this.controlsGuide = document.getElementById('apt-controls-guide');
+        this.controlsUnlockList = document.getElementById('apt-controls-unlock-list');
+
+        this.beginnerLightCard = document.getElementById('apt-beginner-light-card');
+        this.beginnerPowerWrap = document.getElementById('apt-beginner-power-wrap');
+        this.beginnerPower = document.getElementById('apt-beginner-power');
+        this.beginnerWarmthPills = document.getElementById('apt-beginner-warmth-pills');
+        this.beginnerKelvin = document.getElementById('apt-beginner-kelvin');
+        this.beginnerKelvinVal = document.getElementById('apt-beginner-kelvin-val');
+        this.beginnerIntensityGroup = document.getElementById('apt-beginner-intensity-group');
+        this.beginnerIntensity = document.getElementById('apt-beginner-intensity');
+        this.beginnerIntensityVal = document.getElementById('apt-beginner-intensity-val');
 
         this.lessonCounter = document.getElementById('apt-lesson-counter');
         this.lessonTitle = document.getElementById('apt-lesson-title');
@@ -290,6 +356,734 @@ export class ApartmentUI {
         );
     }
 
+    _saveProgression() {
+        return saveProgressionProgress({
+            version: 1,
+            mode: this.progressionMode,
+            currentStage: this.currentStage,
+            unlockedStage: this.unlockedStage,
+            completedStages: this.completedStages,
+            stageTasks: this.stageTasks
+        });
+    }
+
+    initGuidedBootLighting() {
+        const baselineZones = Object.fromEntries(
+            ZONE_IDS.map((id) => [
+                id,
+                {
+                    enabled: true,
+                    intensity: 1.0,
+                    kelvin: 4000,
+                    color: WARMTH_PRESETS.neutral
+                }
+            ])
+        );
+        if (typeof this.lightingController?.applyState === 'function') {
+            this.lightingController.applyState(
+                {
+                    rigEnabled: false,
+                    syncZonesWithLesson: false,
+                    zones: baselineZones
+                },
+                { durationMs: 0 }
+            );
+        } else {
+            this.lightingController?.setRigEnabled?.(false, { durationMs: 0 });
+            this.lightingController?.setSyncZonesWithLesson?.(false, { durationMs: 0 });
+            for (const id of ZONE_IDS) {
+                this.lightingController?.setZoneEnabled?.(id, true, { durationMs: 0 });
+                this.lightingController?.setZoneIntensity?.(id, 1.0, { durationMs: 0 });
+                this.lightingController?.setZoneTemperature?.(id, 4000, { durationMs: 0 });
+            }
+        }
+        this._syncAfterLightingMutation();
+        this.requestRender();
+    }
+
+    _syncProgressionVisibility() {
+        const isGuided = this.progressionMode === 'guided';
+        const copy = getApartmentCopy(this.lang);
+
+        if (this.modeToggleBtn) {
+            this.modeToggleBtn.textContent = isGuided
+                ? copy.progression.modeToFull
+                : copy.progression.modeToGuided;
+            this.modeToggleBtn.setAttribute('aria-pressed', String(!isGuided));
+            this.modeToggleBtn.classList.toggle('active', !isGuided);
+        }
+        if (this.progressionResetBtn) {
+            this.progressionResetBtn.hidden = !isGuided;
+        }
+        if (this.guidedSection) {
+            this.guidedSection.hidden = !isGuided;
+        }
+        if (this.stageCounter) {
+            this.stageCounter.hidden = !isGuided;
+        }
+        if (this.lessonCounter) {
+            this.lessonCounter.hidden = isGuided;
+        }
+        if (this.controlsGuide) {
+            this.controlsGuide.hidden = !isGuided;
+        }
+
+        const showBeginner = isBeginnerCardVisible({
+            mode: this.progressionMode,
+            currentStage: this.currentStage
+        });
+        const showBeginnerStage2 = showBeginner && this.currentStage >= 2;
+
+        if (this.beginnerLightCard) {
+            this.beginnerLightCard.hidden = !showBeginner;
+        }
+        if (this.beginnerPowerWrap) {
+            this.beginnerPowerWrap.hidden = !showBeginnerStage2;
+        }
+        if (this.beginnerIntensityGroup) {
+            this.beginnerIntensityGroup.hidden = !showBeginnerStage2;
+        }
+
+        const panelTitle = isGuided ? copy.panels.guidedTitle : copy.panels.teachTitle;
+        if (this.teachPanelTitle) {
+            this.teachPanelTitle.textContent = panelTitle;
+        }
+        if (this.teachPanel) {
+            this.teachPanel.setAttribute('aria-label', panelTitle);
+        }
+
+        document
+            .querySelectorAll('#teach-panel [data-unlock-tier], #controls-panel [data-unlock-tier]')
+            .forEach((el) => {
+                const tier = Number(el.dataset.unlockTier);
+                el.hidden = !isTierVisible(tier, {
+                    mode: this.progressionMode,
+                    currentStage: this.currentStage
+                });
+            });
+    }
+
+    setProgressionMode(mode, { announce = true, save = true } = {}) {
+        const nextMode = mode === 'full' ? 'full' : 'guided';
+        this.progressionMode = nextMode;
+        if (save) {
+            this._saveProgression();
+        }
+        this._syncProgressionVisibility();
+        this._renderProgressionUI();
+        if (nextMode === 'guided' && !this._suppressProgressionEval) {
+            this.evaluateProgression({ announce: false });
+        }
+
+        if (announce) {
+            const copy = getApartmentCopy(this.lang);
+            if (nextMode === 'guided') {
+                this.announce(
+                    copy.progression.modeChangedGuided.replace('{stage}', String(this.currentStage))
+                );
+            } else {
+                this.announce(copy.progression.modeChangedFull);
+            }
+        }
+        return nextMode;
+    }
+
+    selectStage(stageNum) {
+        const target = Number(stageNum);
+        if (!Number.isInteger(target) || target < 1 || target > this.unlockedStage) {
+            return false;
+        }
+        this.currentStage = target;
+        this._saveProgression();
+        this._syncProgressionVisibility();
+        this._renderProgressionUI();
+        this.evaluateProgression();
+        return true;
+    }
+
+    advanceToNextStage() {
+        if (
+            this.currentStage >= PROGRESSION_STAGE_COUNT ||
+            this.currentStage >= this.unlockedStage
+        ) {
+            return false;
+        }
+        return this.selectStage(this.currentStage + 1);
+    }
+
+    resetProgression() {
+        const fresh = resetProgressionProgress();
+        this._suppressProgressionEval = true;
+        try {
+            this.progressionMode = 'guided';
+            this.currentStage = fresh.currentStage;
+            this.unlockedStage = fresh.unlockedStage;
+            this.completedStages = [];
+            this.stageTasks = fresh.stageTasks;
+            this._announcedCompletedStages.clear();
+            this.lessonChanged = false;
+            this.comparedAB = false;
+            this._snapshotA = null;
+            this._snapshotB = null;
+            this._showingSnapshotA = false;
+            this._syncCompareButtons();
+
+            this.setCvdMode('normal', { announce: false });
+            this.setIsolationMode('all', { announce: false });
+            this.selectLessonByIndex(0, { durationMs: 0, announce: false });
+            this.lessonChanged = false;
+            this.initGuidedBootLighting();
+        } finally {
+            this._suppressProgressionEval = false;
+        }
+
+        this.setProgressionMode('guided', { announce: false, save: true });
+        this.syncControlsFromLighting({ fromLightingMutation: false, evaluate: false });
+        this.evaluateProgression({ announce: false });
+
+        const copy = getApartmentCopy(this.lang);
+        this.announce(copy.progression.progressionReset);
+        this.requestRender();
+    }
+
+    evaluateProgression({ announce = true } = {}) {
+        if (this._suppressProgressionEval || this.progressionMode !== 'guided') {
+            return null;
+        }
+
+        const state = this.lightingController.getState();
+        const telemetry = this._resolveTelemetry(state);
+        const context = {
+            state,
+            telemetry,
+            activeViewpoint: this._activeViewpoint,
+            cvdMode: this.cvdMode,
+            isolationMode: this.isolationMode,
+            hasSnapshotA: Boolean(this._snapshotA),
+            comparedAB: this.comparedAB,
+            lessonChanged: this.lessonChanged
+        };
+
+        const stageKey = String(this.currentStage);
+        const prevStageTasks = this.stageTasks?.[stageKey] || {};
+        const result = evaluateStageTasks(this.currentStage, context, prevStageTasks, this.lang);
+
+        let dirty = false;
+        for (const task of result.tasks) {
+            if (Boolean(prevStageTasks[task.id]) !== Boolean(result.stageTasksForStage[task.id])) {
+                dirty = true;
+                break;
+            }
+        }
+        if (!this.stageTasks || typeof this.stageTasks !== 'object') {
+            this.stageTasks = {};
+        }
+        this.stageTasks[stageKey] = result.stageTasksForStage;
+
+        if (result.allCompleted) {
+            if (!this.completedStages.includes(this.currentStage)) {
+                this.completedStages = [...this.completedStages, this.currentStage].sort(
+                    (a, b) => a - b
+                );
+                dirty = true;
+            }
+            const nextUnlocked = Math.min(
+                PROGRESSION_STAGE_COUNT,
+                Math.max(this.unlockedStage, this.currentStage + 1)
+            );
+            if (nextUnlocked > this.unlockedStage) {
+                this.unlockedStage = nextUnlocked;
+                dirty = true;
+            }
+        }
+
+        if (dirty) {
+            this._saveProgression();
+        }
+
+        this._renderProgressionUI(result);
+
+        if (result.allCompleted && !this._announcedCompletedStages.has(this.currentStage)) {
+            this._announcedCompletedStages.add(this.currentStage);
+            if (announce) {
+                const copy = getApartmentCopy(this.lang);
+                const completedMsg = copy.progression.stageCompleted.replace(
+                    '{stage}',
+                    String(this.currentStage)
+                );
+                if (this.currentStage < PROGRESSION_STAGE_COUNT) {
+                    const nextStage = this.currentStage + 1;
+                    const nextCopy = getStageCopy(nextStage, this.lang);
+                    const unlockedMsg = copy.progression.stageUnlocked
+                        .replace('{stage}', String(nextStage))
+                        .replace('{title}', nextCopy.title);
+                    this.announce(`${completedMsg}. ${unlockedMsg}`);
+                } else {
+                    this.announce(completedMsg);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    _createLockSvg() {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'apt-svg-icon');
+        svg.setAttribute('width', '16');
+        svg.setAttribute('height', '16');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.75');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('width', '18');
+        rect.setAttribute('height', '11');
+        rect.setAttribute('x', '3');
+        rect.setAttribute('y', '11');
+        rect.setAttribute('rx', '2');
+        rect.setAttribute('ry', '2');
+
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', 'M7 11V7a5 5 0 0 1 10 0v4');
+
+        svg.append(rect, path);
+        return svg;
+    }
+
+    _createTaskStatusSvg(completed) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'apt-mission-task-icon');
+        svg.setAttribute('width', '16');
+        svg.setAttribute('height', '16');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.75');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+
+        const circle = document.createElementNS(ns, 'circle');
+        circle.setAttribute('cx', '12');
+        circle.setAttribute('cy', '12');
+        circle.setAttribute('r', '9');
+        svg.appendChild(circle);
+
+        if (completed) {
+            const check = document.createElementNS(ns, 'path');
+            check.setAttribute('d', 'm9 12 2 2 4-4');
+            svg.appendChild(check);
+        }
+        return svg;
+    }
+
+    _renderUnlockList(listEl, unlockGuides, copy) {
+        if (!listEl) return;
+        clearChildren(listEl);
+        for (const guide of unlockGuides || []) {
+            const li = document.createElement('li');
+            li.className = 'apt-unlock-item';
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'apt-unlock-item-name';
+            nameEl.textContent = guide.control;
+
+            const descEl = document.createElement('span');
+            descEl.className = 'apt-unlock-item-desc';
+            descEl.textContent = guide.description;
+
+            const rangeEl = document.createElement('span');
+            rangeEl.className = 'apt-unlock-item-range';
+            rangeEl.textContent = `${copy.progression.valuesLabel}: ${guide.values}`;
+
+            li.append(nameEl, descEl, rangeEl);
+            listEl.appendChild(li);
+        }
+    }
+
+    _renderProgressionUI(evaluationResult = null) {
+        const copy = getApartmentCopy(this.lang);
+        const stageCopy = getStageCopy(this.currentStage, this.lang);
+
+        if (this.stageCounter) {
+            this.stageCounter.textContent = copy.progression.stageCounter
+                .replace('{current}', String(this.currentStage))
+                .replace('{total}', String(PROGRESSION_STAGE_COUNT));
+        }
+
+        if (this.stagePills) {
+            this.stagePills.querySelectorAll('[data-stage]').forEach((btn) => {
+                const stage = Number(btn.dataset.stage);
+                const isUnlocked = stage <= this.unlockedStage;
+                const isActive = stage === this.currentStage;
+                const isCompleted = this.completedStages.includes(stage);
+                const info = getStageCopy(stage, this.lang);
+
+                btn.disabled = !isUnlocked;
+                btn.setAttribute('aria-disabled', String(!isUnlocked));
+                btn.classList.toggle('active', isActive);
+                btn.classList.toggle('completed', isCompleted);
+                btn.dataset.completed = String(isCompleted);
+                btn.setAttribute('aria-pressed', String(isActive));
+                btn.setAttribute('aria-current', isActive ? 'step' : 'false');
+
+                let ariaLabel;
+                if (!isUnlocked) {
+                    ariaLabel = copy.progression.stageLockedAria
+                        .replace('{stage}', String(stage))
+                        .replace('{title}', info.title);
+                } else if (isCompleted) {
+                    ariaLabel = copy.progression.stageCompletedAria
+                        .replace('{stage}', String(stage))
+                        .replace('{title}', info.title);
+                } else {
+                    ariaLabel = copy.progression.stageUnlockedAria
+                        .replace('{stage}', String(stage))
+                        .replace('{title}', info.title);
+                }
+                btn.setAttribute('aria-label', ariaLabel);
+                btn.title = ariaLabel;
+
+                clearChildren(btn);
+                const numSpan = document.createElement('span');
+                numSpan.textContent = String(stage);
+                btn.appendChild(numSpan);
+                if (!isUnlocked) {
+                    btn.appendChild(this._createLockSvg());
+                }
+            });
+        }
+
+        if (this.stageCategory) this.stageCategory.textContent = stageCopy.category;
+        if (this.stageTitle) this.stageTitle.textContent = stageCopy.title;
+        if (this.stageSummary) this.stageSummary.textContent = stageCopy.summary;
+
+        if (this.stageFocusBtn) {
+            if (stageCopy.focusViewpoint) {
+                const vpLabel =
+                    copy.controls.viewpoints[stageCopy.focusViewpoint] || stageCopy.focusViewpoint;
+                this.stageFocusBtn.hidden = false;
+                this.stageFocusBtn.dataset.focusViewpoint = stageCopy.focusViewpoint;
+                this.stageFocusBtn.textContent = copy.progression.focusViewBtn.replace(
+                    '{viewpoint}',
+                    vpLabel
+                );
+            } else {
+                this.stageFocusBtn.hidden = true;
+                delete this.stageFocusBtn.dataset.focusViewpoint;
+            }
+        }
+
+        this._renderUnlockList(this.teachUnlockList, stageCopy.unlockGuides, copy);
+        this._renderUnlockList(this.controlsUnlockList, stageCopy.unlockGuides, copy);
+
+        const stageKey = String(this.currentStage);
+        const storedTasks = this.stageTasks?.[stageKey] || {};
+        const evalData = evaluationResult || {
+            tasks: stageCopy.tasks.map((t) => ({
+                ...t,
+                completed: Boolean(storedTasks[t.id])
+            })),
+            completedCount: stageCopy.tasks.filter((t) => Boolean(storedTasks[t.id])).length,
+            totalCount: stageCopy.tasks.length,
+            allCompleted:
+                this.completedStages.includes(this.currentStage) ||
+                (stageCopy.tasks.length > 0 &&
+                    stageCopy.tasks.every((t) => Boolean(storedTasks[t.id])))
+        };
+
+        if (this.missionCard) {
+            this.missionCard.dataset.status = evalData.allCompleted ? 'completed' : 'active';
+        }
+        if (this.missionBadge) {
+            this.missionBadge.textContent = evalData.allCompleted
+                ? copy.progression.missionDone
+                : copy.progression.missionProgress
+                      .replace('{done}', String(evalData.completedCount))
+                      .replace('{total}', String(evalData.totalCount));
+        }
+
+        if (this.missionTasks) {
+            clearChildren(this.missionTasks);
+            for (const task of evalData.tasks) {
+                const li = document.createElement('li');
+                li.className = `apt-mission-task${task.completed ? ' completed' : ''}`;
+                li.dataset.taskId = task.id;
+                li.dataset.completed = String(task.completed);
+
+                const icon = this._createTaskStatusSvg(task.completed);
+                const textWrap = document.createElement('div');
+                textWrap.className = 'apt-mission-task-text';
+
+                const labelSpan = document.createElement('span');
+                labelSpan.className = 'apt-mission-task-label';
+                labelSpan.textContent = task.label;
+
+                const hintSpan = document.createElement('span');
+                hintSpan.className = 'apt-mission-task-hint';
+                hintSpan.textContent = task.hint;
+
+                textWrap.append(labelSpan, hintSpan);
+                li.append(icon, textWrap);
+                this.missionTasks.appendChild(li);
+            }
+        }
+
+        if (this.stageNextBtn && this.enterFullBtn) {
+            if (evalData.allCompleted) {
+                if (this.currentStage < PROGRESSION_STAGE_COUNT) {
+                    this.stageNextBtn.hidden = false;
+                    this.stageNextBtn.disabled = false;
+                    this.stageNextBtn.textContent = copy.progression.nextStageNumbered.replace(
+                        '{next}',
+                        String(this.currentStage + 1)
+                    );
+                    this.enterFullBtn.hidden = true;
+                } else {
+                    this.stageNextBtn.hidden = true;
+                    this.enterFullBtn.hidden = false;
+                    this.enterFullBtn.disabled = false;
+                    this.enterFullBtn.textContent = copy.progression.enterFullBtn;
+                }
+            } else {
+                this.stageNextBtn.hidden = true;
+                this.enterFullBtn.hidden = true;
+            }
+        }
+    }
+
+    _bindProgressionControls() {
+        const { signal } = this._abortController;
+
+        this.modeToggleBtn?.addEventListener(
+            'click',
+            () => {
+                const nextMode = this.progressionMode === 'guided' ? 'full' : 'guided';
+                this.setProgressionMode(nextMode);
+            },
+            { signal }
+        );
+
+        this.progressionResetBtn?.addEventListener(
+            'click',
+            () => {
+                this.resetProgression();
+            },
+            { signal }
+        );
+
+        this.stagePills?.querySelectorAll('[data-stage]').forEach((btn) => {
+            btn.addEventListener(
+                'click',
+                () => {
+                    const stage = Number(btn.dataset.stage);
+                    if (Number.isInteger(stage)) {
+                        this.selectStage(stage);
+                    }
+                },
+                { signal }
+            );
+        });
+
+        this.stageNextBtn?.addEventListener(
+            'click',
+            () => {
+                this.advanceToNextStage();
+            },
+            { signal }
+        );
+
+        this.enterFullBtn?.addEventListener(
+            'click',
+            () => {
+                this.setProgressionMode('full');
+            },
+            { signal }
+        );
+
+        this.stageFocusBtn?.addEventListener(
+            'click',
+            () => {
+                const vpId = this.stageFocusBtn?.dataset?.focusViewpoint;
+                if (vpId) {
+                    this.teleportToViewpoint(vpId);
+                }
+            },
+            { signal }
+        );
+    }
+
+    _applyBeginnerKelvin(rawKelvin, { durationMs = 0 } = {}) {
+        const num = Number(rawKelvin);
+        const clamped = Math.max(
+            1800,
+            Math.min(10000, Math.round(Number.isFinite(num) ? num : 4000))
+        );
+        this._exitCompareViewIfActive();
+
+        const state = this.lightingController.getState();
+        const allOff = ZONE_IDS.every((id) => !state.zones?.[id]?.enabled);
+        const shouldReenable = this.currentStage === 1 || allOff;
+
+        for (const zoneId of ZONE_IDS) {
+            if (shouldReenable) {
+                this.lightingController.setZoneEnabled(zoneId, true, { durationMs: 0 });
+            }
+            this.lightingController.setZoneTemperature(zoneId, clamped, { durationMs });
+        }
+
+        if (this.beginnerKelvin) {
+            this.beginnerKelvin.value = String(clamped);
+            this.beginnerKelvin.setAttribute('aria-valuetext', `${clamped}K`);
+        }
+        if (this.beginnerKelvinVal) {
+            this.beginnerKelvinVal.textContent = `${clamped}K`;
+        }
+
+        this._syncAfterLightingMutation();
+        this.requestRender();
+    }
+
+    _bindBeginnerLightControls() {
+        const { signal } = this._abortController;
+
+        this.beginnerWarmthPills?.querySelectorAll('.apt-warmth-btn').forEach((btn) => {
+            btn.addEventListener(
+                'click',
+                () => {
+                    const kelvin = Number(btn.dataset.kelvin);
+                    if (!Number.isFinite(kelvin)) return;
+                    const durationMs = this._prefersReducedMotion() ? 0 : 200;
+                    this._applyBeginnerKelvin(kelvin, { durationMs });
+                },
+                { signal }
+            );
+        });
+
+        this.beginnerKelvin?.addEventListener(
+            'input',
+            () => {
+                this._applyBeginnerKelvin(Number(this.beginnerKelvin.value), { durationMs: 0 });
+            },
+            { signal }
+        );
+
+        this.beginnerKelvin?.addEventListener(
+            'keydown',
+            (e) => {
+                let delta = 0;
+                if (e.key === 'PageUp') delta = 500;
+                else if (e.key === 'PageDown') delta = -500;
+                else if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowUp')) delta = 500;
+                else if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowDown'))
+                    delta = -500;
+                if (delta === 0) return;
+                e.preventDefault();
+                const min = Number(this.beginnerKelvin.min) || 1800;
+                const max = Number(this.beginnerKelvin.max) || 10000;
+                const current = Number(this.beginnerKelvin.value) || 4000;
+                const next = Math.max(
+                    min,
+                    Math.min(max, Math.round((current + delta) / 100) * 100)
+                );
+                this.beginnerKelvin.value = String(next);
+                this._applyBeginnerKelvin(next, { durationMs: 0 });
+            },
+            { signal }
+        );
+
+        this.beginnerPower?.addEventListener(
+            'change',
+            (e) => {
+                this._exitCompareViewIfActive();
+                const checked = Boolean(e.target.checked);
+                if (this.isolationMode === 'rig' && checked) {
+                    this._resetIsolationStateOnly();
+                }
+                for (const zoneId of ZONE_IDS) {
+                    this.lightingController.setZoneEnabled(zoneId, checked);
+                }
+                this._syncAfterLightingMutation();
+                this.requestRender();
+            },
+            { signal }
+        );
+
+        this.beginnerIntensity?.addEventListener(
+            'input',
+            (e) => {
+                this._exitCompareViewIfActive();
+                const val = Number(e.target.value);
+                for (const zoneId of ZONE_IDS) {
+                    this.lightingController.setZoneIntensity(zoneId, val);
+                }
+                const pct = `${Math.round(val * 100)}%`;
+                this.beginnerIntensity.setAttribute('aria-valuetext', pct);
+                if (this.beginnerIntensityVal) {
+                    this.beginnerIntensityVal.textContent = pct;
+                }
+                this._syncAfterLightingMutation();
+                this.requestRender();
+            },
+            { signal }
+        );
+    }
+
+    _syncBeginnerLightCard(state = this.lightingController.getState()) {
+        if (!this.beginnerLightCard) return;
+        const zoneEntries = ZONE_IDS.map((id) => state?.zones?.[id]).filter(Boolean);
+        const enabledZones = zoneEntries.filter((z) => Boolean(z.enabled));
+
+        if (this.beginnerPower) {
+            this.beginnerPower.checked = enabledZones.length > 0;
+        }
+        this.beginnerLightCard.classList.toggle('off', enabledZones.length === 0);
+
+        const kelvinZone =
+            enabledZones.find((z) => Number.isFinite(Number(z.kelvin))) ||
+            zoneEntries.find((z) => Number.isFinite(Number(z.kelvin))) ||
+            null;
+        const displayKelvin = kelvinZone ? Math.round(Number(kelvinZone.kelvin)) : 4000;
+        const kelvinText = `${displayKelvin}K`;
+
+        if (this.beginnerKelvin) {
+            this.beginnerKelvin.value = String(displayKelvin);
+            this.beginnerKelvin.setAttribute('aria-valuetext', kelvinText);
+        }
+        if (this.beginnerKelvinVal) {
+            this.beginnerKelvinVal.textContent = kelvinText;
+        }
+        this.beginnerWarmthPills?.querySelectorAll('.apt-warmth-btn').forEach((btn) => {
+            const k = Number(btn.dataset.kelvin);
+            const active = Boolean(kelvinZone) && displayKelvin === k;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+
+        const intensityPool = enabledZones.length > 0 ? enabledZones : zoneEntries;
+        const avgIntensity =
+            intensityPool.length > 0
+                ? intensityPool.reduce((sum, z) => sum + (Number(z.intensity) || 0), 0) /
+                  intensityPool.length
+                : 1;
+        const pct = `${Math.round(avgIntensity * 100)}%`;
+
+        if (this.beginnerIntensity) {
+            this.beginnerIntensity.value = String(Number(avgIntensity.toFixed(2)));
+            this.beginnerIntensity.setAttribute('aria-valuetext', pct);
+        }
+        if (this.beginnerIntensityVal) {
+            this.beginnerIntensityVal.textContent = pct;
+        }
+    }
+
     _bindViewpointsAndMoods() {
         const { signal } = this._abortController;
         this.viewpointsGrid?.querySelectorAll('[data-viewpoint]').forEach((btn) => {
@@ -412,6 +1206,7 @@ export class ApartmentUI {
         this._syncVisionBadge();
 
         this.updateLabCheck();
+        this.evaluateProgression();
 
         if (announce) {
             const copy = getApartmentCopy(this.lang);
@@ -541,6 +1336,7 @@ export class ApartmentUI {
                 this._snapshotB = this._captureLightingSnapshot();
                 this._applyLightingSnapshot(this._snapshotA);
                 this._showingSnapshotA = true;
+                this.comparedAB = true;
                 this.announce(copy.announcer.abShowingA);
             } else {
                 if (this._snapshotB) {
@@ -943,6 +1739,7 @@ export class ApartmentUI {
         }
 
         if (this.onLook) this.onLook();
+        this.evaluateProgression();
         this.requestRender();
         return true;
     }
@@ -1233,7 +2030,9 @@ export class ApartmentUI {
         this._renderZoneCards();
         this._syncCompareButtons();
         this._syncVisionBadge();
-        this.syncControlsFromLighting({ fromLightingMutation: false });
+        this._syncProgressionVisibility();
+        this._renderProgressionUI();
+        this.syncControlsFromLighting({ fromLightingMutation: false, evaluate: false });
         if (this.unityFeedbackEl && !this.unityFeedbackEl.hidden && this._lastUnityFeedbackKey) {
             const copy = getApartmentCopy(this.lang);
             const translated = copy.controls?.[this._lastUnityFeedbackKey];
@@ -1258,6 +2057,9 @@ export class ApartmentUI {
             () => {
                 const next =
                     (this.currentLessonIndex - 1 + this.presetIds.length) % this.presetIds.length;
+                if (this.currentStage >= 4 || this.presetIds[next] !== 'hsv') {
+                    this.lessonChanged = true;
+                }
                 this.selectLessonByIndex(next);
             },
             { signal }
@@ -1267,6 +2069,9 @@ export class ApartmentUI {
             'click',
             () => {
                 const next = (this.currentLessonIndex + 1) % this.presetIds.length;
+                if (this.currentStage >= 4 || this.presetIds[next] !== 'hsv') {
+                    this.lessonChanged = true;
+                }
                 this.selectLessonByIndex(next);
             },
             { signal }
@@ -1290,7 +2095,16 @@ export class ApartmentUI {
             btn.dataset.lessonId = id;
             btn.setAttribute('aria-label', label);
             btn.title = label;
-            btn.addEventListener('click', () => this.selectLessonByIndex(idx), { signal });
+            btn.addEventListener(
+                'click',
+                () => {
+                    if (this.currentStage >= 4 || id !== 'hsv') {
+                        this.lessonChanged = true;
+                    }
+                    this.selectLessonByIndex(idx);
+                },
+                { signal }
+            );
             this.lessonPills.appendChild(btn);
         });
     }
@@ -1788,7 +2602,7 @@ export class ApartmentUI {
      * Synchronizes all rig, mood, lesson, and zone UI controls from lightingController.getState()
      * without dispatching synthetic DOM change/input events (safe inside onChange).
      */
-    syncControlsFromLighting({ fromLightingMutation = true } = {}) {
+    syncControlsFromLighting({ fromLightingMutation = true, evaluate = true } = {}) {
         const state = this.lightingController.getState();
 
         if (fromLightingMutation) {
@@ -1846,8 +2660,12 @@ export class ApartmentUI {
 
         this._syncIsolationButtons();
         this._syncZoneControlValues(state);
+        this._syncBeginnerLightCard(state);
         const telemetry = this.updatePhotometricMeter(state);
         this.updateLabCheck(state, telemetry);
+        if (evaluate) {
+            this.evaluateProgression();
+        }
     }
 
     _syncZoneControlValues(state = this.lightingController.getState()) {

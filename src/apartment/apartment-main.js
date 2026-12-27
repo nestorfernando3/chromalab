@@ -975,7 +975,13 @@ function initApartmentApp() {
         initialLanguage: runtime.language,
         initialLessonId: runtime.lessonId
     });
-    syncVisualsFromLighting();
+    if (ui.progressionMode === 'guided' && ui.currentStage <= 3 && !runtime.lessonId) {
+        ui.initGuidedBootLighting();
+        syncVisualsFromLighting();
+        ui.evaluateProgression();
+    } else {
+        syncVisualsFromLighting();
+    }
 
     // ── PWA Lifecycle Wiring (non-embed browser boot, 0% idle GPU impact) ──
     const pwaHandle = wireApartmentPwa({ runtime, ui });

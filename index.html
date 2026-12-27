@@ -301,8 +301,11 @@
 
         <div class="apt-panel-header">
           <div class="apt-panel-heading">
+            <span class="apt-stage-counter" id="apt-stage-counter">1 / 5</span>
             <span class="apt-lesson-counter" id="apt-lesson-counter">1 / 9</span>
-            <h2 class="apt-panel-title" data-i18n="panels.teachTitle">Lecciones de Color</h2>
+            <h2 class="apt-panel-title" id="apt-teach-panel-title" data-i18n="panels.teachTitle">
+              Lecciones de Color
+            </h2>
           </div>
 
           <div class="apt-panel-header-actions">
@@ -342,8 +345,134 @@
         </div>
 
         <div class="apt-panel-body" id="apt-teach-body">
+          <div class="apt-mode-bar">
+            <button
+              type="button"
+              class="apt-mode-btn"
+              id="apt-mode-toggle"
+              aria-pressed="false"
+              data-i18n="progression.modeToFull"
+              data-i18n-aria="progression.modeToggleAria"
+              aria-label="Cambiar entre modo guiado y modo completo"
+            >
+              Modo Completo
+            </button>
+            <button
+              type="button"
+              class="apt-mode-reset-btn"
+              id="apt-progression-reset"
+              data-i18n="progression.resetBtn"
+              data-i18n-aria="progression.resetAria"
+              aria-label="Reiniciar progreso guiado"
+            >
+              Reiniciar
+            </button>
+          </div>
+
+          <section class="apt-guided-section" id="apt-guided-section">
+            <nav
+              class="apt-stage-stepper"
+              id="apt-stage-stepper"
+              data-i18n-aria="progression.stageStepperAria"
+              aria-label="Niveles de progresión"
+            >
+              <div class="apt-stage-pills" id="apt-stage-pills">
+                <button
+                  type="button"
+                  class="apt-stage-dot active"
+                  data-stage="1"
+                  aria-pressed="true"
+                >
+                  1
+                </button>
+                <button
+                  type="button"
+                  class="apt-stage-dot"
+                  data-stage="2"
+                  disabled
+                  aria-disabled="true"
+                >
+                  2
+                </button>
+                <button
+                  type="button"
+                  class="apt-stage-dot"
+                  data-stage="3"
+                  disabled
+                  aria-disabled="true"
+                >
+                  3
+                </button>
+                <button
+                  type="button"
+                  class="apt-stage-dot"
+                  data-stage="4"
+                  disabled
+                  aria-disabled="true"
+                >
+                  4
+                </button>
+                <button
+                  type="button"
+                  class="apt-stage-dot"
+                  data-stage="5"
+                  disabled
+                  aria-disabled="true"
+                >
+                  5
+                </button>
+              </div>
+            </nav>
+
+            <div class="apt-stage-hero">
+              <span class="apt-category-pill" id="apt-stage-category"></span>
+              <h3 class="apt-lesson-heading" id="apt-stage-title"></h3>
+              <p class="apt-card-text" id="apt-stage-summary"></p>
+              <button
+                type="button"
+                class="apt-secondary-btn apt-stage-focus-btn"
+                id="apt-stage-focus-btn"
+                hidden
+              ></button>
+            </div>
+
+            <section class="apt-card apt-mission-card" id="apt-mission-card" data-status="active">
+              <div class="apt-mission-head">
+                <h4 class="apt-card-label" data-i18n="progression.missionTitle">Misión actual</h4>
+                <span class="apt-mission-badge" id="apt-mission-badge">0 / 2</span>
+              </div>
+              <ul class="apt-mission-tasks" id="apt-mission-tasks"></ul>
+              <button
+                type="button"
+                class="apt-primary-btn"
+                id="apt-stage-next-btn"
+                hidden
+                data-i18n="progression.nextStageBtn"
+              >
+                Continuar al siguiente nivel
+              </button>
+              <button
+                type="button"
+                class="apt-primary-btn"
+                id="apt-enter-full-btn"
+                hidden
+                data-i18n="progression.enterFullBtn"
+              >
+                Explorar Modo Completo
+              </button>
+            </section>
+
+            <section class="apt-card apt-unlock-guide" id="apt-unlock-guide">
+              <h4 class="apt-card-label" data-i18n="progression.unlockGuideTitle">
+                Controles disponibles
+              </h4>
+              <ul class="apt-unlock-list" id="apt-teach-unlock-list"></ul>
+            </section>
+          </section>
+
           <nav
             class="apt-lesson-stepper"
+            data-unlock-tier="4"
             data-i18n-aria="teach.lessonNavAria"
             aria-label="Navegación de lecciones"
           >
@@ -384,7 +513,7 @@
             </button>
           </nav>
 
-          <div class="apt-lesson-hero">
+          <div class="apt-lesson-hero" data-unlock-tier="4">
             <div class="apt-lesson-meta-row">
               <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
               <div
@@ -398,12 +527,17 @@
             <h3 class="apt-lesson-heading" id="apt-lesson-title">Matiz, Saturación y Valor</h3>
           </div>
 
-          <section class="apt-card apt-goal-card">
+          <section class="apt-card apt-goal-card" data-unlock-tier="4">
             <h4 class="apt-card-label" data-i18n="teach.goal">Objetivo</h4>
             <p class="apt-card-text" id="apt-lesson-goal"></p>
           </section>
 
-          <section class="apt-card apt-lab-check" id="apt-lab-check" data-status="tuning">
+          <section
+            class="apt-card apt-lab-check"
+            id="apt-lab-check"
+            data-status="tuning"
+            data-unlock-tier="5"
+          >
             <div class="apt-lab-check-head">
               <h4 class="apt-card-label" data-i18n="teach.labCheckHeading">Lectura en vivo</h4>
               <span class="apt-lab-check-badge" id="apt-lab-check-badge">—</span>
@@ -412,7 +546,7 @@
             <p class="apt-lab-check-tweak" id="apt-lab-check-tweak"></p>
           </section>
 
-          <div class="apt-accordions-stack">
+          <div class="apt-accordions-stack" data-unlock-tier="5">
             <details class="apt-accordion" id="apt-observe-accordion">
               <summary class="apt-accordion-summary">
                 <svg
@@ -617,10 +751,105 @@
         </div>
 
         <div class="apt-panel-body" id="apt-controls-body">
+          <section class="apt-card apt-beginner-card" id="apt-beginner-light-card">
+            <div class="apt-zone-head">
+              <h3 class="apt-card-title" data-i18n="controls.beginnerCardTitle">
+                Luz del Apartamento
+              </h3>
+              <div class="apt-zone-head-right">
+                <span class="apt-num-readout" id="apt-beginner-kelvin-val">4000K</span>
+                <span id="apt-beginner-power-wrap" hidden>
+                  <label class="apt-switch-label">
+                    <input
+                      type="checkbox"
+                      class="apt-switch"
+                      id="apt-beginner-power"
+                      role="switch"
+                      checked
+                      data-i18n-aria="progression.beginnerPowerAria"
+                      aria-label="Encender o apagar iluminación del apartamento"
+                    />
+                  </label>
+                </span>
+              </div>
+            </div>
+
+            <div
+              class="apt-warmth-pills"
+              id="apt-beginner-warmth-pills"
+              role="group"
+              data-i18n-aria="progression.beginnerKelvinLabel"
+              aria-label="Temperatura de la luz (K)"
+            >
+              <button type="button" class="apt-warmth-btn" data-kelvin="2700" aria-pressed="false">
+                <span class="apt-warmth-swatch" aria-hidden="true"></span>
+                <span data-i18n="progression.warmth2700">2700K Cálida</span>
+              </button>
+              <button
+                type="button"
+                class="apt-warmth-btn active"
+                data-kelvin="4000"
+                aria-pressed="true"
+              >
+                <span class="apt-warmth-swatch" aria-hidden="true"></span>
+                <span data-i18n="progression.warmth4000">4000K Neutra</span>
+              </button>
+              <button type="button" class="apt-warmth-btn" data-kelvin="6500" aria-pressed="false">
+                <span class="apt-warmth-swatch" aria-hidden="true"></span>
+                <span data-i18n="progression.warmth6500">6500K Fría</span>
+              </button>
+            </div>
+
+            <div class="apt-sub-section">
+              <div class="apt-slider-row">
+                <label for="apt-beginner-kelvin" data-i18n="progression.beginnerKelvinLabel">
+                  Temperatura de color (K)
+                </label>
+              </div>
+              <input
+                type="range"
+                class="apt-range apt-kelvin-range"
+                id="apt-beginner-kelvin"
+                min="1800"
+                max="10000"
+                step="100"
+                value="4000"
+                aria-valuetext="4000K"
+              />
+            </div>
+
+            <div class="apt-beginner-intensity-group" id="apt-beginner-intensity-group" hidden>
+              <div class="apt-slider-row">
+                <label for="apt-beginner-intensity" data-i18n="progression.beginnerIntensityLabel">
+                  Brillo / Intensidad
+                </label>
+                <span class="apt-num-readout" id="apt-beginner-intensity-val">100%</span>
+              </div>
+              <input
+                type="range"
+                class="apt-range"
+                id="apt-beginner-intensity"
+                min="0"
+                max="2"
+                step="0.05"
+                value="1"
+                aria-valuetext="100%"
+              />
+            </div>
+          </section>
+
+          <section class="apt-card apt-controls-guide" id="apt-controls-guide">
+            <h3 class="apt-card-label" data-i18n="progression.controlsGuideTitle">
+              Controles activos
+            </h3>
+            <ul class="apt-unlock-list" id="apt-controls-unlock-list"></ul>
+          </section>
+
           <!-- Compact Live Photometric Meter Strip -->
           <section
             class="apt-meter-strip"
             id="apt-photometric-meter"
+            data-unlock-tier="5"
             data-i18n-aria="controls.meter.heading"
             aria-label="Fotómetro en vivo"
           >
@@ -664,7 +893,7 @@
           </section>
 
           <!-- 1. Immediate Quick Moods (2x2 one-click atmospheres) -->
-          <section class="apt-card apt-section-compact">
+          <section class="apt-card apt-section-compact" id="apt-moods-section" data-unlock-tier="3">
             <h3 class="apt-card-label" data-i18n="controls.moodHeading">Ambientes rápidos</h3>
             <div
               class="apt-pill-grid"
@@ -713,13 +942,14 @@
           </section>
 
           <!-- 2. Room Lights (Quick Isolation + 1-click Mono + Studio Rig + 3 Practical Zones) -->
-          <section class="apt-card apt-lights-section">
+          <section class="apt-card apt-lights-section" id="apt-lights-section" data-unlock-tier="3">
             <h3 class="apt-card-label" data-i18n="controls.lightsHeading">Luces del espacio</h3>
 
             <div class="apt-quick-strip">
               <div
                 class="apt-isolation-bar"
                 id="apt-isolation-group"
+                data-unlock-tier="4"
                 role="group"
                 data-i18n-aria="controls.isolationHeading"
                 aria-label="Aislar fuentes"
@@ -762,6 +992,7 @@
                 type="button"
                 class="apt-mono-quick-btn"
                 id="apt-mono-quick-btn"
+                data-unlock-tier="5"
                 aria-pressed="false"
                 data-i18n="controls.monoQuick"
                 data-i18n-title="controls.visionMonoTitle"
@@ -773,7 +1004,7 @@
               </button>
             </div>
 
-            <div class="apt-rig-card" id="apt-rig-card">
+            <div class="apt-rig-card" id="apt-rig-card" data-unlock-tier="4">
               <div class="apt-zone-head">
                 <div class="apt-zone-title-group">
                   <span class="apt-rig-swatch" aria-hidden="true"></span>
@@ -854,11 +1085,15 @@
               </details>
             </div>
 
-            <div class="apt-zones-list" id="apt-zones-list"></div>
+            <div class="apt-zones-list" id="apt-zones-list" data-unlock-tier="3"></div>
           </section>
 
           <!-- 3. Quick Viewpoints -->
-          <section class="apt-card apt-section-compact">
+          <section
+            class="apt-card apt-section-compact"
+            id="apt-viewpoints-section"
+            data-unlock-tier="2"
+          >
             <h3 class="apt-card-label" data-i18n="controls.viewpointsHeading">Puntos de vista</h3>
             <div
               class="apt-pill-grid"
@@ -916,7 +1151,7 @@
           </section>
 
           <!-- 4. Progressive Disclosure Accordions (collapsed by default) -->
-          <div class="apt-accordions-stack">
+          <div class="apt-accordions-stack" id="apt-controls-accordions" data-unlock-tier="5">
             <details class="apt-accordion" id="apt-vision-accordion">
               <summary class="apt-accordion-summary">
                 <svg
