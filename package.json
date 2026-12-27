@@ -1,7 +1,7 @@
 {
   "name": "chromalab",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "productName": "ChromaLab",
   "description": "Open virtual 3D laboratory for learning color theory, perceptual harmony, and studio lighting",
   "keywords": [

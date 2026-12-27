@@ -1,6 +1,6 @@
 # ChromaLab · Apartment 4A
 
-> **Optional Companion / Proyecto opcional:** The ChromaLab browser laboratory (`index.html` and `apartment.html`) runs **100% standalone** in modern desktop and mobile browsers without Unity or a Unity license. No lesson, workshop prompt, or assessment criterion requires installing Unity. This `unity/Apartment4A` URP project is an optional companion for learners and educators who already have their own Unity Hub and Unity Editor installation under Unity's licensing terms and want to explore exported JSON lighting presets in a real-time engine.
+> **Optional Companion / Proyecto opcional:** The ChromaLab browser laboratory (`index.html` for Apartment 4A and `studio.html` for 3D Studio, with backward-compatible redirect at `apartment.html`) runs **100% standalone** in modern desktop and mobile browsers without Unity or a Unity license. No lesson, workshop prompt, or assessment criterion requires installing Unity. This `unity/Apartment4A` URP project is an optional companion for learners and educators who already have their own Unity Hub and Unity Editor installation under Unity's licensing terms and want to explore exported JSON lighting presets in a real-time engine.
 
 ChromaLab is an open educational virtual laboratory for anyone. Use the three independently controlled lighting zones and the studio rig to compare how the coffee-table calibration trio (matte diffuse sphere, brushed metal cylinder, and neutral gray card) responds to changes in illumination.
 
@@ -61,7 +61,7 @@ These controls apply inside the **Unity Editor and Unity Player** build (they di
 
 ### Optional Mono / Grayscale Value Inspection in URP (`ColorAdjustments`)
 
-Full CVD simulation and the instant `M` Mono luminance toggle are built into the standalone browser laboratory (`index.html` and `apartment.html`). To mirror grayscale value inspection inside the Unity URP Editor companion:
+Full CVD simulation and the instant `M` Mono luminance toggle are built into the standalone browser laboratory (`index.html` and `studio.html`). To mirror grayscale value inspection inside the Unity URP Editor companion:
 
 1. Select **Main Camera** and enable **Rendering > Post Processing** (`Camera.renderPostProcessing = true`).
 2. Create an empty GameObject with a global **Volume** component (`Is Global = true`) and assign a new Volume Profile.
