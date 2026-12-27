@@ -407,29 +407,6 @@
             </button>
           </div>
 
-          <div class="observe-section">
-            <h3 class="section-label">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </span>
-              <span class="label-text" data-i18n="sections.observe">Qué Observar</span>
-            </h3>
-            <ul class="observe-list" id="observe-list"></ul>
-          </div>
-
           <div class="practice-section">
             <h3 class="section-label">
               <span class="icon" aria-hidden="true">
@@ -462,8 +439,47 @@
             </div>
           </div>
 
-          <details class="capsule-section" id="capsule-section">
-            <summary class="capsule-summary-toggle">
+          <details class="studio-accordion observe-section" id="observe-accordion">
+            <summary class="studio-accordion-summary">
+              <span class="icon" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </span>
+              <span class="label-text" data-i18n="sections.observe">Qué Observar</span>
+              <svg
+                class="studio-accordion-chevron"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </summary>
+            <div class="studio-accordion-body">
+              <ul class="observe-list" id="observe-list"></ul>
+            </div>
+          </details>
+
+          <details class="studio-accordion capsule-section" id="capsule-section">
+            <summary class="studio-accordion-summary capsule-summary-toggle">
               <span class="icon" aria-hidden="true">
                 <svg
                   width="16"
@@ -488,7 +504,7 @@
               </span>
               <span class="label-text" data-i18n="sections.capsule">Referentes y Cápsula</span>
               <svg
-                class="capsule-chevron"
+                class="studio-accordion-chevron capsule-chevron"
                 width="16"
                 height="16"
                 viewBox="0 0 24 24"
@@ -502,7 +518,7 @@
                 <polyline points="9 18 15 12 9 6" />
               </svg>
             </summary>
-            <div class="capsule-body">
+            <div class="studio-accordion-body capsule-body">
               <p class="capsule-lead" id="capsule-summary"></p>
               <p class="capsule-note" id="capsule-note"></p>
               <div class="capsule-refs">
@@ -644,149 +660,7 @@
               <span class="label-text" data-i18n="sections.lights">Luces en Escena</span>
               <span class="light-drag-hint" data-i18n="sandbox.dragHint">Arrastra en 3D</span>
             </h3>
-            <div
-              class="rig-telemetry-strip"
-              id="rig-telemetry-strip"
-              role="group"
-              data-i18n-aria="telemetry.groupLabel"
-              aria-label="Telemetría del rig de iluminación"
-            >
-              <span class="telemetry-item">
-                <span class="telemetry-label" data-i18n="telemetry.ratio">P/R</span>
-                <span class="telemetry-value telemetry-ratio" id="telemetry-ratio">—</span>
-              </span>
-              <span class="telemetry-sep" aria-hidden="true">·</span>
-              <span class="telemetry-item">
-                <span class="telemetry-label" data-i18n="telemetry.angle">Áng</span>
-                <span class="telemetry-value" id="telemetry-angle">—</span>
-              </span>
-              <span class="telemetry-sep" aria-hidden="true">·</span>
-              <span class="telemetry-item">
-                <span class="telemetry-label" data-i18n="telemetry.temp">Temp</span>
-                <span class="telemetry-value" id="telemetry-temp">—</span>
-              </span>
-            </div>
             <div class="lights-list" id="lights-overview-list"></div>
-            <div class="sandbox-toolbar hidden" id="sandbox-toolbar">
-              <h4 class="section-label small">
-                <span class="label-text" data-i18n="sections.addLight">Agregar Luz</span>
-              </h4>
-              <div class="sandbox-add-buttons">
-                <button
-                  type="button"
-                  class="sandbox-add-btn"
-                  data-type="spot"
-                  data-i18n-title="sandbox.addSpotTitle"
-                  title="Agregar una luz spot enfocada"
-                >
-                  <span class="add-icon" aria-hidden="true">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.75"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M8 4h8l3 6H5l3-6Z" />
-                      <path d="m7 10-3 10" />
-                      <path d="m17 10 3 10" />
-                      <path d="M12 10v10" />
-                    </svg>
-                  </span>
-                  <span class="add-label" data-i18n="sandbox.addSpot">Spot</span>
-                </button>
-                <button
-                  type="button"
-                  class="sandbox-add-btn"
-                  data-type="point"
-                  data-i18n-title="sandbox.addPointTitle"
-                  title="Agregar una luz puntual"
-                >
-                  <span class="add-icon" aria-hidden="true">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.75"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="4" />
-                      <path d="M12 3v2" />
-                      <path d="M12 19v2" />
-                      <path d="M3 12h2" />
-                      <path d="M19 12h2" />
-                    </svg>
-                  </span>
-                  <span class="add-label" data-i18n="sandbox.addPoint">Puntual</span>
-                </button>
-                <button
-                  type="button"
-                  class="sandbox-add-btn"
-                  data-type="directional"
-                  data-i18n-title="sandbox.addDirectionalTitle"
-                  title="Agregar una luz direccional"
-                >
-                  <span class="add-icon" aria-hidden="true">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.75"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="4" />
-                      <path d="M12 2v2" />
-                      <path d="M12 20v2" />
-                      <path d="m4.93 4.93 1.41 1.41" />
-                      <path d="m17.66 17.66 1.41 1.41" />
-                      <path d="M2 12h2" />
-                      <path d="M20 12h2" />
-                      <path d="m6.34 17.66-1.41 1.41" />
-                      <path d="m19.07 4.93-1.41 1.41" />
-                    </svg>
-                  </span>
-                  <span class="add-label" data-i18n="sandbox.addDirectional">Direccional</span>
-                </button>
-                <button
-                  type="button"
-                  class="sandbox-add-btn"
-                  data-type="rect"
-                  data-i18n-title="sandbox.addRectTitle"
-                  title="Agregar un panel softbox"
-                >
-                  <span class="add-icon" aria-hidden="true">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.75"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect width="18" height="14" x="3" y="5" rx="2" />
-                      <path d="M7 9h10" />
-                      <path d="M7 15h10" />
-                    </svg>
-                  </span>
-                  <span class="add-label" data-i18n="sandbox.addRect">Softbox</span>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -889,102 +763,6 @@
             Ajusta matiz, saturación, posición y luminosidad
           </div>
 
-          <div class="control-section" id="ab-compare-section">
-            <h3 class="section-label small">
-              <span class="icon" aria-hidden="true">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <line x1="12" y1="3" x2="12" y2="21" />
-                </svg>
-              </span>
-              <span data-i18n="sections.abCompare">Comparación A/B</span>
-            </h3>
-            <div
-              class="ab-compare-actions"
-              role="group"
-              data-i18n-aria="abCompare.groupLabel"
-              aria-label="Comparación instantánea A/B"
-            >
-              <button type="button" class="ab-btn" id="btn-ab-save">
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                </svg>
-                <span id="btn-ab-save-label" data-i18n="abCompare.save">Guardar A</span>
-              </button>
-              <button
-                type="button"
-                class="ab-btn"
-                id="btn-ab-toggle"
-                data-i18n-aria="abCompare.compare"
-                aria-label="Comparar A↔B"
-                aria-pressed="false"
-                disabled
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M8 3 4 7l4 4" />
-                  <path d="M4 7h16" />
-                  <path d="m16 21 4-4-4-4" />
-                  <path d="M20 17H4" />
-                </svg>
-                <span id="btn-ab-toggle-label" data-i18n="abCompare.compare">Comparar A↔B</span>
-              </button>
-            </div>
-            <button
-              type="button"
-              class="reset-lesson-btn"
-              id="btn-reset-lesson"
-              data-i18n-title="lessonReset.title"
-              title="Restablecer luces, armonía, fondo y exposición de esta lección (Shift+R)"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                <path d="M3 3v5h5" />
-              </svg>
-              <span data-i18n="lessonReset.button">Restablecer luces</span>
-              <kbd class="kbd-hint" aria-hidden="true">Shift+R</kbd>
-            </button>
-          </div>
-
           <div class="control-section" id="harmony-controls-section">
             <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
@@ -1009,49 +787,7 @@
             <div id="harmony-controls-content"></div>
           </div>
 
-          <div class="control-section">
-            <h3 class="section-label small">
-              <span data-i18n="sections.selectedLight">Luz Seleccionada</span>
-            </h3>
-            <div
-              class="light-selector"
-              id="light-selector"
-              role="group"
-              data-i18n-aria="sections.selectedLight"
-              aria-label="Luz Seleccionada"
-            ></div>
-          </div>
-
-          <div class="control-section" id="light-controls"></div>
-
-          <div class="control-section">
-            <h3 class="section-label small">
-              <span data-i18n="sections.ambient">Ambiente</span>
-            </h3>
-            <div class="control-row compact">
-              <label
-                class="control-label"
-                id="exposure-label"
-                for="exposure"
-                data-i18n="controls.exposure"
-                >Exposición</label
-              >
-              <input
-                type="range"
-                class="control-slider"
-                id="exposure"
-                min="0.5"
-                max="2"
-                step="0.05"
-                value="1.5"
-                aria-labelledby="exposure-label"
-                aria-valuetext="1.50 (150%)"
-              />
-              <span class="control-value" id="exposure-val">1.50</span>
-            </div>
-          </div>
-
-          <div class="control-section">
+          <div class="control-section light-selection-section">
             <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
@@ -1065,30 +801,26 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <circle cx="9" cy="9" r="2" />
-                  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                  <path
+                    d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+                  />
+                  <path d="M9 18h6" />
+                  <path d="M10 22h4" />
                 </svg>
               </span>
-              <span data-i18n="sections.background">Fondo</span>
+              <span data-i18n="sections.selectedLight">Luz Seleccionada</span>
             </h3>
             <div
-              class="bg-swatches"
-              id="bg-swatches"
+              class="light-selector"
+              id="light-selector"
               role="group"
-              data-i18n-aria="sections.background"
-              aria-label="Fondo"
+              data-i18n-aria="sections.selectedLight"
+              aria-label="Luz Seleccionada"
             ></div>
-            <div class="control-row compact">
-              <label class="control-label" for="bg-custom-color" data-i18n="sections.custom"
-                >Personalizado</label
-              >
-              <input type="color" class="control-color" id="bg-custom-color" value="#080810" />
-              <span class="control-value" id="bg-custom-hex">#080810</span>
-            </div>
+            <div class="light-controls-body" id="light-controls"></div>
           </div>
 
-          <div class="control-section">
+          <div class="control-section model-section">
             <h3 class="section-label small">
               <span class="icon" aria-hidden="true">
                 <svg
@@ -1106,15 +838,424 @@
                   <path d="M5 20a7 7 0 0 1 14 0" />
                 </svg>
               </span>
-              <span data-i18n="sections.model">Modelo</span>
+              <span data-i18n="sections.model">Modelo 3D</span>
             </h3>
             <div
               class="model-selector"
               id="model-selector"
               role="group"
               data-i18n-aria="sections.model"
-              aria-label="Modelo"
+              aria-label="Modelo 3D"
             ></div>
+          </div>
+
+          <div class="controls-accordions">
+            <details class="studio-accordion" id="ab-compare-section">
+              <summary class="studio-accordion-summary">
+                <span class="icon" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="18" height="18" x="3" y="3" rx="2" />
+                    <line x1="12" y1="3" x2="12" y2="21" />
+                  </svg>
+                </span>
+                <span class="label-text" data-i18n="sections.compareReset"
+                  >Comparar y Restablecer</span
+                >
+                <svg
+                  class="studio-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </summary>
+              <div class="studio-accordion-body">
+                <div
+                  class="ab-compare-actions"
+                  role="group"
+                  data-i18n-aria="abCompare.groupLabel"
+                  aria-label="Comparación instantánea A/B"
+                >
+                  <button type="button" class="ab-btn" id="btn-ab-save">
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                    </svg>
+                    <span id="btn-ab-save-label" data-i18n="abCompare.save">Guardar A</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="ab-btn"
+                    id="btn-ab-toggle"
+                    data-i18n-aria="abCompare.compare"
+                    aria-label="Comparar A↔B"
+                    aria-pressed="false"
+                    disabled
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M8 3 4 7l4 4" />
+                      <path d="M4 7h16" />
+                      <path d="m16 21 4-4-4-4" />
+                      <path d="M20 17H4" />
+                    </svg>
+                    <span id="btn-ab-toggle-label" data-i18n="abCompare.compare">Comparar A↔B</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="reset-lesson-btn"
+                  id="btn-reset-lesson"
+                  data-i18n-title="lessonReset.title"
+                  title="Restablecer luces, armonía, fondo y exposición de esta lección (Shift+R)"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                  <span data-i18n="lessonReset.button">Restablecer luces</span>
+                  <kbd class="kbd-hint" aria-hidden="true">Shift+R</kbd>
+                </button>
+              </div>
+            </details>
+
+            <details class="studio-accordion" id="environment-accordion">
+              <summary class="studio-accordion-summary">
+                <span class="icon" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="18" height="18" x="3" y="3" rx="2" />
+                    <circle cx="9" cy="9" r="2" />
+                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                  </svg>
+                </span>
+                <span class="label-text" data-i18n="sections.environmentBackdrop"
+                  >Ambiente y Fondo</span
+                >
+                <svg
+                  class="studio-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </summary>
+              <div class="studio-accordion-body">
+                <div class="control-row compact">
+                  <label
+                    class="control-label"
+                    id="exposure-label"
+                    for="exposure"
+                    data-i18n="controls.exposure"
+                    >Exposición</label
+                  >
+                  <input
+                    type="range"
+                    class="control-slider"
+                    id="exposure"
+                    min="0.5"
+                    max="2"
+                    step="0.05"
+                    value="1.5"
+                    aria-labelledby="exposure-label"
+                    aria-valuetext="1.50 (150%)"
+                  />
+                  <span class="control-value" id="exposure-val">1.50</span>
+                </div>
+
+                <div class="accordion-subblock">
+                  <span class="accordion-sublabel" data-i18n="sections.background">Fondo</span>
+                  <div
+                    class="bg-swatches"
+                    id="bg-swatches"
+                    role="group"
+                    data-i18n-aria="sections.background"
+                    aria-label="Fondo"
+                  ></div>
+                  <div class="control-row compact">
+                    <label class="control-label" for="bg-custom-color" data-i18n="sections.custom"
+                      >Personalizado</label
+                    >
+                    <input
+                      type="color"
+                      class="control-color"
+                      id="bg-custom-color"
+                      value="#080810"
+                    />
+                    <span class="control-value" id="bg-custom-hex">#080810</span>
+                  </div>
+                </div>
+
+                <div class="accordion-subblock">
+                  <span class="accordion-sublabel" data-i18n="sections.telemetry"
+                    >Telemetría del rig</span
+                  >
+                  <div
+                    class="rig-telemetry-strip"
+                    id="rig-telemetry-strip"
+                    role="group"
+                    data-i18n-aria="telemetry.groupLabel"
+                    aria-label="Telemetría del rig de iluminación"
+                  >
+                    <span class="telemetry-item">
+                      <span class="telemetry-label" data-i18n="telemetry.ratio">P/R</span>
+                      <span class="telemetry-value telemetry-ratio" id="telemetry-ratio">—</span>
+                    </span>
+                    <span class="telemetry-sep" aria-hidden="true">·</span>
+                    <span class="telemetry-item">
+                      <span class="telemetry-label" data-i18n="telemetry.angle">Áng</span>
+                      <span class="telemetry-value" id="telemetry-angle">—</span>
+                    </span>
+                    <span class="telemetry-sep" aria-hidden="true">·</span>
+                    <span class="telemetry-item">
+                      <span class="telemetry-label" data-i18n="telemetry.temp">Temp</span>
+                      <span class="telemetry-value" id="telemetry-temp">—</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="studio-accordion" id="sandbox-accordion">
+              <summary class="studio-accordion-summary">
+                <span class="icon" aria-hidden="true">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14" />
+                    <path d="M5 12h14" />
+                  </svg>
+                </span>
+                <span class="label-text" data-i18n="sections.sandboxLab">Laboratorio libre</span>
+                <svg
+                  class="studio-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </summary>
+              <div class="studio-accordion-body">
+                <div class="sandbox-lesson-prompt" id="sandbox-lesson-prompt">
+                  <p data-i18n="sandbox.lessonPrompt">
+                    Añade, duplica o elimina luces libremente en la Lección 9.
+                  </p>
+                  <button type="button" class="sandbox-open-btn" id="btn-open-sandbox">
+                    <span data-i18n="sandbox.openLesson">Ir al Laboratorio libre</span>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5 12h14" />
+                      <path d="m12 5 7 7-7 7" />
+                    </svg>
+                  </button>
+                </div>
+                <div class="sandbox-toolbar hidden" id="sandbox-toolbar">
+                  <h4 class="section-label small">
+                    <span class="label-text" data-i18n="sections.addLight">Agregar Luz</span>
+                  </h4>
+                  <div class="sandbox-add-buttons">
+                    <button
+                      type="button"
+                      class="sandbox-add-btn"
+                      data-type="spot"
+                      data-i18n-title="sandbox.addSpotTitle"
+                      title="Agregar una luz spot enfocada"
+                    >
+                      <span class="add-icon" aria-hidden="true">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.75"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M8 4h8l3 6H5l3-6Z" />
+                          <path d="m7 10-3 10" />
+                          <path d="m17 10 3 10" />
+                          <path d="M12 10v10" />
+                        </svg>
+                      </span>
+                      <span class="add-label" data-i18n="sandbox.addSpot">Spot</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sandbox-add-btn"
+                      data-type="point"
+                      data-i18n-title="sandbox.addPointTitle"
+                      title="Agregar una luz puntual"
+                    >
+                      <span class="add-icon" aria-hidden="true">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.75"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="4" />
+                          <path d="M12 3v2" />
+                          <path d="M12 19v2" />
+                          <path d="M3 12h2" />
+                          <path d="M19 12h2" />
+                        </svg>
+                      </span>
+                      <span class="add-label" data-i18n="sandbox.addPoint">Puntual</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sandbox-add-btn"
+                      data-type="directional"
+                      data-i18n-title="sandbox.addDirectionalTitle"
+                      title="Agregar una luz direccional"
+                    >
+                      <span class="add-icon" aria-hidden="true">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.75"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="4" />
+                          <path d="M12 2v2" />
+                          <path d="M12 20v2" />
+                          <path d="m4.93 4.93 1.41 1.41" />
+                          <path d="m17.66 17.66 1.41 1.41" />
+                          <path d="M2 12h2" />
+                          <path d="M20 12h2" />
+                          <path d="m6.34 17.66-1.41 1.41" />
+                          <path d="m19.07 4.93-1.41 1.41" />
+                        </svg>
+                      </span>
+                      <span class="add-label" data-i18n="sandbox.addDirectional">Direccional</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sandbox-add-btn"
+                      data-type="rect"
+                      data-i18n-title="sandbox.addRectTitle"
+                      title="Agregar un panel softbox"
+                    >
+                      <span class="add-icon" aria-hidden="true">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.75"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect width="18" height="14" x="3" y="5" rx="2" />
+                          <path d="M7 9h10" />
+                          <path d="M7 15h10" />
+                        </svg>
+                      </span>
+                      <span class="add-label" data-i18n="sandbox.addRect">Softbox</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </aside>
@@ -1596,18 +1737,11 @@
             </div>
           </div>
           <h2 id="onboarding-title" data-i18n="onboarding.title">ChromaLab</h2>
-          <p class="subtitle" data-i18n="onboarding.subtitle">
-            Laboratorio Virtual Abierto de Color e Iluminación 3D
-          </p>
-          <p data-i18n="onboarding.intro">
-            Aprende teoría del color observando antes de nombrar: mira en 3D cómo la armonía, la
-            temperatura y la dirección de la luz transforman lo que ves, y ponlo a prueba en el
-            Apartamento 4A.
-          </p>
+          <p class="subtitle" data-i18n="onboarding.subtitle">Estudio 3D de Color e Iluminación</p>
 
-          <div class="overview-section">
-            <h3 class="section-label small">
-              <span class="icon" aria-hidden="true">
+          <ul class="onboarding-cues">
+            <li class="onboarding-cue">
+              <span class="cue-icon" aria-hidden="true">
                 <svg
                   width="16"
                   height="16"
@@ -1619,39 +1753,77 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                  <path
+                    d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
+                  />
+                  <path d="m3.3 7 8.7 5 8.7-5" />
+                  <path d="M12 22V12" />
                 </svg>
               </span>
-              <span data-i18n="overview.title">Sobre este laboratorio</span>
-            </h3>
-            <p data-i18n="overview.description">
-              ChromaLab es un laboratorio virtual abierto y gratuito para cualquier escuela, docente
-              o persona que aprende por su cuenta. Funciona en el navegador, sin cuentas ni
-              servidores, y une un estudio 3D con el Apartamento 4A, un espacio doméstico
-              recorrible.
-            </p>
-            <ul class="overview-list">
-              <li data-i18n="overview.points.0">
-                Prueba armonías cromáticas y montajes de luz antes de llevarlos a tu set, aula o
-                proyecto.
-              </li>
-              <li data-i18n="overview.points.1">
-                En el Apartamento 4A, alterna zonas con interruptores de pared, cambia ambientes
-                Kelvin y calibra tu mirada con el trío de esfera, cilindro y tarjeta gris.
-              </li>
-              <li data-i18n="overview.points.2">
-                Comprueba cada decisión en Mono y con el simulador de daltonismo, y exporta fichas
-                con HEX, HSL y OKLCH.
-              </li>
-            </ul>
-          </div>
+              <div class="cue-copy">
+                <strong data-i18n="onboarding.cues.0.title">Explora en 3D</strong>
+                <span data-i18n="onboarding.cues.0.text"
+                  >Arrastra la vista o mueve los puntos de luz directo en la escena.</span
+                >
+              </div>
+            </li>
+            <li class="onboarding-cue">
+              <span class="cue-icon" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 3v9l7.79 4.5" />
+                  <path d="M12 12 4.21 16.5" />
+                </svg>
+              </span>
+              <div class="cue-copy">
+                <strong data-i18n="onboarding.cues.1.title">Ajusta armonías</strong>
+                <span data-i18n="onboarding.cues.1.text"
+                  >Cambia esquemas HSL u OKLCH y edita cada luz desde el panel derecho.</span
+                >
+              </div>
+            </li>
+            <li class="onboarding-cue">
+              <span class="cue-icon" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </span>
+              <div class="cue-copy">
+                <strong data-i18n="onboarding.cues.2.title">Verifica y exporta</strong>
+                <span data-i18n="onboarding.cues.2.text"
+                  >Prueba en Mono o daltonismo arriba y descarga tu ficha PNG.</span
+                >
+              </div>
+            </li>
+          </ul>
 
           <div class="onboarding-features">
             <div class="feature">
               <span class="feature-icon" aria-hidden="true">
                 <svg
-                  width="18"
-                  height="18"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1669,8 +1841,8 @@
             <div class="feature">
               <span class="feature-icon" aria-hidden="true">
                 <svg
-                  width="18"
-                  height="18"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1691,8 +1863,8 @@
             <div class="feature">
               <span class="feature-icon" aria-hidden="true">
                 <svg
-                  width="18"
-                  height="18"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1732,18 +1904,16 @@
             </span>
           </button>
 
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs onboarding-shortcuts-btn"
-            id="btn-onboarding-shortcuts"
-          >
-            <kbd>?</kbd>
-            <span data-i18n="shortcutsModal.trigger">Atajos de teclado</span>
-          </button>
-
-          <p class="onboarding-hint" data-i18n="onboarding.hint">
-            Usa las flechas izquierda y derecha del teclado para cambiar de lección
-          </p>
+          <div class="onboarding-footer">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs onboarding-shortcuts-btn"
+              id="btn-onboarding-shortcuts"
+            >
+              <kbd>?</kbd>
+              <span data-i18n="shortcutsModal.trigger">Atajos de teclado</span>
+            </button>
+          </div>
         </div>
       </div>
 

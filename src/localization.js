@@ -38,12 +38,16 @@ const COPY = {
             diagram: 'Rueda Cromática y Rig',
             lights: 'Luces en Escena',
             abCompare: 'Comparación A/B',
+            compareReset: 'Comparar y Restablecer',
             harmony: 'Armonía Cromática',
             selectedLight: 'Luz Seleccionada',
             ambient: 'Ambiente',
             background: 'Fondo',
+            environmentBackdrop: 'Ambiente y Fondo',
+            telemetry: 'Telemetría del rig',
+            sandboxLab: 'Laboratorio libre',
             custom: 'Personalizado',
-            model: 'Modelo',
+            model: 'Modelo 3D',
             controls: 'Controles',
             addLight: 'Agregar Luz',
             lessonTab: 'Lección',
@@ -119,16 +123,6 @@ const COPY = {
             cinema: 'Cine y fotografía',
             caribbean: 'Gráfica popular y Caribe'
         },
-        overview: {
-            title: 'Sobre este laboratorio',
-            description:
-                'ChromaLab es un laboratorio virtual abierto y gratuito para cualquier escuela, docente o persona que aprende por su cuenta. Funciona en el navegador, sin cuentas ni servidores, y une un estudio 3D con el Apartamento 4A, un espacio doméstico recorrible.',
-            points: [
-                'Prueba armonías cromáticas y montajes de luz antes de llevarlos a tu set, aula o proyecto.',
-                'En el Apartamento 4A, alterna zonas con interruptores de pared, cambia ambientes Kelvin y calibra tu mirada con el trío de esfera, cilindro y tarjeta gris.',
-                'Comprueba cada decisión en Mono y con el simulador de daltonismo, y exporta fichas con HEX, HSL y OKLCH.'
-            ]
-        },
         buttons: {
             prev: 'Anterior',
             next: 'Siguiente',
@@ -139,9 +133,21 @@ const COPY = {
         },
         onboarding: {
             title: 'ChromaLab',
-            subtitle: 'Laboratorio Virtual Abierto de Color e Iluminación 3D',
-            intro: 'Aprende teoría del color observando antes de nombrar: mira en 3D cómo la armonía, la temperatura y la dirección de la luz transforman lo que ves, y ponlo a prueba en el Apartamento 4A.',
-            hint: 'Usa las flechas izquierda y derecha del teclado para cambiar de lección'
+            subtitle: 'Estudio 3D de Color e Iluminación',
+            cues: [
+                {
+                    title: 'Explora en 3D',
+                    text: 'Arrastra la vista o mueve los puntos de luz directo en la escena.'
+                },
+                {
+                    title: 'Ajusta armonías',
+                    text: 'Cambia esquemas HSL u OKLCH y edita cada luz desde el panel derecho.'
+                },
+                {
+                    title: 'Verifica y exporta',
+                    text: 'Prueba en Mono o daltonismo arriba y descarga tu ficha PNG.'
+                }
+            ]
         },
         features: [{ label: '9 Lecciones' }, { label: 'HSL y OKLCH' }, { label: 'Acceso Abierto' }],
         loader: 'Preparando el laboratorio...',
@@ -154,6 +160,8 @@ const COPY = {
             addPointTitle: 'Agregar una luz puntual',
             addDirectionalTitle: 'Agregar una luz direccional',
             addRectTitle: 'Agregar un panel softbox',
+            lessonPrompt: 'Añade, duplica o elimina luces libremente en la Lección 9.',
+            openLesson: 'Ir al Laboratorio libre',
             removeAria: 'Eliminar luz',
             removeVerb: 'Eliminar',
             dragHint: 'Arrastra en 3D'
@@ -309,12 +317,16 @@ const COPY = {
             diagram: 'Color Wheel & Rig',
             lights: 'Lights in Scene',
             abCompare: 'A/B Compare',
+            compareReset: 'Compare & Reset',
             harmony: 'Color Harmony',
             selectedLight: 'Selected Light',
             ambient: 'Ambient',
             background: 'Background',
+            environmentBackdrop: 'Environment & Backdrop',
+            telemetry: 'Rig Telemetry',
+            sandboxLab: 'Free Sandbox',
             custom: 'Custom',
-            model: 'Model',
+            model: '3D Model',
             controls: 'Controls',
             addLight: 'Add Light',
             lessonTab: 'Lesson',
@@ -390,16 +402,6 @@ const COPY = {
             cinema: 'Cinema & Photography',
             caribbean: 'Caribbean & Popular Graphics'
         },
-        overview: {
-            title: 'About this lab',
-            description:
-                'ChromaLab is a free, open virtual lab for any school, educator, or independent learner. It runs in the browser with no accounts or servers, pairing a 3D studio with Apartment 4A, a walkable domestic space.',
-            points: [
-                'Test color harmonies and lighting rigs before taking them to a real set, classroom, or project.',
-                'In Apartment 4A, flip wall switches, switch Kelvin moods, and calibrate your eye with the matte sphere, metal cylinder, and gray-card trio.',
-                'Check every setup in Mono and CVD simulation, then export practice sheets with HEX, HSL, and OKLCH readouts.'
-            ]
-        },
         buttons: {
             prev: 'Previous',
             next: 'Next',
@@ -410,9 +412,21 @@ const COPY = {
         },
         onboarding: {
             title: 'ChromaLab',
-            subtitle: 'Open Virtual 3D Color & Lighting Laboratory',
-            intro: 'Learn color theory by observing before naming: see in 3D how harmony, color temperature, and light direction reshape what you see, then test it in Apartment 4A.',
-            hint: 'Use the left and right arrow keys to switch lessons'
+            subtitle: '3D Color & Lighting Studio',
+            cues: [
+                {
+                    title: 'Explore in 3D',
+                    text: 'Drag the viewport or move light handles right in the scene.'
+                },
+                {
+                    title: 'Shape harmonies',
+                    text: 'Switch HSL or OKLCH schemes and tune each light on the right.'
+                },
+                {
+                    title: 'Verify & export',
+                    text: 'Check in Mono or CVD above and download your PNG sheet.'
+                }
+            ]
         },
         features: [{ label: '9 Lessons' }, { label: 'HSL & OKLCH' }, { label: 'Open Access' }],
         loader: 'Preparing the lab...',
@@ -425,6 +439,8 @@ const COPY = {
             addPointTitle: 'Add a point light',
             addDirectionalTitle: 'Add a directional light',
             addRectTitle: 'Add a softbox panel',
+            lessonPrompt: 'Add, duplicate, or remove lights freely in Lesson 9.',
+            openLesson: 'Open Free Sandbox',
             removeAria: 'Remove light',
             removeVerb: 'Delete',
             dragHint: 'Drag in 3D'

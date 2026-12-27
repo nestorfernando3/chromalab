@@ -558,8 +558,19 @@ export class UI {
             if (container) clearChildren(container);
         }
 
+        const isSandbox = Boolean(this.currentPreset.isSandbox);
         const toolbar = document.getElementById('sandbox-toolbar');
-        if (toolbar) toolbar.classList.toggle('hidden', !this.currentPreset.isSandbox);
+        if (toolbar) toolbar.classList.toggle('hidden', !isSandbox);
+        const sandboxPrompt = document.getElementById('sandbox-lesson-prompt');
+        if (sandboxPrompt) sandboxPrompt.classList.toggle('hidden', isSandbox);
+        const sandboxAccordion = document.getElementById('sandbox-accordion');
+        if (sandboxAccordion && (!preserveSelection || isSandbox)) {
+            const wasOpen = sandboxAccordion.open;
+            sandboxAccordion.open = isSandbox;
+            if (isSandbox && !wasOpen && typeof sandboxAccordion.scrollIntoView === 'function') {
+                sandboxAccordion.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+            }
+        }
         this.sandboxManager.setupSandboxButtons();
     }
 
@@ -1421,6 +1432,17 @@ export class UI {
                     this._onboarding.open(helpBtn);
                 } else {
                     document.getElementById('onboarding')?.classList.remove('hidden');
+                }
+            },
+            { signal }
+        );
+
+        document.getElementById('btn-open-sandbox')?.addEventListener(
+            'click',
+            () => {
+                const sandboxIdx = getPresetNames().indexOf('sandbox');
+                if (sandboxIdx >= 0) {
+                    this.loadLesson(sandboxIdx);
                 }
             },
             { signal }

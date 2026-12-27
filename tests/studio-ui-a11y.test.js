@@ -1893,17 +1893,13 @@ describe('Wave 4 Studio UX & A11y — rig-metrics, shortcuts modal, Shift+R, M/A
         expect(parsedDoc.querySelector('#onboarding #btn-onboarding-shortcuts')).not.toBeNull();
         expect(parsedDoc.querySelector('.copyright-footer #btn-shortcuts-footer')).not.toBeNull();
 
-        // Lesson reset button, telemetry strip, recommended model pill
+        // Lesson reset button, telemetry strip in environment accordion, recommended model pill
         expect(parsedDoc.querySelector('#ab-compare-section #btn-reset-lesson')).not.toBeNull();
-        const telemetryStrip = parsedDoc.querySelector('.lights-overview #rig-telemetry-strip');
-        const lightsList = parsedDoc.querySelector('.lights-overview #lights-overview-list');
+        const telemetryStrip = parsedDoc.querySelector(
+            '#environment-accordion #rig-telemetry-strip'
+        );
         expect(telemetryStrip).not.toBeNull();
-        expect(
-            Boolean(
-                telemetryStrip.compareDocumentPosition(lightsList) &
-                Node.DOCUMENT_POSITION_FOLLOWING
-            )
-        ).toBe(true);
+        expect(parsedDoc.querySelector('.lights-overview #lights-overview-list')).not.toBeNull();
         expect(parsedDoc.querySelector('#teach-panel #btn-recommended-model')).not.toBeNull();
 
         // CSS A11y & 390px fixes
@@ -2261,5 +2257,79 @@ describe('Wave 4 Studio UX & A11y — rig-metrics, shortcuts modal, Shift+R, M/A
         const toast = document.getElementById('studio-toast');
         expect(toast?.classList.contains('hidden')).toBe(false);
         expect(toast?.textContent).toMatch(/Softbox/i);
+    });
+
+    it('streamlines Studio rails with progressive disclosure accordions, auto-expands Sandbox on Lesson 9, and trims onboarding to 3 cues', async () => {
+        const parsedDoc = new DOMParser().parseFromString(indexHtml, 'text/html');
+
+        // Right rail puts core creative controls before collapsed accordions
+        const harmonyEl = parsedDoc.getElementById('harmony-controls-section');
+        const lightSelEl = parsedDoc.getElementById('light-selector');
+        const modelSelEl = parsedDoc.getElementById('model-selector');
+        const abDetails = parsedDoc.getElementById('ab-compare-section');
+        const envDetails = parsedDoc.getElementById('environment-accordion');
+        const sandboxDetails = parsedDoc.getElementById('sandbox-accordion');
+
+        expect(abDetails?.tagName).toBe('DETAILS');
+        expect(envDetails?.tagName).toBe('DETAILS');
+        expect(sandboxDetails?.tagName).toBe('DETAILS');
+        expect(abDetails?.classList.contains('studio-accordion')).toBe(true);
+        expect(envDetails?.classList.contains('studio-accordion')).toBe(true);
+        expect(sandboxDetails?.classList.contains('studio-accordion')).toBe(true);
+        expect(abDetails?.hasAttribute('open')).toBe(false);
+        expect(envDetails?.hasAttribute('open')).toBe(false);
+        expect(sandboxDetails?.hasAttribute('open')).toBe(false);
+
+        const isBefore = (a, b) =>
+            Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(isBefore(harmonyEl, lightSelEl)).toBe(true);
+        expect(isBefore(lightSelEl, modelSelEl)).toBe(true);
+        expect(isBefore(modelSelEl, abDetails)).toBe(true);
+        expect(isBefore(abDetails, envDetails)).toBe(true);
+        expect(isBefore(envDetails, sandboxDetails)).toBe(true);
+
+        // Left rail puts Goal + Practice before collapsed "What to Observe" accordion
+        const goalEl = parsedDoc.querySelector('#teach-panel .goal-section');
+        const practiceEl = parsedDoc.querySelector('#teach-panel .practice-section');
+        const observeDetails = parsedDoc.getElementById('observe-accordion');
+        expect(observeDetails?.tagName).toBe('DETAILS');
+        expect(observeDetails?.classList.contains('studio-accordion')).toBe(true);
+        expect(observeDetails?.hasAttribute('open')).toBe(false);
+        expect(observeDetails?.querySelector('#observe-list')).not.toBeNull();
+        expect(isBefore(goalEl, practiceEl)).toBe(true);
+        expect(isBefore(practiceEl, observeDetails)).toBe(true);
+
+        // Streamlined onboarding card has 3 scannable cues and no verbose overview wall
+        expect(parsedDoc.querySelectorAll('#onboarding .onboarding-cue')).toHaveLength(3);
+        expect(parsedDoc.querySelector('#onboarding .overview-section')).toBeNull();
+        expect(parsedDoc.querySelector('#onboarding #btn-start')).not.toBeNull();
+        expect(parsedDoc.querySelector('#onboarding #btn-onboarding-shortcuts')).not.toBeNull();
+
+        // Runtime: Sandbox accordion stays collapsed on Lessons 1-8 and auto-expands on Lesson 9
+        const { ui } = createStudioUi({ embed: true, language: 'es' });
+        await ui.loadLesson(0);
+
+        const liveSandboxAccordion = document.getElementById('sandbox-accordion');
+        const liveSandboxPrompt = document.getElementById('sandbox-lesson-prompt');
+        const liveSandboxToolbar = document.getElementById('sandbox-toolbar');
+        expect(liveSandboxAccordion.open).toBe(false);
+        expect(liveSandboxPrompt.classList.contains('hidden')).toBe(false);
+        expect(liveSandboxToolbar.classList.contains('hidden')).toBe(true);
+
+        // Clicking #btn-open-sandbox jumps to Lesson 9 (Sandbox) and auto-expands accordion
+        document.getElementById('btn-open-sandbox').click();
+        await vi.waitFor(() => {
+            expect(ui.currentPreset?.isSandbox).toBe(true);
+        });
+        expect(liveSandboxAccordion.open).toBe(true);
+        expect(liveSandboxPrompt.classList.contains('hidden')).toBe(true);
+        expect(liveSandboxToolbar.classList.contains('hidden')).toBe(false);
+
+        // Switching back to Lesson 2 collapses Sandbox accordion again
+        await ui.loadLesson(1);
+        expect(ui.currentPreset?.isSandbox).toBeFalsy();
+        expect(liveSandboxAccordion.open).toBe(false);
+        expect(liveSandboxPrompt.classList.contains('hidden')).toBe(false);
+        expect(liveSandboxToolbar.classList.contains('hidden')).toBe(true);
     });
 });
