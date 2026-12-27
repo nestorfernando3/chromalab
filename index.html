@@ -124,9 +124,8 @@
 
       <div class="apt-title">
         <h1 class="apt-title-name" data-i18n="header.title">4A</h1>
-        <span class="apt-title-sub" data-i18n="header.subtitle"
-          >Laboratorio Arquitectónico de Color y Luz</span
-        >
+        <span class="apt-title-sep" aria-hidden="true">·</span>
+        <span class="apt-title-sub" data-i18n="header.subtitle">ChromaLab</span>
       </div>
 
       <div class="apt-topbar-actions">
@@ -137,7 +136,7 @@
 
         <button
           type="button"
-          class="apt-icon-btn"
+          class="apt-icon-btn apt-reset-btn"
           id="apt-reset-view"
           data-i18n-title="header.resetView"
           data-i18n-aria="header.resetViewAria"
@@ -159,33 +158,7 @@
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
             <path d="M3 3v5h5" />
           </svg>
-        </button>
-
-        <button
-          type="button"
-          class="apt-icon-btn apt-export-unity-header"
-          id="apt-export-unity"
-          data-i18n-title="header.exportUnity"
-          data-i18n-aria="header.exportUnityAria"
-          title="Exportar a Unity"
-          aria-label="Exportar la iluminación y cámara actuales como preset JSON para Unity (opcional)"
-        >
-          <svg
-            class="apt-svg-icon"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" x2="12" y1="15" y2="3" />
-          </svg>
+          <span class="apt-topbar-btn-label" data-i18n="header.resetShort">Reset</span>
         </button>
 
         <button
@@ -411,20 +384,21 @@
             </button>
           </nav>
 
-          <div class="apt-lesson-meta-row">
-            <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
-            <div
-              class="apt-palette-swatches"
-              id="apt-lesson-swatches"
-              role="group"
-              data-i18n-aria="teach.palette"
-              aria-label="Paleta de la lección"
-            ></div>
+          <div class="apt-lesson-hero">
+            <div class="apt-lesson-meta-row">
+              <span class="apt-category-pill" id="apt-lesson-category">Fundamentos</span>
+              <div
+                class="apt-palette-swatches"
+                id="apt-lesson-swatches"
+                role="group"
+                data-i18n-aria="teach.palette"
+                aria-label="Paleta de la lección"
+              ></div>
+            </div>
+            <h3 class="apt-lesson-heading" id="apt-lesson-title">Matiz, Saturación y Valor</h3>
           </div>
 
-          <h3 class="apt-lesson-heading" id="apt-lesson-title">Matiz, Saturación y Valor</h3>
-
-          <section class="apt-card">
+          <section class="apt-card apt-goal-card">
             <h4 class="apt-card-label" data-i18n="teach.goal">Objetivo</h4>
             <p class="apt-card-text" id="apt-lesson-goal"></p>
           </section>
@@ -438,72 +412,143 @@
             <p class="apt-lab-check-tweak" id="apt-lab-check-tweak"></p>
           </section>
 
-          <section class="apt-card">
-            <h4 class="apt-card-label" data-i18n="teach.observe">Qué observar en el espacio</h4>
-            <ul class="apt-observe-list" id="apt-lesson-observe"></ul>
-          </section>
-
-          <section class="apt-card">
-            <h4 class="apt-card-label" data-i18n="teach.practice">Práctica espacial</h4>
-            <p class="apt-sub-label" data-i18n="teach.task">Tarea</p>
-            <p class="apt-card-text" id="apt-lesson-task"></p>
-            <p class="apt-sub-label" data-i18n="teach.expected">Resultado esperado</p>
-            <p class="apt-card-text muted" id="apt-lesson-expected"></p>
-          </section>
-
-          <details class="apt-capsule-section" id="apt-capsule-section">
-            <summary class="apt-capsule-summary">
-              <svg
-                class="apt-svg-icon"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M7 3v18" />
-                <path d="M17 3v18" />
-                <path d="M3 12h18" />
-              </svg>
-              <span data-i18n="teach.capsuleHeading">Referentes y cápsula</span>
-              <svg
-                class="apt-chevron-icon apt-capsule-chevron"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </summary>
-            <div class="apt-capsule-body">
-              <p class="apt-card-text" id="apt-capsule-summary-text"></p>
-              <div class="apt-capsule-item">
-                <span class="apt-sub-label" data-i18n="teach.perceptualNote">Nota perceptual</span>
-                <p class="apt-card-text muted" id="apt-capsule-perceptual"></p>
-              </div>
-              <div class="apt-capsule-item">
-                <span class="apt-sub-label" data-i18n="teach.cinemaRef">Cine y fotografía</span>
-                <p class="apt-card-text muted" id="apt-capsule-cinema"></p>
-              </div>
-              <div class="apt-capsule-item">
-                <span class="apt-sub-label" data-i18n="teach.caribbeanRef"
-                  >Gráfica popular y Caribe</span
+          <div class="apt-accordions-stack">
+            <details class="apt-accordion" id="apt-observe-accordion">
+              <summary class="apt-accordion-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                 >
-                <p class="apt-card-text muted" id="apt-capsule-caribbean"></p>
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <span data-i18n="teach.observe">Qué observar</span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body">
+                <ul class="apt-observe-list" id="apt-lesson-observe"></ul>
               </div>
-            </div>
-          </details>
+            </details>
+
+            <details class="apt-accordion" id="apt-practice-accordion">
+              <summary class="apt-accordion-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="12" cy="12" r="5" />
+                  <circle cx="12" cy="12" r="1.5" />
+                </svg>
+                <span data-i18n="teach.practice">Práctica guiada</span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body">
+                <p class="apt-sub-label" data-i18n="teach.task">Tarea</p>
+                <p class="apt-card-text" id="apt-lesson-task"></p>
+                <p class="apt-sub-label" data-i18n="teach.expected">Resultado esperado</p>
+                <p class="apt-card-text muted" id="apt-lesson-expected"></p>
+              </div>
+            </details>
+
+            <details class="apt-accordion apt-capsule-section" id="apt-capsule-section">
+              <summary class="apt-accordion-summary apt-capsule-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="18" height="18" x="3" y="3" rx="2" />
+                  <path d="M7 3v18" />
+                  <path d="M17 3v18" />
+                  <path d="M3 12h18" />
+                </svg>
+                <span data-i18n="teach.capsuleHeading">Referentes y cápsula</span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron apt-capsule-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body apt-capsule-body">
+                <p class="apt-card-text" id="apt-capsule-summary-text"></p>
+                <div class="apt-capsule-item">
+                  <span class="apt-sub-label" data-i18n="teach.perceptualNote"
+                    >Nota perceptual</span
+                  >
+                  <p class="apt-card-text muted" id="apt-capsule-perceptual"></p>
+                </div>
+                <div class="apt-capsule-item">
+                  <span class="apt-sub-label" data-i18n="teach.cinemaRef">Cine y fotografía</span>
+                  <p class="apt-card-text muted" id="apt-capsule-cinema"></p>
+                </div>
+                <div class="apt-capsule-item">
+                  <span class="apt-sub-label" data-i18n="teach.caribbeanRef"
+                    >Gráfica popular y Caribe</span
+                  >
+                  <p class="apt-card-text muted" id="apt-capsule-caribbean"></p>
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
       </aside>
 
@@ -572,161 +617,61 @@
         </div>
 
         <div class="apt-panel-body" id="apt-controls-body">
-          <!-- Live Photometric Meter (2x2 tabular-nums) -->
+          <!-- Compact Live Photometric Meter Strip -->
           <section
-            class="apt-card apt-meter-card"
+            class="apt-meter-strip"
             id="apt-photometric-meter"
             data-i18n-aria="controls.meter.heading"
             aria-label="Fotómetro en vivo"
           >
-            <h3 class="apt-card-label" data-i18n="controls.meter.heading">Fotómetro en vivo</h3>
-            <div class="apt-meter-grid">
-              <div class="apt-meter-cell">
-                <span class="apt-meter-label" data-i18n="controls.meter.keyFill">Key : Fill</span>
+            <div class="apt-meter-top">
+              <div class="apt-meter-stat">
                 <span class="apt-meter-value" id="apt-meter-keyfill">—</span>
-                <span class="apt-meter-sub" id="apt-meter-contrast">—</span>
+                <span class="apt-meter-meta">
+                  <span class="apt-meter-k" data-i18n="controls.meter.keyFill">Key : Fill</span>
+                  <span aria-hidden="true">·</span>
+                  <span class="apt-meter-sub" id="apt-meter-contrast">—</span>
+                </span>
               </div>
-              <div class="apt-meter-cell">
-                <span class="apt-meter-label" data-i18n="controls.meter.share"
-                  >Prácticas / Rig</span
-                >
-                <span class="apt-meter-value" id="apt-meter-share">0% / 0%</span>
-                <div
-                  class="apt-meter-bar"
-                  role="img"
-                  data-i18n-aria="controls.meter.shareBarAria"
-                  aria-label="Proporción de iluminancia prácticas frente a rig"
-                >
-                  <span class="apt-meter-bar-practicals" id="apt-meter-bar-practicals"></span>
-                  <span class="apt-meter-bar-rig" id="apt-meter-bar-rig"></span>
-                </div>
-              </div>
-              <div class="apt-meter-cell">
-                <span class="apt-meter-label" data-i18n="controls.meter.cct">Mezcla CCT</span>
+              <div class="apt-meter-stat apt-meter-stat-right">
                 <span class="apt-meter-value" id="apt-meter-cct">—</span>
-                <span class="apt-meter-sub" id="apt-meter-cct-sub">—</span>
+                <span class="apt-meter-meta">
+                  <span class="apt-meter-k" data-i18n="controls.meter.cctShort">CCT</span>
+                  <span aria-hidden="true">·</span>
+                  <span class="apt-meter-sub" id="apt-meter-cct-sub">—</span>
+                </span>
               </div>
-              <div class="apt-meter-cell">
-                <span class="apt-meter-label" data-i18n="controls.meter.exposure"
-                  >Exposición / Zonas</span
-                >
-                <span class="apt-meter-value" id="apt-meter-exposure">1.15 · 3/3</span>
+            </div>
+            <div
+              class="apt-meter-bar"
+              role="img"
+              data-i18n-aria="controls.meter.shareBarAria"
+              aria-label="Proporción de iluminancia prácticas frente a rig"
+            >
+              <span class="apt-meter-bar-practicals" id="apt-meter-bar-practicals"></span>
+              <span class="apt-meter-bar-rig" id="apt-meter-bar-rig"></span>
+            </div>
+            <div class="apt-meter-bottom">
+              <span class="apt-meter-inline">
+                <span class="apt-meter-k" data-i18n="controls.meter.shareShort">Práct. / Rig</span>
+                <span class="apt-meter-inline-val" id="apt-meter-share">0% / 0%</span>
+              </span>
+              <span class="apt-meter-inline apt-meter-inline-right">
+                <span class="apt-meter-inline-val" id="apt-meter-exposure">1.15 · 3/3</span>
                 <span class="apt-meter-sub" id="apt-meter-lights">0 luces</span>
-              </div>
+              </span>
             </div>
           </section>
 
-          <!-- Quick Lighting Isolation Control (3-way segmented bar) -->
-          <section class="apt-card">
-            <h3 class="apt-card-label" data-i18n="controls.isolationHeading">Aislar fuentes</h3>
-            <div
-              class="apt-isolation-bar"
-              id="apt-isolation-group"
-              role="group"
-              data-i18n-aria="controls.isolationHeading"
-              aria-label="Aislar fuentes"
-            >
-              <button
-                type="button"
-                class="apt-isolation-btn active"
-                data-isolation="all"
-                aria-pressed="true"
-                data-i18n="controls.isolation.all"
-                data-i18n-title="controls.isolationTitles.all"
-                title="Escena completa (rig y prácticas)"
-              >
-                Completa
-              </button>
-              <button
-                type="button"
-                class="apt-isolation-btn"
-                data-isolation="rig"
-                aria-pressed="false"
-                data-i18n="controls.isolation.rig"
-                data-i18n-title="controls.isolationTitles.rig"
-                title="Solo Rig de estudio (silenciar prácticas)"
-              >
-                Solo Rig
-              </button>
-              <button
-                type="button"
-                class="apt-isolation-btn"
-                data-isolation="practicals"
-                aria-pressed="false"
-                data-i18n="controls.isolation.practicals"
-                data-i18n-title="controls.isolationTitles.practicals"
-                title="Solo luces prácticas (silenciar rig)"
-              >
-                Prácticas
-              </button>
-            </div>
-          </section>
-
-          <section class="apt-card">
-            <h3 class="apt-card-label" data-i18n="controls.viewpointsHeading">Puntos de vista</h3>
-            <div
-              class="apt-pill-grid"
-              id="apt-viewpoints-grid"
-              role="group"
-              data-i18n-aria="controls.viewpointsHeading"
-              aria-label="Puntos de vista"
-            >
-              <button
-                type="button"
-                class="apt-pill-btn active"
-                data-viewpoint="spawn"
-                aria-pressed="true"
-                data-i18n="controls.viewpoints.spawn"
-              >
-                Entrada
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn"
-                data-viewpoint="living"
-                aria-pressed="false"
-                data-i18n="controls.viewpoints.living"
-              >
-                Sala de estar
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn"
-                data-viewpoint="study"
-                aria-pressed="false"
-                data-i18n="controls.viewpoints.study"
-              >
-                Rincón de estudio
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn"
-                data-viewpoint="kitchen"
-                aria-pressed="false"
-                data-i18n="controls.viewpoints.kitchen"
-              >
-                Cocina e isla
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn apt-pill-span"
-                data-viewpoint="calibration"
-                aria-pressed="false"
-                data-i18n="controls.viewpoints.calibration"
-              >
-                Trío de calibración
-              </button>
-            </div>
-          </section>
-
-          <section class="apt-card">
-            <h3 class="apt-card-label" data-i18n="controls.moodHeading">Ambientes de luz</h3>
+          <!-- 1. Immediate Quick Moods (2x2 one-click atmospheres) -->
+          <section class="apt-card apt-section-compact">
+            <h3 class="apt-card-label" data-i18n="controls.moodHeading">Ambientes rápidos</h3>
             <div
               class="apt-pill-grid"
               id="apt-moods-grid"
               role="group"
               data-i18n-aria="controls.moodHeading"
-              aria-label="Ambientes de luz"
+              aria-label="Ambientes rápidos"
             >
               <button
                 type="button"
@@ -767,216 +712,438 @@
             </div>
           </section>
 
-          <section class="apt-card">
-            <h3 class="apt-card-label" data-i18n="controls.visionHeading">
-              Simulación visual (CVD / Mono)
-            </h3>
-            <div
-              class="apt-pill-grid apt-vision-grid"
-              id="apt-vision-grid"
-              role="group"
-              data-i18n-aria="controls.visionHeading"
-              aria-label="Simulación visual (CVD / Mono)"
-            >
-              <button
-                type="button"
-                class="apt-pill-btn active"
-                data-cvd="normal"
-                aria-pressed="true"
-                data-i18n="controls.vision.normal"
+          <!-- 2. Room Lights (Quick Isolation + 1-click Mono + Studio Rig + 3 Practical Zones) -->
+          <section class="apt-card apt-lights-section">
+            <h3 class="apt-card-label" data-i18n="controls.lightsHeading">Luces del espacio</h3>
+
+            <div class="apt-quick-strip">
+              <div
+                class="apt-isolation-bar"
+                id="apt-isolation-group"
+                role="group"
+                data-i18n-aria="controls.isolationHeading"
+                aria-label="Aislar fuentes"
               >
-                Normal
-              </button>
+                <button
+                  type="button"
+                  class="apt-isolation-btn active"
+                  data-isolation="all"
+                  aria-pressed="true"
+                  data-i18n="controls.isolation.all"
+                  data-i18n-title="controls.isolationTitles.all"
+                  title="Escena completa (rig y prácticas)"
+                >
+                  Completa
+                </button>
+                <button
+                  type="button"
+                  class="apt-isolation-btn"
+                  data-isolation="rig"
+                  aria-pressed="false"
+                  data-i18n="controls.isolation.rig"
+                  data-i18n-title="controls.isolationTitles.rig"
+                  title="Solo Rig de estudio (silenciar prácticas)"
+                >
+                  Solo Rig
+                </button>
+                <button
+                  type="button"
+                  class="apt-isolation-btn"
+                  data-isolation="practicals"
+                  aria-pressed="false"
+                  data-i18n="controls.isolation.practicals"
+                  data-i18n-title="controls.isolationTitles.practicals"
+                  title="Solo luces prácticas (silenciar rig)"
+                >
+                  Prácticas
+                </button>
+              </div>
               <button
                 type="button"
-                class="apt-pill-btn"
-                data-cvd="monochrome"
+                class="apt-mono-quick-btn"
+                id="apt-mono-quick-btn"
                 aria-pressed="false"
-                data-i18n="controls.vision.monochrome"
+                data-i18n="controls.monoQuick"
                 data-i18n-title="controls.visionMonoTitle"
+                data-i18n-aria="controls.monoQuickAria"
                 title="Alternar luminancia Mono (atajo V o M)"
+                aria-label="Alternar vista monocromática de luminancia (atajo M o V)"
               >
                 Mono
               </button>
-              <button
-                type="button"
-                class="apt-pill-btn"
-                data-cvd="protanopia"
-                aria-pressed="false"
-                data-i18n="controls.vision.protanopia"
-              >
-                Protanopia
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn"
-                data-cvd="deuteranopia"
-                aria-pressed="false"
-                data-i18n="controls.vision.deuteranopia"
-              >
-                Deuteranopia
-              </button>
-              <button
-                type="button"
-                class="apt-pill-btn apt-pill-span"
-                data-cvd="tritanopia"
-                aria-pressed="false"
-                data-i18n="controls.vision.tritanopia"
-              >
-                Tritanopia
-              </button>
-            </div>
-          </section>
-
-          <section class="apt-card">
-            <h3 class="apt-card-label" data-i18n="controls.abHeading">
-              Comparar iluminación (A ↔ B)
-            </h3>
-            <div
-              class="apt-ab-row"
-              role="group"
-              data-i18n-aria="controls.abHeading"
-              aria-label="Comparar iluminación (A ↔ B)"
-            >
-              <button
-                type="button"
-                class="apt-secondary-btn apt-ab-store-btn"
-                id="apt-ab-store"
-                data-i18n="controls.abStore"
-              >
-                Guardar A
-              </button>
-              <button
-                type="button"
-                class="apt-secondary-btn apt-ab-compare-btn"
-                id="apt-ab-compare"
-                aria-pressed="false"
-                data-i18n-aria="controls.abCompareAria"
-                aria-label="Mostrar referencia de iluminación A"
-                disabled
-                data-i18n="controls.abCompare"
-              >
-                Comparar A↔B
-              </button>
-            </div>
-          </section>
-
-          <section class="apt-card">
-            <div class="apt-section-top">
-              <h3 class="apt-card-label" data-i18n="controls.rigHeading">Rig de Estudio (Sala)</h3>
-              <label class="apt-switch-label">
-                <input
-                  type="checkbox"
-                  class="apt-switch"
-                  id="apt-rig-toggle"
-                  checked
-                  role="switch"
-                  data-i18n-aria="controls.rigToggle"
-                  aria-label="Activar luces de lección"
-                />
-              </label>
             </div>
 
-            <div class="apt-slider-row">
-              <label for="apt-rig-intensity" data-i18n="controls.rigIntensity"
+            <div class="apt-rig-card" id="apt-rig-card">
+              <div class="apt-zone-head">
+                <div class="apt-zone-title-group">
+                  <span class="apt-rig-swatch" aria-hidden="true"></span>
+                  <span class="apt-zone-name" data-i18n="controls.rigCompactHeading"
+                    >Rig de estudio</span
+                  >
+                </div>
+                <div class="apt-zone-head-right">
+                  <span class="apt-num-readout" id="apt-rig-intensity-val">135%</span>
+                  <label class="apt-switch-label">
+                    <input
+                      type="checkbox"
+                      class="apt-switch"
+                      id="apt-rig-toggle"
+                      checked
+                      role="switch"
+                      data-i18n-aria="controls.rigToggle"
+                      aria-label="Activar luces de lección"
+                    />
+                  </label>
+                </div>
+              </div>
+              <label class="sr-only" for="apt-rig-intensity" data-i18n="controls.rigIntensity"
                 >Intensidad del rig</label
               >
-              <span class="apt-num-readout" id="apt-rig-intensity-val">135%</span>
+              <input
+                type="range"
+                class="apt-range"
+                id="apt-rig-intensity"
+                min="0"
+                max="3"
+                step="0.05"
+                value="1.35"
+                aria-valuetext="135%"
+              />
+              <details class="apt-zone-tune" id="apt-rig-options">
+                <summary class="apt-zone-tune-summary">
+                  <span class="apt-zone-tune-label" data-i18n="controls.rigOptions"
+                    >Opciones del rig</span
+                  >
+                  <svg
+                    class="apt-chevron-icon apt-zone-tune-chevron"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </summary>
+                <div class="apt-zone-tune-body">
+                  <div class="apt-toggle-row">
+                    <label for="apt-sync-zones" data-i18n="controls.syncZones"
+                      >Teñir zonas según lección</label
+                    >
+                    <input
+                      type="checkbox"
+                      class="apt-switch"
+                      id="apt-sync-zones"
+                      checked
+                      role="switch"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    class="apt-secondary-btn"
+                    id="apt-reset-warm"
+                    data-i18n="controls.resetWarm"
+                  >
+                    Restaurar luz cálida hogar
+                  </button>
+                </div>
+              </details>
             </div>
-            <input
-              type="range"
-              class="apt-range"
-              id="apt-rig-intensity"
-              min="0"
-              max="3"
-              step="0.05"
-              value="1.35"
-              aria-valuetext="135%"
-            />
 
-            <div class="apt-slider-row">
-              <label for="apt-exposure" data-i18n="controls.exposureLabel">Exposición</label>
-              <span class="apt-num-readout" id="apt-exposure-val">1.15</span>
-            </div>
-            <input
-              type="range"
-              class="apt-range"
-              id="apt-exposure"
-              min="0.5"
-              max="2"
-              step="0.05"
-              value="1.15"
-              aria-valuetext="1.15"
-            />
-
-            <div class="apt-toggle-row">
-              <label for="apt-sync-zones" data-i18n="controls.syncZones"
-                >Teñir zonas según lección</label
-              >
-              <input type="checkbox" class="apt-switch" id="apt-sync-zones" checked role="switch" />
-            </div>
-
-            <button
-              type="button"
-              class="apt-secondary-btn"
-              id="apt-reset-warm"
-              data-i18n="controls.resetWarm"
-            >
-              Restaurar luz cálida hogar
-            </button>
-          </section>
-
-          <section class="apt-zones-section">
-            <h3 class="apt-card-label" data-i18n="controls.zonesHeading">Zonas Prácticas</h3>
             <div class="apt-zones-list" id="apt-zones-list"></div>
           </section>
 
-          <section class="apt-card apt-unity-card">
-            <h3 class="apt-card-label" data-i18n="controls.unityTitle">
-              Ficha PNG y puente a Unity
-            </h3>
-            <p class="apt-card-text muted" data-i18n="controls.unityDesc">
-              Exporta una ficha fotométrica PNG lista para entrega o intercambia presets JSON (rig,
-              zonas, Kelvin y cámara) con el proyecto opcional Unity Apartment4A.
-            </p>
-            <button
-              type="button"
-              class="apt-primary-btn"
-              id="apt-export-png-btn"
-              data-i18n="controls.exportSheetBtn"
-              data-i18n-title="controls.exportSheetTitle"
-              title="Exportar ficha fotométrica PNG (1280×860)"
+          <!-- 3. Quick Viewpoints -->
+          <section class="apt-card apt-section-compact">
+            <h3 class="apt-card-label" data-i18n="controls.viewpointsHeading">Puntos de vista</h3>
+            <div
+              class="apt-pill-grid"
+              id="apt-viewpoints-grid"
+              role="group"
+              data-i18n-aria="controls.viewpointsHeading"
+              aria-label="Puntos de vista"
             >
-              Exportar ficha PNG
-            </button>
-            <div class="apt-unity-actions">
               <button
                 type="button"
-                class="apt-secondary-btn"
-                id="apt-unity-export-btn"
-                data-i18n="controls.unityExportBtn"
+                class="apt-pill-btn apt-pill-span"
+                data-viewpoint="calibration"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.calibration"
               >
-                Exportar preset JSON
+                Trío de calibración
               </button>
               <button
                 type="button"
-                class="apt-secondary-btn"
-                id="apt-unity-import-btn"
-                data-i18n="controls.unityImportBtn"
+                class="apt-pill-btn"
+                data-viewpoint="living"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.living"
               >
-                Importar preset JSON
+                Sala de estar
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-viewpoint="study"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.study"
+              >
+                Rincón de estudio
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn"
+                data-viewpoint="kitchen"
+                aria-pressed="false"
+                data-i18n="controls.viewpoints.kitchen"
+              >
+                Cocina e isla
+              </button>
+              <button
+                type="button"
+                class="apt-pill-btn active"
+                data-viewpoint="spawn"
+                aria-pressed="true"
+                data-i18n="controls.viewpoints.spawn"
+              >
+                Entrada
               </button>
             </div>
-            <input
-              type="file"
-              id="apt-unity-import-input"
-              class="sr-only"
-              accept=".json,application/json"
-              tabindex="-1"
-              aria-hidden="true"
-            />
-            <p class="apt-unity-feedback" id="apt-unity-feedback" aria-live="polite" hidden></p>
           </section>
+
+          <!-- 4. Progressive Disclosure Accordions (collapsed by default) -->
+          <div class="apt-accordions-stack">
+            <details class="apt-accordion" id="apt-vision-accordion">
+              <summary class="apt-accordion-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <span data-i18n="controls.visionAccordion">Visión y Comparación</span>
+                <span class="apt-accordion-badge" id="apt-vision-badge" hidden></span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body">
+                <div class="apt-sub-section">
+                  <h4 class="apt-sub-heading" data-i18n="controls.visionHeading">
+                    Simulación visual (CVD / Mono)
+                  </h4>
+                  <div
+                    class="apt-pill-grid apt-vision-grid"
+                    id="apt-vision-grid"
+                    role="group"
+                    data-i18n-aria="controls.visionHeading"
+                    aria-label="Simulación visual (CVD / Mono)"
+                  >
+                    <button
+                      type="button"
+                      class="apt-pill-btn active"
+                      data-cvd="normal"
+                      aria-pressed="true"
+                      data-i18n="controls.vision.normal"
+                    >
+                      Normal
+                    </button>
+                    <button
+                      type="button"
+                      class="apt-pill-btn"
+                      data-cvd="monochrome"
+                      aria-pressed="false"
+                      data-i18n="controls.vision.monochrome"
+                      data-i18n-title="controls.visionMonoTitle"
+                      title="Alternar luminancia Mono (atajo V o M)"
+                    >
+                      Mono
+                    </button>
+                    <button
+                      type="button"
+                      class="apt-pill-btn"
+                      data-cvd="protanopia"
+                      aria-pressed="false"
+                      data-i18n="controls.vision.protanopia"
+                    >
+                      Protanopia
+                    </button>
+                    <button
+                      type="button"
+                      class="apt-pill-btn"
+                      data-cvd="deuteranopia"
+                      aria-pressed="false"
+                      data-i18n="controls.vision.deuteranopia"
+                    >
+                      Deuteranopia
+                    </button>
+                    <button
+                      type="button"
+                      class="apt-pill-btn apt-pill-span"
+                      data-cvd="tritanopia"
+                      aria-pressed="false"
+                      data-i18n="controls.vision.tritanopia"
+                    >
+                      Tritanopia
+                    </button>
+                  </div>
+                </div>
+
+                <div class="apt-sub-section">
+                  <h4 class="apt-sub-heading" data-i18n="controls.abHeading">
+                    Comparar iluminación (A ↔ B)
+                  </h4>
+                  <div
+                    class="apt-ab-row"
+                    role="group"
+                    data-i18n-aria="controls.abHeading"
+                    aria-label="Comparar iluminación (A ↔ B)"
+                  >
+                    <button
+                      type="button"
+                      class="apt-secondary-btn apt-ab-store-btn"
+                      id="apt-ab-store"
+                      data-i18n="controls.abStore"
+                    >
+                      Guardar A
+                    </button>
+                    <button
+                      type="button"
+                      class="apt-secondary-btn apt-ab-compare-btn"
+                      id="apt-ab-compare"
+                      aria-pressed="false"
+                      data-i18n-aria="controls.abCompareAria"
+                      aria-label="Mostrar referencia de iluminación A"
+                      disabled
+                      data-i18n="controls.abCompare"
+                    >
+                      Comparar A↔B
+                    </button>
+                  </div>
+                </div>
+
+                <div class="apt-sub-section">
+                  <div class="apt-slider-row">
+                    <label for="apt-exposure" data-i18n="controls.exposureLabel">Exposición</label>
+                    <span class="apt-num-readout" id="apt-exposure-val">1.15</span>
+                  </div>
+                  <input
+                    type="range"
+                    class="apt-range"
+                    id="apt-exposure"
+                    min="0.5"
+                    max="2"
+                    step="0.05"
+                    value="1.15"
+                    aria-valuetext="1.15"
+                  />
+                </div>
+              </div>
+            </details>
+
+            <details class="apt-accordion apt-unity-card" id="apt-export-accordion">
+              <summary class="apt-accordion-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" x2="12" y1="15" y2="3" />
+                </svg>
+                <span data-i18n="controls.exportAccordion">Exportar y Unity</span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body">
+                <p class="apt-card-text muted" data-i18n="controls.unityDesc">
+                  Exporta una ficha fotométrica PNG lista para entrega o intercambia presets JSON
+                  (rig, zonas, Kelvin y cámara) con el proyecto opcional Unity Apartment4A.
+                </p>
+                <button
+                  type="button"
+                  class="apt-primary-btn"
+                  id="apt-export-png-btn"
+                  data-i18n="controls.exportSheetBtn"
+                  data-i18n-title="controls.exportSheetTitle"
+                  title="Exportar ficha fotométrica PNG (1280×860)"
+                >
+                  Exportar ficha PNG
+                </button>
+                <div class="apt-unity-actions">
+                  <button
+                    type="button"
+                    class="apt-secondary-btn"
+                    id="apt-unity-export-btn"
+                    data-i18n="controls.unityExportBtn"
+                  >
+                    Exportar preset JSON
+                  </button>
+                  <button
+                    type="button"
+                    class="apt-secondary-btn"
+                    id="apt-unity-import-btn"
+                    data-i18n="controls.unityImportBtn"
+                  >
+                    Importar preset JSON
+                  </button>
+                </div>
+                <input
+                  type="file"
+                  id="apt-unity-import-input"
+                  class="sr-only"
+                  accept=".json,application/json"
+                  tabindex="-1"
+                  aria-hidden="true"
+                />
+                <p class="apt-unity-feedback" id="apt-unity-feedback" aria-live="polite" hidden></p>
+              </div>
+            </details>
+          </div>
         </div>
       </aside>
     </div>

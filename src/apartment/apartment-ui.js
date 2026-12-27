@@ -162,6 +162,7 @@ export class ApartmentUI {
         this.capsuleCinema = document.getElementById('apt-capsule-cinema');
         this.capsuleCaribbean = document.getElementById('apt-capsule-caribbean');
 
+        this.rigCardEl = document.getElementById('apt-rig-card');
         this.rigToggle = document.getElementById('apt-rig-toggle');
         this.rigIntensity = document.getElementById('apt-rig-intensity');
         this.rigIntensityVal = document.getElementById('apt-rig-intensity-val');
@@ -183,6 +184,8 @@ export class ApartmentUI {
         this.meterLightsEl = document.getElementById('apt-meter-lights');
 
         this.isolationGroupEl = document.getElementById('apt-isolation-group');
+        this.monoQuickBtn = document.getElementById('apt-mono-quick-btn');
+        this.visionBadgeEl = document.getElementById('apt-vision-badge');
 
         this.labCheckEl = document.getElementById('apt-lab-check');
         this.labCheckBadgeEl = document.getElementById('apt-lab-check-badge');
@@ -195,7 +198,6 @@ export class ApartmentUI {
         this.abStoreBtn = document.getElementById('apt-ab-store');
         this.abCompareBtn = document.getElementById('apt-ab-compare');
         this.resetViewBtn = document.getElementById('apt-reset-view');
-        this.exportUnityHeaderBtn = document.getElementById('apt-export-unity');
         this.exportPngBtn = document.getElementById('apt-export-png-btn');
         this.exportUnityBtn = document.getElementById('apt-unity-export-btn');
         this.importUnityBtn = document.getElementById('apt-unity-import-btn');
@@ -248,14 +250,6 @@ export class ApartmentUI {
             'click',
             () => {
                 this.teleportToViewpoint('spawn');
-            },
-            { signal }
-        );
-
-        this.exportUnityHeaderBtn?.addEventListener(
-            'click',
-            () => {
-                void this.exportUnityPreset();
             },
             { signal }
         );
@@ -362,6 +356,32 @@ export class ApartmentUI {
                 { signal }
             );
         });
+        this.monoQuickBtn?.addEventListener(
+            'click',
+            () => {
+                this.toggleMonoMode();
+            },
+            { signal }
+        );
+    }
+
+    _syncVisionBadge() {
+        if (!this.visionBadgeEl) return;
+        const copy = getApartmentCopy(this.lang);
+        const parts = [];
+        if (this.cvdMode !== 'normal') {
+            parts.push(copy.controls.vision[this.cvdMode] || this.cvdMode);
+        }
+        if (this._showingSnapshotA) {
+            parts.push(copy.controls.abShortBadge);
+        }
+        if (parts.length > 0) {
+            this.visionBadgeEl.textContent = parts.join(' · ');
+            this.visionBadgeEl.hidden = false;
+        } else {
+            this.visionBadgeEl.textContent = '';
+            this.visionBadgeEl.hidden = true;
+        }
     }
 
     setCvdMode(mode, { announce = true } = {}) {
@@ -383,6 +403,13 @@ export class ApartmentUI {
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-pressed', String(active));
         });
+
+        if (this.monoQuickBtn) {
+            const isMono = nextMode === 'monochrome';
+            this.monoQuickBtn.classList.toggle('active', isMono);
+            this.monoQuickBtn.setAttribute('aria-pressed', String(isMono));
+        }
+        this._syncVisionBadge();
 
         this.updateLabCheck();
 
@@ -490,6 +517,7 @@ export class ApartmentUI {
                 ? copy.controls.abViewingA
                 : copy.controls.abCompare;
         }
+        this._syncVisionBadge();
     }
 
     storeSnapshotA() {
@@ -1204,6 +1232,7 @@ export class ApartmentUI {
         this._renderLessonContent();
         this._renderZoneCards();
         this._syncCompareButtons();
+        this._syncVisionBadge();
         this.syncControlsFromLighting({ fromLightingMutation: false });
         if (this.unityFeedbackEl && !this.unityFeedbackEl.hidden && this._lastUnityFeedbackKey) {
             const copy = getApartmentCopy(this.lang);
@@ -1438,8 +1467,34 @@ export class ApartmentUI {
         return syncZonesWithLesson ? copy.controls.kelvinLessonTint : copy.controls.kelvinCustom;
     }
 
+    _createChevronSvg(extraClass = '') {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', `apt-chevron-icon${extraClass ? ` ${extraClass}` : ''}`);
+        svg.setAttribute('width', '16');
+        svg.setAttribute('height', '16');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.75');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', 'm9 18 6-6-6-6');
+        svg.appendChild(path);
+        return svg;
+    }
+
     _renderZoneCards() {
         if (!this.zonesList) return;
+        const openZones = new Set();
+        this.zonesList.querySelectorAll('.apt-zone-card').forEach((existingCard) => {
+            if (existingCard.querySelector('.apt-zone-tune')?.open && existingCard.dataset.zoneId) {
+                openZones.add(existingCard.dataset.zoneId);
+            }
+        });
+
         this._zoneCardsAbort?.abort();
         this._zoneCardsAbort = new AbortController();
         const { signal } = this._zoneCardsAbort;
@@ -1463,15 +1518,26 @@ export class ApartmentUI {
             const head = document.createElement('div');
             head.className = 'apt-zone-head';
 
-            const info = document.createElement('div');
-            info.className = 'apt-zone-info';
+            const titleGroup = document.createElement('div');
+            titleGroup.className = 'apt-zone-title-group';
+            if (meta.desc) titleGroup.title = meta.desc;
+
+            const swatchDot = document.createElement('span');
+            swatchDot.className = 'apt-zone-swatch';
+            swatchDot.style.background = zState.color;
+            swatchDot.setAttribute('aria-hidden', 'true');
+
             const title = document.createElement('h4');
             title.className = 'apt-zone-name';
             title.textContent = meta.name;
-            const desc = document.createElement('p');
-            desc.className = 'apt-zone-desc';
-            desc.textContent = meta.desc;
-            info.append(title, desc);
+            titleGroup.append(swatchDot, title);
+
+            const headRight = document.createElement('div');
+            headRight.className = 'apt-zone-head-right';
+
+            const readout = document.createElement('span');
+            readout.className = 'apt-num-readout';
+            readout.textContent = `${Math.round(zState.intensity * 100)}%`;
 
             const toggle = document.createElement('input');
             toggle.type = 'checkbox';
@@ -1496,18 +1562,14 @@ export class ApartmentUI {
                 { signal }
             );
 
-            head.append(info, toggle);
+            headRight.append(readout, toggle);
+            head.append(titleGroup, headRight);
 
             const intensityId = `apt-zone-${zoneId}-intensity`;
-            const sliderRow = document.createElement('div');
-            sliderRow.className = 'apt-slider-row';
             const sliderLabel = document.createElement('label');
+            sliderLabel.className = 'sr-only';
             sliderLabel.htmlFor = intensityId;
             sliderLabel.textContent = copy.controls.zoneIntensity;
-            const readout = document.createElement('span');
-            readout.className = 'apt-num-readout';
-            readout.textContent = `${Math.round(zState.intensity * 100)}%`;
-            sliderRow.append(sliderLabel, readout);
 
             const range = document.createElement('input');
             range.type = 'range';
@@ -1534,18 +1596,38 @@ export class ApartmentUI {
                 { signal }
             );
 
+            const tuneDetails = document.createElement('details');
+            tuneDetails.className = 'apt-zone-tune';
+            if (openZones.has(zoneId)) {
+                tuneDetails.open = true;
+            }
+
+            const tuneSummary = document.createElement('summary');
+            tuneSummary.className = 'apt-zone-tune-summary';
+            const tuneLabel = document.createElement('span');
+            tuneLabel.className = 'apt-zone-tune-label';
+            tuneLabel.textContent = copy.controls.zoneTune;
+            const kelvinReadout = document.createElement('span');
+            kelvinReadout.className = 'apt-kelvin-readout';
+            kelvinReadout.textContent = Number.isFinite(zState.kelvin)
+                ? `${zState.kelvin}K`
+                : zState.color.toUpperCase();
+            tuneSummary.append(
+                tuneLabel,
+                kelvinReadout,
+                this._createChevronSvg('apt-zone-tune-chevron')
+            );
+
+            const tuneBody = document.createElement('div');
+            tuneBody.className = 'apt-zone-tune-body';
+
             const kelvinId = `apt-zone-${zoneId}-kelvin`;
             const kelvinRow = document.createElement('div');
             kelvinRow.className = 'apt-kelvin-row';
             const kelvinLabel = document.createElement('label');
             kelvinLabel.htmlFor = kelvinId;
             kelvinLabel.textContent = copy.controls.kelvinLabel;
-            const kelvinReadout = document.createElement('span');
-            kelvinReadout.className = 'apt-kelvin-readout';
-            kelvinReadout.textContent = Number.isFinite(zState.kelvin)
-                ? `${zState.kelvin}K`
-                : zState.color.toUpperCase();
-            kelvinRow.append(kelvinLabel, kelvinReadout);
+            kelvinRow.append(kelvinLabel);
 
             const kelvinRange = document.createElement('input');
             kelvinRange.type = 'range';
@@ -1617,7 +1699,9 @@ export class ApartmentUI {
                 swatch.style.background = hex;
                 swatch.setAttribute('aria-hidden', 'true');
                 const label = document.createElement('span');
-                label.textContent = copy.controls[copyKey];
+                label.textContent = `${kelvin}K`;
+                btn.title = copy.controls[copyKey];
+                btn.setAttribute('aria-label', copy.controls[copyKey]);
                 btn.append(swatch, label);
                 const isActive = Number.isFinite(zState.kelvin) && zState.kelvin === kelvin;
                 btn.classList.toggle('active', isActive);
@@ -1659,7 +1743,9 @@ export class ApartmentUI {
             );
 
             colorRow.append(pills, colorInput);
-            card.append(head, sliderRow, range, kelvinRow, kelvinRange, colorRow);
+            tuneBody.append(kelvinRow, kelvinRange, colorRow);
+            tuneDetails.append(tuneSummary, tuneBody);
+            card.append(head, sliderLabel, range, tuneDetails);
             this.zonesList.appendChild(card);
         });
 
@@ -1728,6 +1814,9 @@ export class ApartmentUI {
         if (this.rigToggle) {
             this.rigToggle.checked = Boolean(state.rigEnabled);
         }
+        if (this.rigCardEl) {
+            this.rigCardEl.classList.toggle('off', !state.rigEnabled);
+        }
         const rigPct = `${Math.round(state.rigIntensity * 100)}%`;
         if (this.rigIntensity) {
             this.rigIntensity.value = String(state.rigIntensity);
@@ -1768,6 +1857,10 @@ export class ApartmentUI {
             const zState = state.zones[zoneId];
             if (!zState) return;
             card.classList.toggle('off', !zState.enabled);
+            const swatch = card.querySelector('.apt-zone-swatch');
+            if (swatch && zState.color) {
+                swatch.style.background = zState.color;
+            }
             const toggle = card.querySelector('.apt-switch');
             if (toggle) toggle.checked = Boolean(zState.enabled);
             const zonePct = `${Math.round(zState.intensity * 100)}%`;

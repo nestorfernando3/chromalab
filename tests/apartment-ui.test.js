@@ -1926,7 +1926,7 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
         // Mobile (<=960px) hides inactive panel with visibility: hidden & backdrop-filter: none, and drops blur on topbar/touch
         const mobileBlock =
             APARTMENT_CSS.match(
-                /@media\s*\(max-width:\s*960px\)\s*\{[\s\S]*?@media\s*\(max-width:\s*560px\)/m
+                /@media\s*\(max-width:\s*960px\)\s*\{[\s\S]*?@media\s*\(max-width:\s*480px\)/m
             )?.[0] || '';
         expect(mobileBlock).toMatch(
             /\.apt-panel\[data-active="false"\][\s\S]*?visibility:\s*hidden;[\s\S]*?backdrop-filter:\s*none;/s
@@ -1957,5 +1957,89 @@ describe('apartment.css DESIGN.md, Mobile & A11y rules', () => {
             /@media\s*\(pointer:\s*coarse\)[\s\S]*?\.apt-range\s*\{[^}]*height:\s*44px;/s
         );
         expect(APARTMENT_CSS).toMatch(/\.apt-main:focus-visible\s*\{[^}]*outline:/s);
+    });
+
+    it('streamlines Apartamento 4A with collapsed progressive-disclosure accordions, compact zone tuning, above-the-fold lighting order, and calm topbar', () => {
+        mountApartmentDom();
+        mockMatchMedia({ mobile: false, coarse: false, reducedMotion: false });
+        const lightingController = createMockLightingController();
+        const ui = new ApartmentUI({
+            lightingController,
+            walkController: createMockWalkController(),
+            initialLanguage: 'es'
+        });
+
+        // Topbar drops redundant mystery Unity download button & shows concise 4A · ChromaLab + labeled Reset
+        expect(document.getElementById('apt-export-unity')).toBeNull();
+        expect(document.querySelector('.apt-title-name')?.textContent?.trim()).toBe('4A');
+        expect(document.querySelector('.apt-title-sub')?.textContent?.trim()).toBe('ChromaLab');
+        expect(
+            document.querySelector('#apt-reset-view .apt-topbar-btn-label')?.textContent?.trim()
+        ).toBe('Reset');
+
+        // All progressive-disclosure accordions exist and start collapsed by default
+        const accordionIds = [
+            'apt-observe-accordion',
+            'apt-practice-accordion',
+            'apt-capsule-section',
+            'apt-vision-accordion',
+            'apt-export-accordion',
+            'apt-rig-options'
+        ];
+        for (const id of accordionIds) {
+            const el = document.getElementById(id);
+            expect(el, `Missing <details id="${id}">`).not.toBeNull();
+            expect(el?.tagName).toBe('DETAILS');
+            expect(el?.open).toBe(false);
+        }
+
+        // Right rail visual hierarchy order: Meter -> Moods -> Room Lights (Isolation/Rig/Zones) -> Viewpoints -> Accordions
+        const orderedEls = [
+            document.getElementById('apt-photometric-meter'),
+            document.getElementById('apt-moods-grid'),
+            document.getElementById('apt-isolation-group'),
+            document.getElementById('apt-rig-toggle'),
+            document.getElementById('apt-zones-list'),
+            document.getElementById('apt-viewpoints-grid'),
+            document.getElementById('apt-vision-accordion'),
+            document.getElementById('apt-export-accordion')
+        ];
+        for (let i = 0; i < orderedEls.length - 1; i += 1) {
+            const current = orderedEls[i];
+            const next = orderedEls[i + 1];
+            expect(current).not.toBeNull();
+            expect(next).not.toBeNull();
+            expect(
+                Boolean(current.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING),
+                `Expected ${current.id} to precede ${next.id}`
+            ).toBe(true);
+        }
+
+        // Compact zone cards tuck Kelvin/warmth/color tuning inside collapsed <details class="apt-zone-tune">
+        const livingCard = document.querySelector('.apt-zone-card[data-zone-id="living"]');
+        const livingTune = livingCard?.querySelector('details.apt-zone-tune');
+        const livingSwatch = livingCard?.querySelector('.apt-zone-swatch');
+        expect(livingTune).not.toBeNull();
+        expect(livingTune?.open).toBe(false);
+        expect(livingSwatch?.style.background).toBeTruthy();
+        expect(
+            livingTune?.querySelector('.apt-zone-tune-summary .apt-kelvin-readout')?.textContent
+        ).toBe('2700K');
+        expect(livingTune?.querySelector('.apt-zone-tune-body .apt-kelvin-range')).not.toBeNull();
+
+        // Open state of per-zone tune disclosure persists across language switches
+        livingTune.open = true;
+        ui.applyLanguage('en');
+        const livingCardEn = document.querySelector('.apt-zone-card[data-zone-id="living"]');
+        const livingTuneEn = livingCardEn?.querySelector('details.apt-zone-tune');
+        expect(livingTuneEn?.open).toBe(true);
+        expect(livingTuneEn?.querySelector('.apt-zone-tune-label')?.textContent).toBe('Tune color');
+
+        // Rig card dims with .off when rig is disabled
+        lightingController.state.rigEnabled = false;
+        ui.syncControlsFromLighting();
+        expect(document.getElementById('apt-rig-card')?.classList.contains('off')).toBe(true);
+
+        ui.destroy();
     });
 });

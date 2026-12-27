@@ -818,4 +818,60 @@ describe('Part B.4 — Lazy Photometric Practice Sheet PNG Exporter & zero-alloc
         env.lightingController.dispose();
         env.apt.dispose();
     });
+
+    it('wires 1-click #apt-mono-quick-btn and #apt-vision-badge across Mono, CVD, A/B compare, and ES/EN with 0% idle GPU wake', () => {
+        mountApartmentDom();
+        mockMatchMedia();
+        const env = createRealApartmentLighting();
+        const requestRender = vi.fn();
+        const ui = new ApartmentUI({
+            lightingController: env.lightingController,
+            walkController: createMockWalkController(),
+            requestRender,
+            initialLanguage: 'es'
+        });
+
+        const monoQuickBtn = document.getElementById('apt-mono-quick-btn');
+        const visionBadge = document.getElementById('apt-vision-badge');
+        const canvas = document.getElementById('apartment-canvas');
+
+        expect(monoQuickBtn).not.toBeNull();
+        expect(monoQuickBtn.getAttribute('aria-pressed')).toBe('false');
+        expect(visionBadge.hidden).toBe(true);
+
+        // 1-click Mono quick toggle activates monochrome without waking WebGL render
+        requestRender.mockClear();
+        monoQuickBtn.click();
+        expect(ui.cvdMode).toBe('monochrome');
+        expect(monoQuickBtn.getAttribute('aria-pressed')).toBe('true');
+        expect(canvas.style.filter).toMatch(/cvd-monochrome/);
+        expect(visionBadge.hidden).toBe(false);
+        expect(visionBadge.textContent).toBe('Mono');
+        expect(requestRender).not.toHaveBeenCalled();
+
+        // Storing & viewing Snapshot A appends localized Ref A indicator to collapsed Vision accordion badge
+        ui.storeSnapshotA();
+        ui.toggleCompareAB();
+        expect(visionBadge.hidden).toBe(false);
+        expect(visionBadge.textContent).toBe('Mono · Ref A');
+
+        // Switching to EN preserves badge state & localizes
+        ui.applyLanguage('en');
+        expect(visionBadge.hidden).toBe(false);
+        expect(visionBadge.textContent).toBe('Mono · Ref A');
+
+        // Clicking Mono quick toggle again restores normal & keeps Ref A badge
+        monoQuickBtn.click();
+        expect(ui.cvdMode).toBe('normal');
+        expect(monoQuickBtn.getAttribute('aria-pressed')).toBe('false');
+        expect(visionBadge.textContent).toBe('Ref A');
+
+        // Exiting compare A hides badge cleanly
+        ui.toggleCompareAB();
+        expect(visionBadge.hidden).toBe(true);
+
+        ui.destroy();
+        env.lightingController.dispose();
+        env.apt.dispose();
+    });
 });
