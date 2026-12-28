@@ -1445,4 +1445,47 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
         controller.dispose();
         apt.dispose();
     });
+
+    it('synchronizes Level 3 Cycles GI zone weights linearly across warm_cool_split, zone toggles, and unlit moonlight mode', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.05, 140);
+        const renderer = { ...createMockRenderer(), toneMapping: THREE.AgXToneMapping };
+        const apt = buildApartment(scene);
+        expect(apt.giUniforms).toBeDefined();
+        expect(apt.giUniforms.uGiLoaded.value).toBe(0);
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones: apt.zones,
+            ambient: apt.ambient,
+            giUniforms: apt.giUniforms
+        });
+
+        // warm_cool_split: Living = 2700K warm (R > B), Kitchen = 6500K cool (B near R)
+        controller.applyMoodPreset('warm_cool_split', { durationMs: 0 });
+        const livingCol = apt.giUniforms.uGiLivingColor.value;
+        const kitchenCol = apt.giUniforms.uGiKitchenColor.value;
+        expect(livingCol.x).toBeGreaterThan(livingCol.z);
+        expect(kitchenCol.z).toBeGreaterThan(livingCol.z);
+
+        // Turning kitchen OFF zeros kitchen GI contribution without touching living GI
+        controller.setZoneEnabled('kitchen', false, { durationMs: 0 });
+        expect(apt.giUniforms.uGiKitchenColor.value.length()).toBeCloseTo(0, 5);
+        expect(apt.giUniforms.uGiLivingColor.value.length()).toBeGreaterThan(0.5);
+
+        // Turning all zones & rig OFF zeros all 3 interior zones while preserving moonlight GI
+        controller.setRigEnabled(false, { durationMs: 0 });
+        for (const zoneId of ZONE_IDS) {
+            controller.setZoneEnabled(zoneId, false, { durationMs: 0 });
+        }
+        expect(apt.giUniforms.uGiLivingColor.value.length()).toBeCloseTo(0, 5);
+        expect(apt.giUniforms.uGiStudyColor.value.length()).toBeCloseTo(0, 5);
+        expect(apt.giUniforms.uGiKitchenColor.value.length()).toBeCloseTo(0, 5);
+        expect(apt.giUniforms.uGiMoonColor.value.x).toBe(1);
+
+        controller.dispose();
+        apt.dispose();
+    });
 });

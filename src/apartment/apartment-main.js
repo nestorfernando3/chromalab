@@ -10,21 +10,12 @@ import {
     FogExp2,
     PerspectiveCamera,
     WebGLRenderer,
-    WebGLRenderTarget,
-    HalfFloatType,
     PCFSoftShadowMap,
     AgXToneMapping,
     SRGBColorSpace,
     Raycaster,
-    Vector2,
-    Vector3,
-    Box3
+    Vector2
 } from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { APARTMENT } from './config.js';
 import { buildApartment } from './builder.js';
 import { createCityscape } from './cityscape.js';
@@ -42,6 +33,7 @@ import {
 import { ApartmentUI } from './apartment-ui.js';
 import { getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
 import { createApartmentPMREMEnvironment, disposeApartmentTextures } from './textures.js';
+import { disposeApartmentGiTextures } from './cycles-gi.js';
 import { parseRuntimeConfig, normalizeLanguage } from '../runtime.js';
 
 export const VIEWPOINT_SHORTCUT_IDS = ['spawn', 'living', 'study', 'kitchen', 'calibration'];
@@ -772,95 +764,47 @@ function initApartmentApp() {
     const apartment = buildApartment(scene, { onTextureReady: requestTextureRender });
     const cityscape = createCityscape(scene, { onTextureReady: requestTextureRender });
 
-    // ── Post-Processing Pipeline (GTAO + Subtle HDR Bloom + AgX OutputPass) ─
-    let composer = null;
-    let gtaoPass = null;
-    let bloomPass = null;
-    let composerTarget = null;
-    const isDesktopTier = () => window.innerWidth > 960;
+    // Freeze static cityscape matrices (0 CPU transform work per frame)
+    cityscape.updateMatrixWorld(true);
+    cityscape.traverse((obj) => {
+        obj.matrixAutoUpdate = false;
+    });
 
-    try {
-        const initW = Math.max(1, window.innerWidth);
-        const initH = Math.max(1, window.innerHeight);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
-
-        composerTarget = new WebGLRenderTarget(initW, initH, {
-            type: HalfFloatType,
-            samples: isWebGL2 ? 4 : 0
-        });
-        composer = new EffectComposer(renderer, composerTarget);
-        composer.setPixelRatio(dpr);
-        composer.setSize(initW, initH);
-
-        const renderPass = new RenderPass(scene, camera);
-        composer.addPass(renderPass);
-
-        // Ground-Truth Ambient Occlusion (clipped strictly to interior bounds, desktop tier)
-        gtaoPass = new GTAOPass(scene, camera, initW, initH);
-        gtaoPass.output = GTAOPass.OUTPUT.Default;
-        gtaoPass.blendIntensity = 0.68;
-        gtaoPass.updateGtaoMaterial({
-            radius: 0.42,
-            distanceExponent: 1.6,
-            thickness: 0.85,
-            scale: 1.0,
-            samples: 12,
-            distanceFallOff: 1.0,
-            screenSpaceRadius: false
-        });
-        gtaoPass.updatePdMaterial({
-            lumaPhi: 10,
-            depthPhi: 2,
-            normalPhi: 3,
-            radius: 6,
-            rings: 2,
-            samples: 8
-        });
-        const B = APARTMENT.bounds;
-        gtaoPass.setSceneClipBox(
-            new Box3(
-                new Vector3(B.minX - 0.1, -0.05, B.minZ - 0.1),
-                new Vector3(B.maxX + 0.1, B.height + 0.1, B.maxZ + 0.1)
-            )
-        );
-        gtaoPass.enabled = isDesktopTier();
-        composer.addPass(gtaoPass);
-
-        // Subtle HDR luminaire halation (threshold 1.65 blooms emissives without washing out marble/paper)
-        bloomPass = new UnrealBloomPass(new Vector2(initW, initH), 0.11, 0.35, 1.65);
-        composer.addPass(bloomPass);
-
-        const outputPass = new OutputPass();
-        composer.addPass(outputPass);
-    } catch {
-        composerTarget?.dispose?.();
-        composer?.dispose?.();
-        composer = null;
-        gtaoPass = null;
-        bloomPass = null;
-        composerTarget = null;
-    }
+    // ── Lazy Motion-Adaptive Post-Processing (loads asynchronously after frame 1)
+    let postfx = null;
+    let appDisposed = false;
 
     function syncPostProcessingSize() {
-        if (!composer) return;
-        const width = Math.max(1, window.innerWidth);
-        const height = Math.max(1, window.innerHeight);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        composer.setPixelRatio(dpr);
-        composer.setSize(width, height);
-        if (gtaoPass) {
-            gtaoPass.enabled = isDesktopTier();
-        }
+        postfx?.resize(window.innerWidth, window.innerHeight);
     }
 
-    function renderFrame() {
-        if (composer) {
-            composer.render();
+    function renderFrame({ interactive = false } = {}) {
+        if (postfx) {
+            postfx.render({ interactive });
         } else {
             renderer.render(scene, camera);
         }
     }
+
+    import('./postfx.js')
+        .then(({ createApartmentPostFx }) => {
+            if (appDisposed) return;
+            try {
+                postfx = createApartmentPostFx({
+                    renderer,
+                    scene,
+                    camera,
+                    bounds: APARTMENT.bounds
+                });
+                settleFrames = Math.max(settleFrames, 1);
+                scheduler?.requestRender();
+            } catch {
+                postfx = null;
+            }
+        })
+        .catch(() => {
+            postfx = null;
+        });
 
     // ── Smart On-Demand Render State ────────────────────────────────────────
     let lookDirty = false;
@@ -907,10 +851,29 @@ function initApartmentApp() {
             if (obj.isMesh) switchMeshSet.add(obj);
         });
     }
+    const NON_OCCLUDER_NAMES = new Set([
+        'rug',
+        'window-glass',
+        'books',
+        'plant-leaf',
+        'dna-rung',
+        'fruit-orange',
+        'ceiling-can-trim',
+        'ceiling-can-baffle',
+        'baseboard',
+        'crown-molding',
+        'curtain-drape',
+        'door-handle',
+        'cabinet-handle',
+        'fridge-handle',
+        'console-handle',
+        'whiteboard-wheel',
+        'burner'
+    ]);
     const occlusionTargets = [];
     apartment.group.traverse((obj) => {
         if (!obj.isMesh || switchMeshSet.has(obj)) return;
-        if (obj.name === 'rug' || obj.name === 'window-glass') return;
+        if (obj.name && NON_OCCLUDER_NAMES.has(obj.name)) return;
         occlusionTargets.push(obj);
     });
 
@@ -978,6 +941,7 @@ function initApartmentApp() {
         renderer,
         zones: apartment.zones,
         ambient: apartment.ambient,
+        giUniforms: apartment.giUniforms,
         studioTarget: APARTMENT.studioFocal,
         maxRigY: 2.45,
         defaultDurationMs: 500,
@@ -1020,7 +984,12 @@ function initApartmentApp() {
             if (shouldRefreshSwitchPrompt(refreshCheckScratch)) {
                 refreshSwitchPrompt();
             }
-            renderFrame();
+            const isMoving = !controller.isIdle || lightingController.isTransitioning || lookDirty;
+            if (isMoving) {
+                // Ensure 1 crisp settled GTAO frame fires right after motion stops
+                settleFrames = Math.max(settleFrames, 1);
+            }
+            renderFrame({ interactive: isMoving });
 
             if (firstFrame) {
                 firstFrame = false;
@@ -1076,7 +1045,12 @@ function initApartmentApp() {
             scheduler?.requestRender();
         },
         renderSync: () => {
-            renderFrame();
+            const isMoving = !controller.isIdle || lightingController.isTransitioning || lookDirty;
+            if (isMoving) {
+                // Ensure 1 crisp settled GTAO frame fires right after motion stops
+                settleFrames = Math.max(settleFrames, 1);
+            }
+            renderFrame({ interactive: isMoving });
         },
         getCameraPose: () => ({
             position: {
@@ -1276,7 +1250,6 @@ function initApartmentApp() {
     });
 
     // ── Full Resource Disposal on Page Exit ─────────────────────────────────
-    let appDisposed = false;
     const disposeApartmentApp = () => {
         if (appDisposed) return;
         appDisposed = true;
@@ -1300,10 +1273,9 @@ function initApartmentApp() {
             pmremEnv.dispose?.();
             pmremEnv = null;
         }
-        gtaoPass?.dispose?.();
-        bloomPass?.dispose?.();
-        composerTarget?.dispose?.();
-        composer?.dispose?.();
+        postfx?.dispose?.();
+        postfx = null;
+        disposeApartmentGiTextures();
         disposeApartmentTextures();
         renderer.dispose();
     };

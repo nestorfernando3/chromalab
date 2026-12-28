@@ -136,45 +136,44 @@ function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace, anisot
 export function createFabricTexture(base = '#6f4a2e', variation = 7) {
     const key = `fabric:${base}:${variation}`;
     return cached(key, () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({ r: 111, g: 74, b: 46, repeat: true });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(1234);
         ctx.fillStyle = base;
-        ctx.fillRect(0, 0, 256, 256);
-        const img = ctx.getImageData(0, 0, 256, 256);
+        ctx.fillRect(0, 0, 128, 128);
+        const img = ctx.getImageData(0, 0, 128, 128);
         const amp = Math.max(4, variation * 1.45);
-        for (let y = 0; y < 256; y++) {
+        for (let y = 0; y < 128; y++) {
             const weftTone = ((y & 3) < 2 ? 1 : -1) * (amp * 0.25);
-            for (let x = 0; x < 256; x++) {
+            for (let x = 0; x < 128; x++) {
                 const twill = ((x + y) & 3) < 2 ? 1 : -1;
                 const weave = twill * (amp * 0.35) + weftTone;
                 const grain = (rand() - 0.5) * amp;
                 const delta = weave + grain;
-                const i = (y * 256 + x) * 4;
+                const i = (y * 128 + x) * 4;
                 img.data[i] = Math.max(0, Math.min(255, img.data[i] + delta));
                 img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + delta));
                 img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + delta));
             }
         }
         ctx.putImageData(img, 0, 0);
-        // Sutiles hilos slub de lino/bouclé
-        for (let y = 0; y < 256; y += 6) {
+        for (let y = 0; y < 128; y += 6) {
             ctx.fillStyle = rand() < 0.5 ? 'rgba(255,248,238,0.035)' : 'rgba(18,12,8,0.045)';
-            ctx.fillRect(0, y, 256, 1);
+            ctx.fillRect(0, y, 128, 1);
         }
-        const tex = toTexture(canvas, { repeat: true });
+        const tex = toTexture(canvas, { repeat: true, anisotropy: 4 });
         tex.repeat.set(3, 3);
         return tex;
     });
 }
 
-// ── Suelo de tablones de roble europeo (fallback procedural hasta WebP) ──
+// ── Suelo de tablones de roble europeo (placeholder ligero hasta WebP) ──
 export function createFloorTexture() {
     return cached('floor', () => {
-        const surface = makeCanvas(512, 512);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({
                 r: 148,
@@ -187,38 +186,26 @@ export function createFloorTexture() {
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(77);
-        const rows = 8;
-        const plankH = 512 / rows;
-        const offsets = [0, 190, 360, 95, 275, 440, 140, 320];
+        const rows = 4;
+        const plankH = 128 / rows;
+        const offsets = [0, 64, 32, 96];
         for (let row = 0; row < rows; row++) {
             const y = row * plankH;
             const split = offsets[row];
             for (const [x0, w] of [
                 [0, split],
-                [split, 512 - split]
+                [split, 128 - split]
             ]) {
                 if (w <= 0) continue;
-                const jitter = (rand() - 0.5) * 20;
-                const r = 148 + jitter;
-                const g = 112 + jitter * 0.85;
-                const b = 79 + jitter * 0.7;
-                ctx.fillStyle = `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
+                const jitter = (rand() - 0.5) * 18;
+                ctx.fillStyle = `rgb(${Math.round(148 + jitter)},${Math.round(112 + jitter * 0.85)},${Math.round(79 + jitter * 0.7)})`;
                 ctx.fillRect(x0, y, w, plankH);
-                for (let i = 0; i < 12; i++) {
-                    ctx.strokeStyle = `rgba(${Math.round(r - 28)},${Math.round(g - 24)},${Math.round(b - 18)},0.22)`;
-                    ctx.lineWidth = 0.8 + rand() * 1.1;
-                    const gy = y + rand() * plankH;
-                    ctx.beginPath();
-                    ctx.moveTo(x0, gy);
-                    ctx.bezierCurveTo(x0 + w * 0.3, gy + 5, x0 + w * 0.7, gy - 5, x0 + w, gy + 2);
-                    ctx.stroke();
-                }
             }
-            ctx.fillStyle = 'rgba(54,38,24,0.38)';
-            ctx.fillRect(0, y + plankH - 1, 512, 1.2);
-            ctx.fillRect(split, y, 1.2, plankH);
+            ctx.fillStyle = 'rgba(54,38,24,0.34)';
+            ctx.fillRect(0, y + plankH - 1, 128, 1);
+            ctx.fillRect(split, y, 1, plankH);
         }
-        const texture = toTexture(canvas, { repeat: true });
+        const texture = toTexture(canvas, { repeat: true, anisotropy: 4 });
         texture.repeat.set(4, 3);
         return texture;
     });
@@ -227,41 +214,39 @@ export function createFloorTexture() {
 // ── Encimera de cocina (mármol Carrara apomazado) ───────────────────────
 export function createCounterTexture() {
     return cached('counter', () => {
-        const surface = makeCanvas(512, 512);
+        const surface = makeCanvas(256, 256);
         if (!surface) {
             return makeDataTextureStub({ r: 238, g: 235, b: 229, repeat: true });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(555);
         ctx.fillStyle = '#eeebe5';
-        ctx.fillRect(0, 0, 512, 512);
-        // Sutiles nubes minerales translúcidas
-        for (let i = 0; i < 45; i++) {
-            const x = rand() * 512;
-            const y = rand() * 512;
-            const r = 35 + rand() * 85;
-            const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 24; i++) {
+            const x = rand() * 256;
+            const y = rand() * 256;
+            const r = 18 + rand() * 44;
+            const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
             grad.addColorStop(0, 'rgba(182,178,170,0.09)');
             grad.addColorStop(1, 'rgba(182,178,170,0)');
             ctx.fillStyle = grad;
             ctx.fillRect(x - r, y - r, r * 2, r * 2);
         }
-        // Vetas orgánicas suaves de Carrara (capas gruesa difusa + fina nítida)
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 6; i++) {
             const pts = [];
-            let x = rand() * 512;
-            let y = rand() * 512;
+            let x = rand() * 256;
+            let y = rand() * 256;
             pts.push([x, y]);
             const angle = -0.35 + (rand() - 0.5) * 0.5;
-            for (let s = 0; s < 10; s++) {
-                x += Math.cos(angle) * (36 + rand() * 28) + (rand() - 0.5) * 24;
-                y += Math.sin(angle) * (36 + rand() * 28) + (rand() - 0.5) * 28;
+            for (let s = 0; s < 8; s++) {
+                x += Math.cos(angle) * (18 + rand() * 16) + (rand() - 0.5) * 14;
+                y += Math.sin(angle) * (18 + rand() * 16) + (rand() - 0.5) * 16;
                 pts.push([x, y]);
             }
             for (const [lw, alpha] of [
-                [7, 0.045],
-                [2.2, 0.09],
-                [0.8, 0.14]
+                [4, 0.05],
+                [1.3, 0.1],
+                [0.6, 0.14]
             ]) {
                 ctx.strokeStyle = `rgba(128,124,118,${alpha})`;
                 ctx.lineWidth = lw;
@@ -275,7 +260,7 @@ export function createCounterTexture() {
                 ctx.stroke();
             }
         }
-        const tex = toTexture(canvas, { repeat: true });
+        const tex = toTexture(canvas, { repeat: true, anisotropy: 4 });
         tex.repeat.set(2, 2);
         return tex;
     });
@@ -284,66 +269,63 @@ export function createCounterTexture() {
 // ── Alfombra tejida contemporánea con textura de lana ───────────────────
 export function createRugTexture() {
     return cached('rug', () => {
-        const surface = makeCanvas(512, 512);
+        const surface = makeCanvas(256, 256);
         if (!surface) {
             return makeDataTextureStub({ r: 196, g: 184, b: 164 });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(987);
         ctx.fillStyle = '#c4b8a4';
-        ctx.fillRect(0, 0, 512, 512);
-        const img = ctx.getImageData(0, 0, 512, 512);
-        for (let y = 0; y < 512; y++) {
-            const rowWeave = (y & 3) === 0 ? -9 : (y & 1) === 0 ? 5 : -2;
-            for (let x = 0; x < 512; x++) {
-                const colWeave = (x & 3) === 0 ? -5 : 2;
-                const n = (rand() - 0.5) * 18 + rowWeave + colWeave;
-                const i = (y * 512 + x) * 4;
+        ctx.fillRect(0, 0, 256, 256);
+        const img = ctx.getImageData(0, 0, 256, 256);
+        for (let y = 0; y < 256; y++) {
+            const rowWeave = (y & 3) === 0 ? -8 : (y & 1) === 0 ? 4 : -2;
+            for (let x = 0; x < 256; x++) {
+                const colWeave = (x & 3) === 0 ? -4 : 2;
+                const n = (rand() - 0.5) * 16 + rowWeave + colWeave;
+                const i = (y * 256 + x) * 4;
                 img.data[i] = Math.max(0, Math.min(255, img.data[i] + n));
                 img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + n));
                 img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + n));
             }
         }
         ctx.putImageData(img, 0, 0);
-        // Marco doble tejido suave
         ctx.strokeStyle = 'rgba(104, 82, 58, 0.78)';
-        ctx.lineWidth = 14;
-        ctx.strokeRect(28, 28, 456, 456);
+        ctx.lineWidth = 7;
+        ctx.strokeRect(14, 14, 228, 228);
         ctx.strokeStyle = 'rgba(72, 56, 40, 0.65)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(50, 50, 412, 412);
-        // Motivo geométrico kilim sutil
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(25, 25, 206, 206);
         ctx.strokeStyle = 'rgba(110, 86, 62, 0.42)';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 1.6;
         for (let row = 0; row < 4; row++) {
             for (let col = 0; col < 3; col++) {
-                const cx = 120 + col * 136;
-                const cy = 114 + row * 94;
+                const cx = 60 + col * 68;
+                const cy = 57 + row * 47;
                 ctx.beginPath();
-                ctx.moveTo(cx, cy - 32);
-                ctx.lineTo(cx + 42, cy);
-                ctx.lineTo(cx, cy + 32);
-                ctx.lineTo(cx - 42, cy);
+                ctx.moveTo(cx, cy - 16);
+                ctx.lineTo(cx + 21, cy);
+                ctx.lineTo(cx, cy + 16);
+                ctx.lineTo(cx - 21, cy);
                 ctx.closePath();
                 ctx.stroke();
                 ctx.fillStyle = 'rgba(146, 94, 62, 0.16)';
                 ctx.fill();
             }
         }
-        // Sombra suave en el perímetro de la alfombra (simula espesor del ribete)
-        const edgeGrad = ctx.createRadialGradient(256, 256, 175, 256, 256, 355);
+        const edgeGrad = ctx.createRadialGradient(128, 128, 88, 128, 128, 178);
         edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
         edgeGrad.addColorStop(1, 'rgba(32,24,16,0.16)');
         ctx.fillStyle = edgeGrad;
-        ctx.fillRect(0, 0, 512, 512);
-        return toTexture(canvas);
+        ctx.fillRect(0, 0, 256, 256);
+        return toTexture(canvas, { anisotropy: 4 });
     });
 }
 
 // ── Micro-relieve de yeso/pintura mate arquitectónica para muros/techo ──
 export function createPlasterBumpTexture() {
     return cached('plaster-bump', () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({
                 r: 128,
@@ -357,25 +339,17 @@ export function createPlasterBumpTexture() {
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(4099);
-        const img = ctx.createImageData(256, 256);
-        // Stipple fino de rodillo + ligeras ondas de yeso apomazado
-        for (let y = 0; y < 256; y++) {
-            for (let x = 0; x < 256; x++) {
-                const macro =
-                    Math.sin((x / 256) * Math.PI * 4) * Math.cos((y / 256) * Math.PI * 4) * 14 +
-                    Math.sin(((x + y) / 256) * Math.PI * 6) * 9;
-                const stipple = (rand() - 0.5) * 44;
-                const v = Math.max(0, Math.min(255, Math.round(128 + macro + stipple)));
-                const i = (y * 256 + x) * 4;
-                img.data[i] = v;
-                img.data[i + 1] = v;
-                img.data[i + 2] = v;
-                img.data[i + 3] = 255;
-            }
+        const img = ctx.createImageData(128, 128);
+        for (let i = 0; i < img.data.length; i += 4) {
+            const v = Math.max(0, Math.min(255, Math.round(128 + (rand() - 0.5) * 46)));
+            img.data[i] = v;
+            img.data[i + 1] = v;
+            img.data[i + 2] = v;
+            img.data[i + 3] = 255;
         }
         ctx.putImageData(img, 0, 0);
-        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 4 });
-        tex.repeat.set(6, 3);
+        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 2 });
+        tex.repeat.set(8, 4);
         return tex;
     });
 }
@@ -384,7 +358,7 @@ export function createPlasterBumpTexture() {
 export function createWoodGrainTexture(baseHex = '#5d4329', grainHex = '#3b2917') {
     const key = `wood-grain:${baseHex}:${grainHex}`;
     return cached(key, () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({ r: 93, g: 67, b: 41, repeat: true });
         }
@@ -393,27 +367,26 @@ export function createWoodGrainTexture(baseHex = '#5d4329', grainHex = '#3b2917'
             baseHex.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 17) >>> 0
         );
         ctx.fillStyle = baseHex;
-        ctx.fillRect(0, 0, 256, 256);
-        // Bandas longitudinales suaves de fibra de madera
-        for (let i = 0; i < 64; i++) {
-            const y = rand() * 256;
-            const h = 1.5 + rand() * 5;
+        ctx.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 36; i++) {
+            const y = rand() * 128;
+            const h = 1 + rand() * 3;
             ctx.fillStyle = grainHex;
             ctx.globalAlpha = 0.06 + rand() * 0.14;
-            ctx.fillRect(0, y, 256, h);
+            ctx.fillRect(0, y, 128, h);
         }
         ctx.strokeStyle = grainHex;
-        for (let i = 0; i < 36; i++) {
-            const y = rand() * 256;
+        for (let i = 0; i < 22; i++) {
+            const y = rand() * 128;
             ctx.globalAlpha = 0.12 + rand() * 0.18;
-            ctx.lineWidth = 0.7 + rand() * 1.4;
+            ctx.lineWidth = 0.6 + rand() * 1.1;
             ctx.beginPath();
             ctx.moveTo(0, y);
-            ctx.bezierCurveTo(80, y + (rand() - 0.5) * 14, 175, y + (rand() - 0.5) * 14, 256, y);
+            ctx.bezierCurveTo(42, y + (rand() - 0.5) * 8, 88, y + (rand() - 0.5) * 8, 128, y);
             ctx.stroke();
         }
         ctx.globalAlpha = 1;
-        const tex = toTexture(canvas, { repeat: true });
+        const tex = toTexture(canvas, { repeat: true, anisotropy: 4 });
         tex.repeat.set(1.5, 1.5);
         return tex;
     });
@@ -457,24 +430,24 @@ export function createBacksplashTexture() {
 // ── Acero inoxidable cepillado (mapa de rugosidad/bump horizontal) ──────
 export function createBrushedMetalTexture() {
     return cached('brushed-metal', () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({
-                r: 84,
-                g: 84,
-                b: 84,
+                r: 152,
+                g: 152,
+                b: 152,
                 repeat: true,
                 colorSpace: NoColorSpace
             });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(6011);
-        ctx.fillStyle = '#505050';
-        ctx.fillRect(0, 0, 256, 256);
-        for (let y = 0; y < 256; y++) {
-            const v = Math.round(72 + (rand() - 0.5) * 34);
+        ctx.fillStyle = '#989898';
+        ctx.fillRect(0, 0, 128, 128);
+        for (let y = 0; y < 128; y++) {
+            const v = Math.round(152 + (rand() - 0.5) * 28);
             ctx.fillStyle = `rgb(${v},${v},${v})`;
-            ctx.fillRect(0, y, 256, 1);
+            ctx.fillRect(0, y, 128, 1);
         }
         const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 4 });
         tex.repeat.set(2, 4);
@@ -482,140 +455,81 @@ export function createBrushedMetalTexture() {
     });
 }
 
-// ── Oclusión ambiental de contacto horneada para suelo (12m × 8.5m) ─────
+// ── Oclusión ambiental de contacto ligera (fallback hasta gi_atlas.webp) ─
 export function createFloorAoTexture(bounds, furniture) {
     return cached('floor-contact-ao', () => {
-        const surface = makeCanvas(512, 512);
+        const surface = makeCanvas(128, 128);
         if (!surface) {
             return makeDataTextureStub({ r: 255, g: 255, b: 255, colorSpace: NoColorSpace });
         }
         const { canvas, ctx } = surface;
-        const W = 512;
-        const H = 512;
+        const W = 128;
+        const H = 128;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, W, H);
 
         const spanX = bounds.maxX - bounds.minX;
         const spanZ = bounds.maxZ - bounds.minZ;
-        // PlaneGeometry rotated -PI/2 around X:
-        // u = (x - minX)/spanX, v_uv = 1 - (z - minZ)/spanZ -> canvas y = (1 - v_uv)*H = ((z - minZ)/spanZ)*H
         const toCanvasX = (x) => ((x - bounds.minX) / spanX) * W;
         const toCanvasY = (z) => ((z - bounds.minZ) / spanZ) * H;
 
-        // 1. Oclusión perimetral suave en encuentro suelo-pared (esquinas más oscuras)
         const wallDepthPx = (0.48 / spanX) * W;
         const wallDepthPy = (0.48 / spanZ) * H;
         const drawWallBand = (x0, y0, x1, y1, rx, ry, rw, rh) => {
             const g = ctx.createLinearGradient(x0, y0, x1, y1);
-            g.addColorStop(0, 'rgba(0,0,0,0.44)');
-            g.addColorStop(0.35, 'rgba(0,0,0,0.18)');
+            g.addColorStop(0, 'rgba(0,0,0,0.38)');
             g.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = g;
             ctx.fillRect(rx, ry, rw, rh);
         };
-        drawWallBand(0, 0, wallDepthPx, 0, 0, 0, wallDepthPx, H); // West
-        drawWallBand(W, 0, W - wallDepthPx, 0, W - wallDepthPx, 0, wallDepthPx, H); // East
-        drawWallBand(0, 0, 0, wallDepthPy, 0, 0, W, wallDepthPy); // North
-        drawWallBand(0, H, 0, H - wallDepthPy, 0, H - wallDepthPy, W, wallDepthPy); // South
-
-        // 2. Oclusión de contacto suave bajo cada mueble definido en APARTMENT.furniture
-        const strengthById = {
-            couch: 0.72,
-            armchair: 0.66,
-            coffeeTable: 0.44,
-            tvConsole: 0.72,
-            bookshelf: 0.74,
-            desk: 0.56,
-            deskChair: 0.42,
-            kitchenCounter: 0.76,
-            fridge: 0.78,
-            island: 0.74,
-            stoolA: 0.42,
-            stoolB: 0.42,
-            sofaTable: 0.48,
-            sideTable: 0.42,
-            whiteboard: 0.36,
-            floorLamp: 0.42,
-            plant: 0.62,
-            rug: 0.14
-        };
-
-        const roundedRectPath = (x, y, w, h, r) => {
-            const rad = Math.min(r, w * 0.5, h * 0.5);
-            ctx.beginPath();
-            ctx.moveTo(x + rad, y);
-            ctx.lineTo(x + w - rad, y);
-            ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-            ctx.lineTo(x + w, y + h - rad);
-            ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-            ctx.lineTo(x + rad, y + h);
-            ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-            ctx.lineTo(x, y + rad);
-            ctx.quadraticCurveTo(x, y, x + rad, y);
-            ctx.closePath();
-        };
+        drawWallBand(0, 0, wallDepthPx, 0, 0, 0, wallDepthPx, H);
+        drawWallBand(W, 0, W - wallDepthPx, 0, W - wallDepthPx, 0, wallDepthPx, H);
+        drawWallBand(0, 0, 0, wallDepthPy, 0, 0, W, wallDepthPy);
+        drawWallBand(0, H, 0, H - wallDepthPy, 0, H - wallDepthPy, W, wallDepthPy);
 
         for (const [id, item] of Object.entries(furniture || {})) {
-            if (!item?.box) continue;
+            if (!item?.box || id === 'rug') continue;
             const b = item.box;
-            const strength = strengthById[id] ?? 0.5;
             const x = toCanvasX(b.minX);
             const y = toCanvasY(b.minZ);
-            const w = Math.max(4, toCanvasX(b.maxX) - x);
-            const h = Math.max(4, toCanvasY(b.maxZ) - y);
-
-            // Multi-ring soft penumbra falloff (outer soft ambient bleed + crisp inner contact)
-            const passes =
-                id === 'rug'
-                    ? [[4, strength]]
-                    : [
-                          [15, strength * 0.22],
-                          [8, strength * 0.34],
-                          [2, strength * 0.44],
-                          [-3, strength * 0.32]
-                      ];
-            for (const [pad, alpha] of passes) {
-                const px = x - pad;
-                const py = y - pad;
-                const pw = Math.max(2, w + pad * 2);
-                const ph = Math.max(2, h + pad * 2);
-                ctx.fillStyle = `rgba(0,0,0,${alpha.toFixed(3)})`;
-                roundedRectPath(px, py, pw, ph, Math.max(4, pad + 6));
-                ctx.fill();
-            }
+            const w = Math.max(2, toCanvasX(b.maxX) - x);
+            const h = Math.max(2, toCanvasY(b.maxZ) - y);
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+            ctx.fillStyle = 'rgba(0,0,0,0.34)';
+            ctx.fillRect(x, y, w, h);
         }
 
-        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 4 });
+        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 2 });
         tex.channel = 1;
         return tex;
     });
 }
 
-// ── Oclusión perimetral suave para el techo (encuentro techo-muro) ──────
+// ── Oclusión perimetral ligera para techo (fallback hasta gi_atlas.webp) ─
 export function createCeilingAoTexture() {
     return cached('ceiling-cove-ao', () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(64, 64);
         if (!surface) {
             return makeDataTextureStub({ r: 255, g: 255, b: 255, colorSpace: NoColorSpace });
         }
         const { canvas, ctx } = surface;
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, 256, 256);
-        const depth = 30;
+        ctx.fillRect(0, 0, 64, 64);
+        const depth = 8;
         for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
-            [0, 0, depth, 0, 0, 0, depth, 256],
-            [256, 0, 256 - depth, 0, 256 - depth, 0, depth, 256],
-            [0, 0, 0, depth, 0, 0, 256, depth],
-            [0, 256, 0, 256 - depth, 0, 256 - depth, 256, depth]
+            [0, 0, depth, 0, 0, 0, depth, 64],
+            [64, 0, 64 - depth, 0, 64 - depth, 0, depth, 64],
+            [0, 0, 0, depth, 0, 0, 64, depth],
+            [0, 64, 0, 64 - depth, 0, 64 - depth, 64, depth]
         ]) {
             const g = ctx.createLinearGradient(x0, y0, x1, y1);
-            g.addColorStop(0, 'rgba(0,0,0,0.34)');
-            g.addColorStop(0.45, 'rgba(0,0,0,0.12)');
+            g.addColorStop(0, 'rgba(0,0,0,0.3)');
             g.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = g;
             ctx.fillRect(rx, ry, rw, rh);
         }
-        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 2 });
+        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 1 });
         tex.channel = 1;
         return tex;
     });
@@ -660,31 +574,22 @@ export function createCityWindowsTexture(seed = 1, { litRatio = 0.38, coolRatio 
     });
 }
 
-// ── Cielo nocturno con estrellas y bruma de horizonte ───────────────────
+// ── Cielo nocturno ligero (placeholder rápido hasta city_horizon.webp) ──
 export function createSkyTexture() {
     return cached('sky', () => {
-        const surface = makeCanvas(1024, 512);
+        const surface = makeCanvas(128, 64);
         if (!surface) {
             return makeDataTextureStub({ r: 14, g: 22, b: 44 });
         }
         const { canvas, ctx } = surface;
-        const rand = mulberry32(2024);
-        const grad = ctx.createLinearGradient(0, 0, 0, 512);
+        const grad = ctx.createLinearGradient(0, 0, 0, 64);
         grad.addColorStop(0, '#04060d');
         grad.addColorStop(0.55, '#0a1122');
-        grad.addColorStop(0.82, '#16233c');
-        grad.addColorStop(0.94, '#2b3550');
-        grad.addColorStop(1, '#3a3a52');
+        grad.addColorStop(0.85, '#1b263d');
+        grad.addColorStop(1, '#362e34');
         ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 1024, 512);
-        for (let i = 0; i < 420; i++) {
-            const y = rand() * 512 * 0.62;
-            const a = 0.25 + rand() * 0.75;
-            ctx.fillStyle = `rgba(230,236,255,${a * (1 - y / 340)})`;
-            const s = rand() < 0.06 ? 1.8 : 1;
-            ctx.fillRect(rand() * 1024, y, s, s);
-        }
-        return toTexture(canvas);
+        ctx.fillRect(0, 0, 128, 64);
+        return toTexture(canvas, { anisotropy: 1 });
     });
 }
 

@@ -56,6 +56,14 @@ export function manualChunks(id) {
         if (normalized.includes('/RectAreaLight')) {
             return 'vendor-three-rect-light';
         }
+        // Keep lazy-loaded post-processing & shader passes out of initial vendor-three chunk
+        if (
+            normalized.includes('/examples/jsm/postprocessing/') ||
+            normalized.includes('/examples/jsm/shaders/') ||
+            normalized.includes('/examples/jsm/math/SimplexNoise')
+        ) {
+            return 'vendor-three-postfx';
+        }
         // Keep Studio-only Three.js JSM (OrbitControls, GLTFLoader, MeshoptDecoder WASM,
         // BufferGeometryUtils) out of shared vendor-three so apartment.html skips unused code.
         if (

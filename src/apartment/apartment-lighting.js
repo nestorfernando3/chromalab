@@ -4,6 +4,7 @@ import { getPreset, getPresetNames } from '../presets.js';
 import { getHarmonyColors, kelvinToHex } from '../utils/color-core.js';
 import { clamp, easeOutCubic } from '../utils/math.js';
 import { APARTMENT } from './config.js';
+import { syncGiUniformsFromZones } from './cycles-gi.js';
 
 export { kelvinToHex };
 
@@ -225,6 +226,7 @@ export class ApartmentLightingController {
         renderer = null,
         zones = {},
         ambient = null,
+        giUniforms = null,
         lightingSystem = null,
         studioTarget = APARTMENT.studioFocal || { x: 1.5, y: 0.9, z: 0.2 },
         maxRigY = 2.45,
@@ -238,6 +240,7 @@ export class ApartmentLightingController {
         this.camera = camera;
         this.renderer = renderer;
         this.ambient = ambient;
+        this.giUniforms = giUniforms;
         this.studioTarget = new Vector3(studioTarget.x, studioTarget.y, studioTarget.z);
         this.maxRigY = maxRigY;
         this.defaultDurationMs = defaultDurationMs;
@@ -349,6 +352,10 @@ export class ApartmentLightingController {
 
         if (this.scene && this.scene.environment) {
             this.scene.environmentIntensity = 0.22 + clamp(energy, 0, 1.15) * 0.32;
+        }
+
+        if (this.giUniforms) {
+            syncGiUniformsFromZones(this.giUniforms, this.zones, this.lightingSystem);
         }
     }
 
