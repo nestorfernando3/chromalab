@@ -62,6 +62,9 @@ import {
     createPlaqueTexture,
     createCerealTexture,
     createApartmentEnvironmentTexture,
+    createFlatNormalStubTexture,
+    createNeutralLinearStubTexture,
+    disposeApartmentTexture,
     loadApartmentPbrMaps
 } from './textures.js';
 import {
@@ -151,11 +154,11 @@ function createGeometryPool() {
             return unitBox;
         },
         roundedBox() {
-            if (!unitRoundedBox) unitRoundedBox = new RoundedBoxGeometry(1, 1, 1, 3, 0.14);
+            if (!unitRoundedBox) unitRoundedBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.14);
             return unitRoundedBox;
         },
         beveledBox() {
-            if (!unitBeveledBox) unitBeveledBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.032);
+            if (!unitBeveledBox) unitBeveledBox = new RoundedBoxGeometry(1, 1, 1, 1, 0.032);
             return unitBeveledBox;
         },
         plane() {
@@ -170,7 +173,7 @@ function createGeometryPool() {
             if (!unitLeaf) unitLeaf = createBotanicalLeafGeometry();
             return unitLeaf;
         },
-        unitCylinder(seg = 24) {
+        unitCylinder(seg = 16) {
             let geo = unitCylinders.get(seg);
             if (!geo) {
                 geo = new CylinderGeometry(1, 1, 1, seg);
@@ -178,7 +181,7 @@ function createGeometryPool() {
             }
             return geo;
         },
-        customCylinder(rTop, rBottom, h, seg = 24, heightSeg = 1, openEnded = false) {
+        customCylinder(rTop, rBottom, h, seg = 16, heightSeg = 1, openEnded = false) {
             const key = `${rTop}|${rBottom}|${h}|${seg}|${heightSeg}|${openEnded ? 1 : 0}`;
             let geo = customCylinders.get(key);
             if (!geo) {
@@ -283,7 +286,7 @@ function createMeshHelpers(pool) {
             cast = true,
             receive = true,
             name = '',
-            seg = 24,
+            seg = 16,
             heightSeg = 1,
             openEnded = false
         } = {}
@@ -348,9 +351,13 @@ function createMaterials() {
     const brushedMetal = createBrushedMetalTexture();
     const floorAo = createFloorAoTexture(APARTMENT.bounds, APARTMENT.furniture);
     const ceilingAo = createCeilingAoTexture();
+    const flatNormal = createFlatNormalStubTexture();
+    const neutralLinear = createNeutralLinearStubTexture();
 
     const floor = new MeshStandardMaterial({
         map: createFloorTexture(),
+        normalMap: flatNormal,
+        roughnessMap: neutralLinear,
         aoMap: floorAo,
         aoMapIntensity: 0.85,
         roughness: 0.46,
@@ -359,6 +366,7 @@ function createMaterials() {
     const makeFabric = (hex, sheenHex, variation = 8) =>
         new MeshPhysicalMaterial({
             map: createFabricTexture(hex, variation),
+            normalMap: flatNormal,
             roughness: 0.92,
             metalness: 0.0,
             sheen: 0.58,
@@ -382,7 +390,6 @@ function createMaterials() {
             aoMap: ceilingAo,
             aoMapIntensity: 0.75
         }),
-        crown: new MeshStandardMaterial({ color: 0xedeae3, roughness: 0.65 }),
         baseboard: new MeshStandardMaterial({ color: 0xe2ddd4, roughness: 0.58 }),
         trim: new MeshStandardMaterial({
             map: createWoodGrainTexture('#85684a', '#5c442d'),
@@ -403,6 +410,7 @@ function createMaterials() {
         }),
         counter: new MeshPhysicalMaterial({
             map: createCounterTexture(),
+            normalMap: flatNormal,
             roughness: 0.3,
             metalness: 0.02,
             clearcoat: 0.22,
@@ -416,12 +424,10 @@ function createMaterials() {
         fabricCushion: makeFabric('#7c593e', '#ad8b6f', 8),
         fabricAccent: makeFabric('#a65032', '#cf8467', 9),
         fabricOlive: makeFabric('#676846', '#989a78', 8),
-        curtain: new MeshPhysicalMaterial({
+        curtain: new MeshStandardMaterial({
             color: 0xe6e2da,
             roughness: 0.92,
-            sheen: 0.5,
-            sheenRoughness: 0.8,
-            sheenColor: new Color(0xffffff),
+            metalness: 0.0,
             transparent: true,
             opacity: 0.88,
             side: DoubleSide
@@ -453,11 +459,11 @@ function createMaterials() {
             roughness: 0.24
         }),
         plasticBlack: new MeshStandardMaterial({ color: 0x181a1f, roughness: 0.42 }),
-        glass: new MeshPhysicalMaterial({
+        glass: new MeshStandardMaterial({
             color: 0xa8c2d4,
             roughness: 0.06,
-            metalness: 0.05,
-            reflectivity: 0.9,
+            metalness: 0.12,
+            envMapIntensity: 1.4,
             transparent: true,
             opacity: 0.18,
             side: DoubleSide
@@ -486,6 +492,7 @@ function createMaterials() {
         ivory: new MeshStandardMaterial({ color: 0xebe6dc, roughness: 0.4 }),
         rug: new MeshPhysicalMaterial({
             map: createRugTexture(),
+            normalMap: flatNormal,
             roughness: 0.96,
             sheen: 0.48,
             sheenRoughness: 0.85,
@@ -512,7 +519,7 @@ function createMaterials() {
             emissiveIntensity: 1.05,
             roughness: 0.14
         }),
-        tvScreen: new MeshPhysicalMaterial({
+        tvScreen: new MeshStandardMaterial({
             color: 0x05070b,
             map: createTvScreenTexture(),
             emissive: 0xffffff,
@@ -520,8 +527,6 @@ function createMaterials() {
             emissiveIntensity: 0.5,
             roughness: 0.68,
             metalness: 0.0,
-            specularIntensity: 0.05,
-            clearcoat: 0.0,
             envMapIntensity: 0.22
         }),
         microwaveGlass: new MeshStandardMaterial({
@@ -617,14 +622,21 @@ export function buildApartment(scene, { onTextureReady } = {}) {
     loadApartmentGiMaps({
         giUniforms: giState.uniforms,
         onReady: () => {
-            // Release procedural fallback aoMap slots once ray-traced Cycles gi_atlas.webp loads
-            // (zero double-AO + frees a GPU texture unit on 16-unit WebGL GPUs)
-            mats.floor.aoMap = null;
+            // Swap procedural fallback aoMap to shared 1x1 white stub with intensity 0
+            // (0 shader recompilation + disposes fallback CanvasTextures to free VRAM)
+            const neutralStub = createNeutralLinearStubTexture();
+            const prevFloorAo = mats.floor.aoMap;
+            const prevCeilingAo = mats.ceiling.aoMap;
+            mats.floor.aoMap = neutralStub;
             mats.floor.aoMapIntensity = 0;
-            mats.floor.needsUpdate = true;
-            mats.ceiling.aoMap = null;
+            mats.ceiling.aoMap = neutralStub;
             mats.ceiling.aoMapIntensity = 0;
-            mats.ceiling.needsUpdate = true;
+            if (prevFloorAo && prevFloorAo !== neutralStub) {
+                disposeApartmentTexture('floor-contact-ao', prevFloorAo);
+            }
+            if (prevCeilingAo && prevCeilingAo !== neutralStub) {
+                disposeApartmentTexture('ceiling-cove-ao', prevCeilingAo);
+            }
         },
         onTextureReady
     });
@@ -1272,7 +1284,7 @@ function buildWindows(group, mats, B, h, perimeterWallEntries) {
         name: 'window-mullion'
     });
     instancedGroup(group, pool.box(), mats.woodLight, sills, { name: 'window-sill' });
-    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, curtainRods, {
+    instancedGroup(group, pool.unitCylinder(16), mats.steelDark, curtainRods, {
         cast: false,
         name: 'curtain-rod'
     });
@@ -1497,7 +1509,7 @@ function buildDoors(group, mats, B, h, perimeterWallEntries = null) {
         name: 'door-jamb'
     });
     instancedGroup(group, pool.box(), mats.doorWood, panelEntries, { cast: false });
-    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, handleEntries, {
+    instancedGroup(group, pool.unitCylinder(12), mats.steelDark, handleEntries, {
         cast: false,
         name: 'door-handle'
     });
@@ -1609,7 +1621,7 @@ function buildKitchen(group, mats, h) {
         cast: false,
         name: 'cabinet-door'
     });
-    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, cabinetHandles, {
+    instancedGroup(group, pool.unitCylinder(12), mats.steelDark, cabinetHandles, {
         cast: false,
         name: 'cabinet-handle'
     });
@@ -1622,29 +1634,39 @@ function buildKitchen(group, mats, h) {
 
     // Fregadero y grifo articulado (base trasera sobre encimera + caño horizontal hacia -X)
     const sinkZ = -3.15;
-    box(group, 0.4, 0.025, 0.52, mats.steelDark, 5.58, 0.908, sinkZ, { name: 'sink' });
+    box(group, 0.4, 0.025, 0.52, mats.steelDark, 5.58, 0.908, sinkZ, { cast: false, name: 'sink' });
     box(group, 0.35, 0.012, 0.46, mats.steel, 5.58, 0.916, sinkZ, {
         cast: false,
         name: 'sink-basin'
     });
     cylinder(group, 0.028, 0.028, 0.016, mats.steel, 5.82, 0.915, sinkZ, {
+        cast: false,
         name: 'faucet-base'
     });
-    cylinder(group, 0.015, 0.015, 0.31, mats.steel, 5.82, 1.065, sinkZ, { name: 'faucet' });
+    cylinder(group, 0.015, 0.015, 0.31, mats.steel, 5.82, 1.065, sinkZ, {
+        cast: false,
+        name: 'faucet'
+    });
     cylinder(group, 0.013, 0.013, 0.21, mats.steel, 5.715, 1.207, sinkZ, {
         rz: Math.PI / 2,
+        cast: false,
         name: 'faucet-spout'
     });
     cylinder(group, 0.013, 0.013, 0.048, mats.steel, 5.618, 1.19, sinkZ, {
+        cast: false,
         name: 'faucet-nozzle'
     });
     cylinder(group, 0.007, 0.007, 0.075, mats.steel, 5.82, 0.985, sinkZ + 0.04, {
         rx: Math.PI / 2,
+        cast: false,
         name: 'faucet-lever'
     });
 
     // Cocina / vitrocerámica + horno (en cara frontal visible -X)
-    box(group, 0.48, 0.028, 0.86, mats.steelDark, 5.61, 0.912, stoveZ, { name: 'stove-top' });
+    box(group, 0.48, 0.028, 0.86, mats.steelDark, 5.61, 0.912, stoveZ, {
+        cast: false,
+        name: 'stove-top'
+    });
     const burners = [];
     for (const dz of [-0.25, 0.25]) {
         for (const dx of [-0.125, 0.125]) {
@@ -1658,7 +1680,7 @@ function buildKitchen(group, mats, h) {
             });
         }
     }
-    instancedGroup(group, pool.unitCylinder(24), mats.plasticBlack, burners, {
+    instancedGroup(group, pool.unitCylinder(16), mats.plasticBlack, burners, {
         cast: false,
         name: 'burner'
     });
@@ -1761,7 +1783,7 @@ function buildKitchen(group, mats, h) {
     );
     instancedGroup(
         group,
-        pool.unitCylinder(24),
+        pool.unitCylinder(12),
         mats.steelDark,
         [
             {
@@ -1792,33 +1814,55 @@ function buildKitchen(group, mats, h) {
     });
     // Cafetera de goteo en C (placa térmica + depósito trasero + cabezal superior + jarra en nicho)
     box(group, 0.22, 0.032, 0.16, mats.plasticBlack, 5.62, 0.9235, -1.9, {
+        cast: false,
         name: 'coffee-maker-base'
     });
-    box(group, 0.1, 0.27, 0.16, mats.plasticBlack, 5.68, 1.0745, -1.9, { name: 'coffee-maker' });
+    box(group, 0.1, 0.27, 0.16, mats.plasticBlack, 5.68, 1.0745, -1.9, {
+        cast: false,
+        name: 'coffee-maker'
+    });
     box(group, 0.13, 0.065, 0.155, mats.plasticBlack, 5.575, 1.177, -1.9, {
+        cast: false,
         name: 'coffee-maker-head'
     });
-    cylinder(group, 0.044, 0.056, 0.145, mats.glass, 5.565, 1.012, -1.9, { name: 'coffee-carafe' });
+    cylinder(group, 0.044, 0.056, 0.145, mats.glass, 5.565, 1.012, -1.9, {
+        cast: false,
+        name: 'coffee-carafe'
+    });
     cylinder(group, 0.045, 0.045, 0.072, mats.woodDark, 5.565, 0.978, -1.9, {
+        cast: false,
         name: 'coffee-liquid'
     });
     cylinder(group, 0.046, 0.046, 0.014, mats.plasticBlack, 5.565, 1.091, -1.9, {
+        cast: false,
         name: 'coffee-carafe-lid'
     });
     box(group, 0.016, 0.095, 0.018, mats.plasticBlack, 5.505, 1.015, -1.9, {
+        cast: false,
         name: 'coffee-carafe-handle'
     });
     box(group, 0.028, 0.014, 0.018, mats.plasticBlack, 5.518, 1.056, -1.9, {
+        cast: false,
         name: 'coffee-carafe-handle-top'
     });
     box(group, 0.028, 0.014, 0.018, mats.plasticBlack, 5.518, 0.974, -1.9, {
+        cast: false,
         name: 'coffee-carafe-handle-bot'
     });
 
     // Cajas de cereales y rollo de papel apoyados a ras de la encimera (y = 0.9075)
-    box(group, 0.14, 0.32, 0.09, mats.cerealRed, 5.55, 1.0675, 0.45, { name: 'cereal-1' });
-    box(group, 0.14, 0.32, 0.09, mats.cerealBlue, 5.55, 1.0675, 0.24, { name: 'cereal-2' });
-    cylinder(group, 0.055, 0.055, 0.26, mats.paper, 5.55, 1.0375, -3.6, { name: 'paper-towel' });
+    box(group, 0.14, 0.32, 0.09, mats.cerealRed, 5.55, 1.0675, 0.45, {
+        cast: false,
+        name: 'cereal-1'
+    });
+    box(group, 0.14, 0.32, 0.09, mats.cerealBlue, 5.55, 1.0675, 0.24, {
+        cast: false,
+        name: 'cereal-2'
+    });
+    cylinder(group, 0.055, 0.055, 0.26, mats.paper, 5.55, 1.0375, -3.6, {
+        cast: false,
+        name: 'paper-towel'
+    });
 
     // Isla con taburetes (encimera biselada de mármol Carrara + cuerpo en nogal)
     const il = APARTMENT.furniture.island.box;
@@ -1841,7 +1885,10 @@ function buildKitchen(group, mats, h) {
     );
 
     // Frutero sobre la isla (asentado a ras en y = 0.910; naranjas preservan Box3 exacto)
-    cylinder(group, 0.09, 0.05, 0.06, mats.ceramic, ix + 0.05, 0.94, iz, { name: 'fruit-bowl' });
+    cylinder(group, 0.09, 0.05, 0.06, mats.ceramic, ix + 0.05, 0.94, iz, {
+        cast: false,
+        name: 'fruit-bowl'
+    });
     const orangeEntries = [
         [-0.02, -0.03, 0.032],
         [0.03, 0.02, 0.028],
@@ -1871,11 +1918,12 @@ function buildKitchen(group, mats, h) {
         stoolPoles.push({ x: sx, y: 0.32, z: sz, sx: 0.03, sy: 0.61, sz: 0.03 });
         stoolBases.push({ x: sx, y: 0.015, z: sz, sx: 0.17, sy: 0.03, sz: 0.17 });
     }
-    instancedGroup(group, pool.unitCylinder(24), mats.woodDark, stoolSeats, { name: 'stool-seat' });
-    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, stoolPoles, {
+    instancedGroup(group, pool.unitCylinder(16), mats.woodDark, stoolSeats, { name: 'stool-seat' });
+    instancedGroup(group, pool.unitCylinder(16), mats.steelDark, stoolPoles, {
         name: 'stool-pole'
     });
-    instancedGroup(group, pool.unitCylinder(24), mats.steelDark, stoolBases, {
+    instancedGroup(group, pool.unitCylinder(16), mats.steelDark, stoolBases, {
+        cast: false,
         name: 'stool-base'
     });
 
@@ -1930,7 +1978,7 @@ function buildKitchen(group, mats, h) {
             cast: false,
             name: `kitchen-pendant-cap-${idx + 1}`
         });
-        const shadeMesh = new Mesh(pool.customCylinder(0.06, 0.125, 0.13, 24, 1, true), mats.glass);
+        const shadeMesh = new Mesh(pool.customCylinder(0.06, 0.125, 0.13, 16, 1, true), mats.glass);
         shadeMesh.position.set(cfg.x, cfg.y + 0.03, cfg.z);
         shadeMesh.castShadow = false;
         shadeMesh.name = `kitchen-pendant-shade-${idx + 1}`;
@@ -2062,10 +2110,10 @@ function buildCouch(group, mats, h) {
         rounded: true,
         name: 'couch-pillow-2'
     });
-    // Patas (conservan límites exactos Box3 verificados en tests)
+    // Patas (conservan límites exactos Box3 verificados en tests: seg=12 divisible por 4)
     instancedGroup(
         group,
-        pool.unitCylinder(24),
+        pool.unitCylinder(12),
         mats.woodDark,
         [
             [-0.7, -0.75],
@@ -2120,7 +2168,7 @@ function buildArmchair(group, mats, h) {
     );
     instancedGroup(
         chair,
-        pool.unitCylinder(24),
+        pool.unitCylinder(16),
         mats.woodDark,
         [
             [-0.33, -0.3],
@@ -2152,7 +2200,7 @@ function buildCoffeeTable(group, mats, h) {
     });
     instancedGroup(
         group,
-        pool.unitCylinder(24),
+        pool.unitCylinder(16),
         mats.woodDark,
         [
             [-0.4, -0.52],
@@ -2171,26 +2219,40 @@ function buildCoffeeTable(group, mats, h) {
     );
 
     // Comida para llevar, cómics, portátil y mando
-    box(group, 0.16, 0.16, 0.16, mats.takeout, tx - 0.22, 0.505, tz - 0.18, { name: 'takeout-1' });
-    box(group, 0.14, 0.13, 0.14, mats.takeout, tx - 0.2, 0.49, tz - 0.02, { name: 'takeout-2' });
+    box(group, 0.16, 0.16, 0.16, mats.takeout, tx - 0.22, 0.505, tz - 0.18, {
+        cast: false,
+        name: 'takeout-1'
+    });
+    box(group, 0.14, 0.13, 0.14, mats.takeout, tx - 0.2, 0.49, tz - 0.02, {
+        cast: false,
+        name: 'takeout-2'
+    });
     box(group, 0.24, 0.015, 0.32, mats.fabricAccent, tx + 0.2, 0.4325, tz - 0.22, {
         ry: 0.15,
+        cast: false,
         name: 'comic-1'
     });
     box(group, 0.24, 0.015, 0.32, mats.fabricOlive, tx + 0.24, 0.4475, tz - 0.18, {
         ry: -0.1,
+        cast: false,
         name: 'comic-2'
     });
     const laptopGroup = new Group();
     laptopGroup.position.set(tx + 0.18, 0.434, tz + 0.3);
     laptopGroup.rotation.y = 0.4;
-    box(laptopGroup, 0.3, 0.018, 0.21, mats.steelDark, 0, 0, 0, { name: 'laptop-base' });
+    box(laptopGroup, 0.3, 0.018, 0.21, mats.steelDark, 0, 0, 0, {
+        cast: false,
+        name: 'laptop-base'
+    });
     const laptopHinge = new Group();
     laptopHinge.position.set(0, 0.009, -0.105);
     laptopHinge.rotation.x = -0.22;
     const laptopScreenMat = mats.monitor.clone();
     laptopScreenMat.emissiveIntensity = 0.75;
-    box(laptopHinge, 0.3, 0.2, 0.012, mats.steelDark, 0, 0.1, 0, { name: 'laptop-lid' });
+    box(laptopHinge, 0.3, 0.2, 0.012, mats.steelDark, 0, 0.1, 0, {
+        cast: false,
+        name: 'laptop-lid'
+    });
     const laptopScreen = plane(laptopHinge, 0.28, 0.18, laptopScreenMat, 0, 0.1, 0.008, {
         name: 'laptop-screen'
     });
@@ -2198,9 +2260,11 @@ function buildCoffeeTable(group, mats, h) {
     group.add(laptopGroup);
     box(group, 0.11, 0.018, 0.05, mats.plasticBlack, tx - 0.1, 0.434, tz + 0.42, {
         ry: 0.7,
+        cast: false,
         name: 'tv-remote'
     });
     cylinder(group, 0.033, 0.033, 0.09, mats.fabricAccent, tx + 0.05, 0.47, tz + 0.12, {
+        cast: false,
         name: 'mug'
     });
 
@@ -2259,7 +2323,7 @@ function buildTv(group, mats, h) {
     });
     instancedGroup(
         group,
-        pool.unitCylinder(24),
+        pool.unitCylinder(12),
         mats.steelDark,
         [-0.75, 0.75].map((dz) => ({
             x: c.maxX + 0.024,
@@ -2284,12 +2348,15 @@ function buildTv(group, mats, h) {
     );
     // Consola de videojuegos y figuras apoyadas a ras sobre el mueble (y = 0.55)
     box(group, 0.18, 0.05, 0.3, mats.plasticBlack, cx + 0.05, 0.575, cz - 0.55, {
+        cast: false,
         name: 'game-console'
     });
     cylinder(group, 0.03, 0.035, 0.11, mats.fabricAccent, cx + 0.12, 0.605, cz + 0.6, {
+        cast: false,
         name: 'figure-1'
     });
     cylinder(group, 0.03, 0.035, 0.1, mats.fabricOlive, cx + 0.1, 0.6, cz + 0.78, {
+        cast: false,
         name: 'figure-2'
     });
 
@@ -2317,8 +2384,12 @@ function buildTv(group, mats, h) {
         dedicatedGeometry: true
     });
     // Peana plana apoyada sobre el mueble (y = 0.55) + mástil trasero sujetando el marco
-    box(group, 0.22, 0.016, 0.54, mats.plasticBlack, tvX - 0.01, 0.558, cz, { name: 'tv-stand' });
+    box(group, 0.22, 0.016, 0.54, mats.plasticBlack, tvX - 0.01, 0.558, cz, {
+        cast: false,
+        name: 'tv-stand'
+    });
     box(group, 0.032, 0.26, 0.14, mats.plasticBlack, tvX - 0.06, 0.685, cz, {
+        cast: false,
         name: 'tv-stand-neck'
     });
     // LED de encendido (esquina inferior del marco)
@@ -2327,7 +2398,10 @@ function buildTv(group, mats, h) {
     led.position.set(tvX + 0.004, 0.575, cz - tvW / 2 + 0.05);
     group.add(led);
     // Barra de sonido apoyada delante del televisor sobre la superficie libre del mueble
-    box(group, 0.075, 0.055, 0.92, mats.plasticBlack, -5.46, 0.5775, cz, { name: 'soundbar' });
+    box(group, 0.075, 0.055, 0.92, mats.plasticBlack, -5.46, 0.5775, cz, {
+        cast: false,
+        name: 'soundbar'
+    });
 
     // Resplandor azul tenue de la pantalla (frente a la pantalla dentro de la sala)
     const tvGlow = new PointLight(0x6284c8, 2.5, 3.5, 2);
@@ -2444,8 +2518,14 @@ function buildBookshelf(group, mats, h) {
     // Cohete modelo en el segundo estante (guiño nerd)
     const rocket = new Group();
     rocket.position.set(bx + 0.55, shelfYs[1] + 0.02, bz);
-    cylinder(rocket, 0.04, 0.04, 0.24, mats.paper, 0, 0.12, 0, { name: 'rocket-body' });
-    cylinder(rocket, 0.0, 0.041, 0.1, mats.fabricAccent, 0, 0.29, 0, { name: 'rocket-nose' });
+    cylinder(rocket, 0.04, 0.04, 0.24, mats.paper, 0, 0.12, 0, {
+        cast: false,
+        name: 'rocket-body'
+    });
+    cylinder(rocket, 0.0, 0.041, 0.1, mats.fabricAccent, 0, 0.29, 0, {
+        cast: false,
+        name: 'rocket-nose'
+    });
     instancedGroup(
         rocket,
         pool.box(),
@@ -2459,7 +2539,7 @@ function buildBookshelf(group, mats, h) {
             sy: 0.08,
             sz: 0.012
         })),
-        { name: 'rocket-fin' }
+        { cast: false, name: 'rocket-fin' }
     );
     group.add(rocket);
 }
@@ -2483,17 +2563,21 @@ function buildSofaTable(group, mats, h) {
     instancedGroup(group, pool.box(), mats.woodDark, sofaTableLegs, { name: 'sofa-table-leg' });
     // Tablero de ajedrez + libros + taza apoyados a ras sobre la consola (y = 0.685)
     box(group, 0.34, 0.025, 0.34, mats.chess, tx + 0.05, 0.6975, tz - 0.08, {
+        cast: false,
         name: 'chess-board'
     });
     box(group, 0.2, 0.035, 0.28, mats.fabricOlive, tx - 0.3, 0.7025, tz + 0.05, {
         ry: 0.2,
+        cast: false,
         name: 'book-stack'
     });
     box(group, 0.18, 0.03, 0.26, mats.fabricAccent, tx - 0.32, 0.735, tz + 0.05, {
         ry: -0.15,
+        cast: false,
         name: 'book-stack'
     });
     cylinder(group, 0.032, 0.032, 0.08, mats.ceramic, tx + 0.42, 0.725, tz + 0.1, {
+        cast: false,
         name: 'mug-2'
     });
 }
@@ -2530,10 +2614,10 @@ function buildDnaCorner(group, mats, h) {
     }
     const curveA = new CatmullRomCurve3(strandA);
     const curveB = new CatmullRomCurve3(strandB);
-    const tubeA = new Mesh(new TubeGeometry(curveA, 120, 0.014, 8), mats.ivory);
-    const tubeB = new Mesh(new TubeGeometry(curveB, 120, 0.014, 8), mats.ivory);
-    tubeA.castShadow = true;
-    tubeB.castShadow = true;
+    const tubeA = new Mesh(new TubeGeometry(curveA, 48, 0.014, 6), mats.ivory);
+    const tubeB = new Mesh(new TubeGeometry(curveB, 48, 0.014, 6), mats.ivory);
+    tubeA.castShadow = false;
+    tubeB.castShadow = false;
     dna.add(tubeA, tubeB);
     // Peldaños instanciados
     const up = new Vector3(0, 1, 0);
@@ -2584,7 +2668,10 @@ function buildLamp(group, mats, h) {
     const l = APARTMENT.furniture.floorLamp.box;
     const lx = (l.minX + l.maxX) / 2; // -1.45
     const lz = (l.minZ + l.maxZ) / 2; // -2.9
-    cylinder(group, 0.165, 0.165, 0.03, mats.steelDark, lx, 0.015, lz, { name: 'lamp-base' });
+    cylinder(group, 0.165, 0.165, 0.03, mats.steelDark, lx, 0.015, lz, {
+        cast: false,
+        name: 'lamp-base'
+    });
     cylinder(group, 0.032, 0.032, 0.022, mats.brass, lx, 0.035, lz, {
         cast: false,
         name: 'lamp-base-collar'
@@ -2626,7 +2713,7 @@ function buildLamp(group, mats, h) {
     }
     // Pantalla troncocónica de lino cálido con doble cara (traslúcida)
     const lampShadeMat = createWarmEmissiveMaterial(1.15, { doubleSide: true });
-    const shade = new Mesh(pool.customCylinder(0.14, 0.22, 0.3, 24, 1, true), lampShadeMat);
+    const shade = new Mesh(pool.customCylinder(0.14, 0.22, 0.3, 16, 1, true), lampShadeMat);
     shade.position.set(lx, 1.6, lz);
     shade.castShadow = true;
     shade.name = 'lamp-shade';
@@ -2654,7 +2741,7 @@ function buildPlant(group, mats, h) {
         name: 'plant-pot-rim'
     });
     cylinder(group, 0.195, 0.195, 0.02, mats.woodDark, px, 0.315, pz, {
-        cast: true,
+        cast: false,
         name: 'plant-soil'
     });
 
@@ -2683,8 +2770,8 @@ function buildPlant(group, mats, h) {
         },
         { x: px + 0.01, y: 1.24, z: pz - 0.06, rz: -0.1, rx: -0.34, sx: 0.013, sy: 0.38, sz: 0.013 }
     ];
-    instancedGroup(group, pool.unitCylinder(24), mats.woodDark, branchEntries, {
-        cast: true,
+    instancedGroup(group, pool.unitCylinder(16), mats.woodDark, branchEntries, {
+        cast: false,
         name: 'plant-branch'
     });
 
@@ -2740,6 +2827,7 @@ function buildWallArt(group, mats, h) {
     const t = B.wallThickness;
     // Dos cuadros en la pared sur (marco pegado al muro, lienzo 2 mm al frente mirando a −z)
     box(group, 0.61, 0.76, 0.03, mats.woodDark, -1.9, 1.72, B.maxZ - t - 0.015, {
+        cast: false,
         name: 'art-1-frame'
     });
     plane(group, 0.55, 0.7, mats.artA, -1.9, 1.72, B.maxZ - t - 0.032, {
@@ -2747,6 +2835,7 @@ function buildWallArt(group, mats, h) {
         name: 'art-1'
     });
     box(group, 0.56, 0.68, 0.03, mats.woodMid, 1.4, 1.68, B.maxZ - t - 0.015, {
+        cast: false,
         name: 'art-2-frame'
     });
     plane(group, 0.5, 0.62, mats.artB, 1.4, 1.68, B.maxZ - t - 0.032, {
@@ -2755,6 +2844,7 @@ function buildWallArt(group, mats, h) {
     });
     // Un cuadro vertical proporcionado a la pilastra libre (0.26 m) entre las ventanas norte
     box(group, 0.24, 0.44, 0.03, mats.woodDark, -0.9, 1.66, B.minZ + t + 0.015, {
+        cast: false,
         name: 'art-3-frame'
     });
     plane(group, 0.2, 0.4, mats.artC, -0.9, 1.66, B.minZ + t + 0.032, { name: 'art-3' });
@@ -2795,14 +2885,28 @@ function buildStudyCorner(group, mats, h) {
     const monitorScreen = plane(group, 0.52, 0.31, monitorScreenMat, -5.3, 0.9, -3.488, {
         name: 'monitor-screen'
     });
-    box(group, 0.14, 0.02, 0.18, mats.plasticBlack, -5.3, 0.75, -3.52, { name: 'monitor-stand' });
-    box(group, 0.04, 0.16, 0.03, mats.plasticBlack, -5.3, 0.82, -3.52, { name: 'monitor-neck' });
+    box(group, 0.14, 0.02, 0.18, mats.plasticBlack, -5.3, 0.75, -3.52, {
+        cast: false,
+        name: 'monitor-stand'
+    });
+    box(group, 0.04, 0.16, 0.03, mats.plasticBlack, -5.3, 0.82, -3.52, {
+        cast: false,
+        name: 'monitor-neck'
+    });
     box(group, 0.42, 0.02, 0.13, mats.plasticBlack, -4.7, 0.75, -3.55, {
         ry: 0.08,
+        cast: false,
         name: 'keyboard'
     });
-    cylinder(group, 0.035, 0.035, 0.1, mats.fabricAccent, -4.43, 0.79, -3.56, { name: 'desk-mug' });
-    box(group, 0.2, 0.012, 0.27, mats.paper, -4.6, 0.746, -3.75, { ry: 0.35, name: 'papers' });
+    cylinder(group, 0.035, 0.035, 0.1, mats.fabricAccent, -4.43, 0.79, -3.56, {
+        cast: false,
+        name: 'desk-mug'
+    });
+    box(group, 0.2, 0.012, 0.27, mats.paper, -4.6, 0.746, -3.75, {
+        ry: 0.35,
+        cast: false,
+        name: 'papers'
+    });
 
     // Lámpara de escritorio articulada (base → mástil → codo → brazo → pantalla hacia el teclado)
     const deskShadeMat = new MeshStandardMaterial({
@@ -2816,13 +2920,16 @@ function buildStudyCorner(group, mats, h) {
     const lampHeadMount = new Vector3(-4.64, 1.06, -3.66);
     const lampTarget = new Vector3(-4.85, 0.74, -3.55);
     cylinder(group, 0.075, 0.075, 0.022, mats.steelDark, lampBaseX, 0.751, lampBaseZ, {
+        cast: false,
         name: 'desk-lamp-base'
     });
     cylinder(group, 0.011, 0.011, 0.275, mats.steelDark, lampBaseX, 0.8925, lampBaseZ, {
+        cast: false,
         name: 'desk-lamp-pole'
     });
     cylinder(group, 0.018, 0.018, 0.026, mats.steelDark, lampElbow.x, lampElbow.y, lampElbow.z, {
         rx: Math.PI / 2,
+        cast: false,
         name: 'desk-lamp-elbow'
     });
     const deskArmVec = new Vector3().subVectors(lampHeadMount, lampElbow);
@@ -2836,7 +2943,7 @@ function buildStudyCorner(group, mats, h) {
         deskArmMid.x,
         deskArmMid.y,
         deskArmMid.z,
-        { name: 'desk-lamp-arm' }
+        { cast: false, name: 'desk-lamp-arm' }
     );
     deskArm.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), deskArmVec.clone().normalize());
 
@@ -2851,7 +2958,7 @@ function buildStudyCorner(group, mats, h) {
         lampHeadMount.x + deskAimDir.x * 0.006,
         lampHeadMount.y + deskAimDir.y * 0.006,
         lampHeadMount.z + deskAimDir.z * 0.006,
-        { name: 'desk-lamp-cap' }
+        { cast: false, name: 'desk-lamp-cap' }
     );
     deskCap.quaternion.copy(deskShadeQuat);
 
@@ -2959,14 +3066,17 @@ function buildStudyCorner(group, mats, h) {
     });
     // Borrador y marcadores descansando sobre la bandeja de la pizarra
     box(wbGroup, 0.12, 0.032, 0.042, mats.plasticBlack, 0.42, 0.877, 0.068, {
+        cast: false,
         name: 'whiteboard-eraser'
     });
     cylinder(wbGroup, 0.008, 0.008, 0.13, mats.fabricAccent, -0.35, 0.869, 0.068, {
         rz: Math.PI / 2,
+        cast: false,
         name: 'whiteboard-marker-1'
     });
     cylinder(wbGroup, 0.008, 0.008, 0.13, mats.ceramic, -0.18, 0.869, 0.072, {
         rz: Math.PI / 2,
+        cast: false,
         name: 'whiteboard-marker-2'
     });
     instancedGroup(
@@ -3071,19 +3181,19 @@ function buildLights(group, mats, B, h) {
 
     const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
 
-    // Luna entrando por las ventanas (sombras suaves nocturnas)
+    // Luna entrando por las ventanas (frustum ceñido al apartamento -> 2.5x mayor nitidez)
     const [mx, my, mz] = APARTMENT.lights.moon.position;
     const moon = new DirectionalLight(0x9db8ff, 0.55);
     moon.position.set(mx, my, mz);
     moon.castShadow = true;
     const moonShadowSize = isMobileViewport ? 1024 : 2048;
     moon.shadow.mapSize.set(moonShadowSize, moonShadowSize);
-    moon.shadow.camera.left = -10;
-    moon.shadow.camera.right = 10;
-    moon.shadow.camera.top = 10;
-    moon.shadow.camera.bottom = -10;
+    moon.shadow.camera.left = -7.2;
+    moon.shadow.camera.right = 7.2;
+    moon.shadow.camera.top = 5.5;
+    moon.shadow.camera.bottom = -5.5;
     moon.shadow.camera.near = 2;
-    moon.shadow.camera.far = 55;
+    moon.shadow.camera.far = 36;
     moon.shadow.bias = -0.0004;
     moon.shadow.normalBias = 0.03;
     moon.shadow.radius = 3.5;
@@ -3113,10 +3223,11 @@ function buildLights(group, mats, B, h) {
         kitchen: { lights: [], meshes: [] }
     };
 
-    const trimGeo = new TorusGeometry(0.132, 0.014, 8, 24);
+    const trimGeo = new TorusGeometry(0.132, 0.014, 6, 16);
     const trimEntries = [];
     const baffleEntries = [];
-    const interiorShadowSize = isMobileViewport ? 512 : 2048;
+    // 1024px en escritorio (4mm/texel con radius 3.5 PCF) ahorra 4x fillrate & VRAM frente a 2048px
+    const interiorShadowSize = isMobileViewport ? 512 : 1024;
     let livingShadowCount = 0;
 
     for (const can of APARTMENT.lights.cans) {
@@ -3176,7 +3287,7 @@ function buildLights(group, mats, B, h) {
         cansByZone[zoneId].meshes.push(mesh);
         cansByZone[zoneId].lights.push(light);
     }
-    instancedGroup(group, pool.unitCylinder(24), mats.plasticBlack, baffleEntries, {
+    instancedGroup(group, pool.unitCylinder(16), mats.plasticBlack, baffleEntries, {
         cast: false,
         receive: true,
         name: 'ceiling-can-baffle'

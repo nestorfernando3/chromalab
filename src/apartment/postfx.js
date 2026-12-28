@@ -1,14 +1,13 @@
 /**
- * Lazy-loaded, Motion-Adaptive Post-Processing Pipeline for Apartamento 4A
+ * Lazy-loaded, Motion-Adaptive Post-Processing Pipeline for Apartamento 4A (Desktop > 960px)
  *
  * Optimizations:
- * - Lazy-imported after first WebGL frame so initial paint is never blocked.
- * - Half-resolution GTAO & UnrealBloom (0.5x logical dims, dpr=1) -> 8x-16x less
- *   GPU fillrate on Retina displays with identical soft AO & bloom quality.
- * - Motion-adaptive GTAO: skipped during active walking/turning/light transitions
- *   (backed by 0-cost Cycles ray-traced gi_atlas.webp AO), then fires 1 crisp
- *   settled pass when the camera rests at 0% idle GPU.
- * - Skips GTAOPass allocation entirely on mobile/tablet viewports (<= 960px).
+ * - Never loaded or allocated on mobile/tablet viewports (<= 960px).
+ * - Bypassed completely during interactive motion (walking, turning, light transitions):
+ *   renders directly via `renderer.render(scene, camera)` with native hardware MSAA & AgX
+ *   in 1 pass (0 offscreen FBO binds, 0 MSAA resolve copies, 0 bloom passes).
+ * - On the single settled frame when motion stops on Desktop, runs half-res GTAO +
+ *   quarter-res HDR luminaire bloom + AgX OutputPass, then rests at 0% idle GPU.
  */
 import { WebGLRenderTarget, HalfFloatType, Vector2, Vector3, Box3 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -40,6 +39,8 @@ export function createApartmentPostFx({ renderer, scene, camera, bounds }) {
     let gtaoPass = null;
     const halfW = Math.max(1, Math.round(initW * 0.5));
     const halfH = Math.max(1, Math.round(initH * 0.5));
+    const quarterW = Math.max(1, Math.round(initW * 0.25));
+    const quarterH = Math.max(1, Math.round(initH * 0.25));
 
     // Only allocate GTAO G-buffer & denoise targets on desktop tier (> 960px)
     if (isDesktopTier()) {
@@ -51,7 +52,7 @@ export function createApartmentPostFx({ renderer, scene, camera, bounds }) {
             distanceExponent: 1.6,
             thickness: 0.85,
             scale: 1.0,
-            samples: 10,
+            samples: 8,
             distanceFallOff: 1.0,
             screenSpaceRadius: false
         });
@@ -61,7 +62,7 @@ export function createApartmentPostFx({ renderer, scene, camera, bounds }) {
             normalPhi: 3,
             radius: 5,
             rings: 2,
-            samples: 8
+            samples: 6
         });
         if (bounds) {
             gtaoPass.setSceneClipBox(
@@ -74,29 +75,36 @@ export function createApartmentPostFx({ renderer, scene, camera, bounds }) {
         composer.addPass(gtaoPass);
     }
 
-    // Half-resolution subtle HDR luminaire halation
-    const bloomPass = new UnrealBloomPass(new Vector2(halfW, halfH), 0.11, 0.35, 1.65);
+    // Quarter-resolution subtle HDR luminaire halation (4x less bloom fillrate & VRAM, identical soft glow)
+    const bloomPass = new UnrealBloomPass(new Vector2(quarterW, quarterH), 0.11, 0.35, 1.65);
     composer.addPass(bloomPass);
 
     const outputPass = new OutputPass();
     composer.addPass(outputPass);
 
-    // Override half-res sizes right after composer.setSize() (which scales all passes to full DPR)
-    const enforceHalfResPasses = (width, height) => {
+    // Override pass resolutions right after composer.setSize() (which scales all passes to full DPR)
+    const enforceDownsampledPasses = (width, height) => {
         const hw = Math.max(1, Math.round(width * 0.5));
         const hh = Math.max(1, Math.round(height * 0.5));
+        const qw = Math.max(1, Math.round(width * 0.25));
+        const qh = Math.max(1, Math.round(height * 0.25));
         gtaoPass?.setSize(hw, hh);
-        bloomPass.setSize(hw, hh);
+        bloomPass.setSize(qw, qh);
     };
-    enforceHalfResPasses(initW, initH);
+    enforceDownsampledPasses(initW, initH);
 
     let disposed = false;
 
     return {
         render({ interactive = false } = {}) {
             if (disposed) return;
+            // Direct single-pass native AgX render while moving or on tablet/mobile (0 FBO overhead)
+            if (interactive || !isDesktopTier()) {
+                renderer.render(scene, camera);
+                return;
+            }
             if (gtaoPass) {
-                gtaoPass.enabled = isDesktopTier() && !interactive;
+                gtaoPass.enabled = true;
             }
             composer.render();
         },
@@ -106,7 +114,7 @@ export function createApartmentPostFx({ renderer, scene, camera, bounds }) {
             const h = Math.max(1, height || 1);
             composer.setPixelRatio(getComposerDpr());
             composer.setSize(w, h);
-            enforceHalfResPasses(w, h);
+            enforceDownsampledPasses(w, h);
             if (gtaoPass) {
                 gtaoPass.enabled = isDesktopTier();
             }

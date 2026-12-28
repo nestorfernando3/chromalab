@@ -189,9 +189,32 @@ if ( uGiLoaded > 0.5 ) {
 }
 `;
 
+const _giOnBeforeCompile = function (shader, renderer) {
+    const prev = this.userData?.__giPrevOnBeforeCompile;
+    if (typeof prev === 'function') {
+        prev.call(this, shader, renderer);
+    }
+    const giUniforms = this.userData?.__giUniforms;
+    if (!giUniforms) return;
+    Object.assign(shader.uniforms, giUniforms, {
+        uGiLocalScale: { value: this.userData.__giScale ?? 1.0 },
+        uGiLocalAo: { value: this.userData.__giAoScale ?? 1.0 }
+    });
+
+    shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_BODY}`);
+
+    shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${FRAG_APPLY}`);
+};
+
 /**
  * Injects the single-sampler Cycles multi-zone GI + AO hook into a MeshStandardMaterial
  * or MeshPhysicalMaterial without breaking instancing, normal maps, or PBR shading.
+ * Keeps giScale/aoScale strictly as runtime uniforms (never in customProgramCacheKey)
+ * so all compatible shell materials share one compiled WebGL program.
  */
 export function attachCyclesGiToMaterial(
     material,
@@ -200,31 +223,24 @@ export function attachCyclesGiToMaterial(
 ) {
     if (!material || !giUniforms) return material;
 
-    const prevOnBeforeCompile = material.onBeforeCompile;
-    material.onBeforeCompile = (shader, renderer) => {
-        if (typeof prevOnBeforeCompile === 'function') {
-            prevOnBeforeCompile(shader, renderer);
-        }
-        Object.assign(shader.uniforms, giUniforms, {
-            uGiLocalScale: { value: giScale },
-            uGiLocalAo: { value: aoScale }
-        });
-
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
-            .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_BODY}`);
-
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-            .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${FRAG_APPLY}`);
-    };
+    material.userData = material.userData || {};
+    material.userData.__giUniforms = giUniforms;
+    material.userData.__giScale = giScale;
+    material.userData.__giAoScale = aoScale;
+    if (
+        typeof material.onBeforeCompile === 'function' &&
+        material.onBeforeCompile !== _giOnBeforeCompile
+    ) {
+        material.userData.__giPrevOnBeforeCompile = material.onBeforeCompile;
+    }
+    material.onBeforeCompile = _giOnBeforeCompile;
 
     const prevCacheKey =
         typeof material.customProgramCacheKey === 'function'
             ? material.customProgramCacheKey.bind(material)
             : null;
     material.customProgramCacheKey = () =>
-        `${prevCacheKey ? prevCacheKey() : ''}|apartment-cycles-gi-v2:${giScale}:${aoScale}`;
+        `${prevCacheKey ? prevCacheKey() : ''}|apartment-cycles-gi-v2`;
 
     return material;
 }

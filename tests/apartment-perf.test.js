@@ -37,8 +37,11 @@ import {
     bindSwitchPromptInteraction,
     isTouchSwitchModeActive,
     formatTouchSwitchPrompt,
-    wireApartmentPwa
+    wireApartmentPwa,
+    stepApartmentLightingFrame,
+    createStableWebGLLightStabilizer
 } from '../src/apartment/apartment-main.js';
+import { createApartmentGiUniforms, attachCyclesGiToMaterial } from '../src/apartment/cycles-gi.js';
 
 function createMockRenderer() {
     return {
@@ -1553,5 +1556,158 @@ describe('W4-01: Apartamento 4A geometry pooling & InstancedMesh draw-call reduc
         expect(ui.toggleMonoMode).toHaveBeenCalledTimes(1);
 
         shortcuts.dispose();
+    });
+});
+
+describe('Zero-Recompile Shader Stability, Selective Shadow Rebuilds & Idle Guard', () => {
+    it('createStableWebGLLightStabilizer keeps Spot/Point/SpotShadow counts constant during render and restores exact state', () => {
+        const scene = new THREE.Scene();
+        const apt = buildApartment(scene);
+        const rigShadowSpot = new THREE.SpotLight(0xffeedd, 8, 12, Math.PI / 4, 0.5, 2);
+        rigShadowSpot.castShadow = true;
+        rigShadowSpot.visible = false;
+        const rigFillSpot = new THREE.SpotLight(0xaaccff, 5, 12, Math.PI / 3, 0.6, 2);
+        rigFillSpot.visible = false;
+        const rigRimPoint = new THREE.PointLight(0xffffff, 4, 10, 2);
+        rigRimPoint.visible = false;
+        scene.add(rigShadowSpot, rigFillSpot, rigRimPoint);
+
+        // Turn off an entire zone's lights to simulate wall-switch toggle / isolation
+        for (const entry of apt.zones.living.lights) {
+            entry.light.visible = false;
+        }
+
+        const stabilizer = createStableWebGLLightStabilizer({
+            scene,
+            zones: apt.zones,
+            getRigLights: () => [rigShadowSpot, rigFillSpot, rigRimPoint]
+        });
+
+        const countVisibleLights = () => {
+            let spots = 0;
+            let spotShadows = 0;
+            let points = 0;
+            scene.traverse((obj) => {
+                if (!obj.isLight || !obj.visible) return;
+                if (obj.isSpotLight) {
+                    spots++;
+                    if (obj.castShadow) spotShadows++;
+                } else if (obj.isPointLight) {
+                    points++;
+                }
+            });
+            return { spots, spotShadows, points };
+        };
+
+        let insideWithRigHidden = null;
+        stabilizer.run(() => {
+            insideWithRigHidden = countVisibleLights();
+            expect(rigShadowSpot.intensity).toBe(0);
+        });
+        expect(insideWithRigHidden).toEqual({ spots: 12, spotShadows: 3, points: 4 });
+        expect(rigShadowSpot.visible).toBe(false);
+        expect(rigShadowSpot.intensity).toBe(8);
+        for (const entry of apt.zones.living.lights) {
+            expect(entry.light.visible).toBe(false);
+        }
+
+        // Also test when rig has 0 lights (e.g. Lesson 9 sandbox): pad lights fill the exact budget
+        const stabilizerEmptyRig = createStableWebGLLightStabilizer({
+            scene,
+            zones: apt.zones,
+            getRigLights: () => []
+        });
+        let insideEmptyRig = null;
+        stabilizerEmptyRig.run(() => {
+            insideEmptyRig = countVisibleLights();
+        });
+        expect(insideEmptyRig).toEqual({ spots: 12, spotShadows: 3, points: 4 });
+
+        // Restores cleanly even if renderFn throws
+        expect(() =>
+            stabilizer.run(() => {
+                throw new Error('render boom');
+            })
+        ).toThrow('render boom');
+        expect(rigShadowSpot.visible).toBe(false);
+        expect(rigShadowSpot.intensity).toBe(8);
+
+        stabilizer.dispose();
+        stabilizerEmptyRig.dispose();
+        apt.dispose();
+    });
+
+    it('attachCyclesGiToMaterial shares a single onBeforeCompile hook and constant program cache key across giScale/aoScale', () => {
+        const giState = createApartmentGiUniforms();
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xe4e0d8 });
+        const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf1efe9 });
+
+        attachCyclesGiToMaterial(wallMat, giState.uniforms, { giScale: 1.0, aoScale: 1.0 });
+        attachCyclesGiToMaterial(ceilMat, giState.uniforms, { giScale: 1.08, aoScale: 0.9 });
+
+        expect(wallMat.onBeforeCompile).toBe(ceilMat.onBeforeCompile);
+        expect(wallMat.customProgramCacheKey()).toBe(ceilMat.customProgramCacheKey());
+        expect(wallMat.userData.__giScale).toBe(1.0);
+        expect(ceilMat.userData.__giScale).toBe(1.08);
+
+        wallMat.dispose();
+        ceilMat.dispose();
+        giState.dispose();
+    });
+
+    it('stepApartmentLightingFrame skips shadow invalidation during intensity/color-only rig fades and invalidates on shadow-geometry moves', () => {
+        const invalidateShadows = vi.fn();
+        const ui = { syncControlsFromLighting: vi.fn() };
+
+        // Color/intensity-only transition (isRigShadowTransitioning = false) -> 0 shadow invalidations
+        const colorOnlyController = {
+            isTransitioning: true,
+            isRigShadowTransitioning: false,
+            update: vi.fn()
+        };
+        stepApartmentLightingFrame({
+            lightingController: colorOnlyController,
+            dt: 1 / 60,
+            invalidateShadows,
+            ui
+        });
+        expect(colorOnlyController.update).toHaveBeenCalledTimes(1);
+        expect(invalidateShadows).not.toHaveBeenCalled();
+
+        // Geometry-moving rig transition (isRigShadowTransitioning = true) -> invalidates shadows
+        const shadowMovingController = {
+            isTransitioning: true,
+            isRigShadowTransitioning: true,
+            update: vi.fn()
+        };
+        stepApartmentLightingFrame({
+            lightingController: shadowMovingController,
+            dt: 1 / 60,
+            invalidateShadows,
+            ui
+        });
+        expect(invalidateShadows).toHaveBeenCalledTimes(1);
+    });
+
+    it('ApartmentLightingController.update(dt) skips indirect bounce recomputation when idle', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(56, 1.6, 0.05, 140);
+        const renderer = createMockRenderer();
+        const zones = createMockZones();
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones,
+            defaultDurationMs: 0
+        });
+        const bounceSpy = vi.spyOn(controller, '_updateIndirectBounce');
+        expect(controller.isTransitioning).toBe(false);
+
+        controller.update(1 / 60);
+        controller.update(1 / 60);
+        expect(bounceSpy).not.toHaveBeenCalled();
+
+        controller.dispose();
     });
 });

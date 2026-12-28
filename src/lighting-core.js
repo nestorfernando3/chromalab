@@ -35,6 +35,7 @@ export class LightingCore {
 
         // Transition state
         this.isTransitioning = false;
+        this.isShadowGeometryTransitioning = false;
         this._transitionState = null;
 
         // Callbacks
@@ -85,9 +86,11 @@ export class LightingCore {
         const remaining = this._transitionState.entries.filter((entry) => entry.light !== light);
         if (remaining.length === 0) {
             this.isTransitioning = false;
+            this.isShadowGeometryTransitioning = false;
             this._transitionState = null;
         } else {
             this._transitionState.entries = remaining;
+            this.isShadowGeometryTransitioning = remaining.some((e) => e.affectsShadowGeometry);
         }
     }
 
@@ -231,6 +234,7 @@ export class LightingCore {
     clearLights() {
         this._onClearLights();
         this.isTransitioning = false;
+        this.isShadowGeometryTransitioning = false;
         this._transitionState = null;
 
         this.lights.forEach((light) => {
@@ -347,7 +351,14 @@ export class LightingCore {
                     existing.visible = keepVisibleForFadeOut ? true : targetEnabled;
                 }
 
+                const prevAngle = existing.isSpotLight ? existing.angle : null;
                 this._syncReusedLightProperties(existing, cfg);
+                const toPosition = new Vector3(cfg.position.x, cfg.position.y, cfg.position.z);
+                const posChanged = existing.position.distanceToSquared(toPosition) > 1e-6;
+                const angleChanged =
+                    existing.isSpotLight &&
+                    prevAngle !== null &&
+                    Math.abs(existing.angle - prevAngle) > 1e-6;
 
                 matchedEntries.push({
                     light: existing,
@@ -356,7 +367,10 @@ export class LightingCore {
                     fromIntensity: existing.intensity,
                     toIntensity,
                     fromPosition: existing.position.clone(),
-                    toPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
+                    toPosition,
+                    affectsShadowGeometry: Boolean(
+                        existing.castShadow && (posChanged || angleChanged)
+                    ),
                     targetConfig: cfg
                 });
             } else {
@@ -370,6 +384,7 @@ export class LightingCore {
                     toIntensity: cfg.intensity,
                     fromPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
                     toPosition: new Vector3(cfg.position.x, cfg.position.y, cfg.position.z),
+                    affectsShadowGeometry: Boolean(created.castShadow),
                     targetConfig: cfg
                 });
             }
@@ -381,6 +396,7 @@ export class LightingCore {
             entries: matchedEntries
         };
         this.isTransitioning = true;
+        this.isShadowGeometryTransitioning = matchedEntries.some((e) => e.affectsShadowGeometry);
         if (this.onChange) this.onChange();
     }
 
@@ -427,6 +443,7 @@ export class LightingCore {
 
         if (rawT >= 1) {
             this.isTransitioning = false;
+            this.isShadowGeometryTransitioning = false;
             this._transitionState = null;
             return false;
         }

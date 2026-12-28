@@ -14,7 +14,9 @@ import {
     AgXToneMapping,
     SRGBColorSpace,
     Raycaster,
-    Vector2
+    Vector2,
+    SpotLight,
+    PointLight
 } from 'three';
 import { APARTMENT } from './config.js';
 import { buildApartment } from './builder.js';
@@ -351,6 +353,7 @@ export function bindViewportLifecycle({
     invalidateShadows = null,
     onResizeSettled = null,
     onHidden = null,
+    maxPixelRatio = 2,
     requestFrame = (cb) => requestAnimationFrame(cb),
     cancelFrame = (id) => cancelAnimationFrame(id)
 } = {}) {
@@ -364,7 +367,7 @@ export function bindViewportLifecycle({
         const height = win.innerHeight || 1;
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, maxPixelRatio));
         renderer.setSize(width, height);
         invalidateShadows?.();
         onResizeSettled?.();
@@ -392,7 +395,7 @@ export function bindViewportLifecycle({
     const handleContextRestored = () => {
         contextLost = false;
         if (win && renderer) {
-            renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2));
+            renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, maxPixelRatio));
         }
         lightingController?.resumeTransitions?.();
         invalidateShadows?.();
@@ -696,9 +699,9 @@ export function bindDesktopCanvasLook({
 }
 
 /**
- * Advances lighting transitions by `dt`, invalidating on-demand shadows when the
- * studio rig interpolates and refreshing diff-cached HUD telemetry/lab-check
- * readouts throughout and on the final settling frame of any transition.
+ * Advances lighting transitions by `dt`, invalidating on-demand shadows ONLY when a
+ * shadow-casting rig light's geometry (position/cone) actually interpolates, and
+ * refreshing diff-cached HUD telemetry/lab-check readouts on active/settling frames.
  */
 export function stepApartmentLightingFrame({
     lightingController = null,
@@ -708,16 +711,149 @@ export function stepApartmentLightingFrame({
 } = {}) {
     if (!lightingController) return false;
     const wasTransitioning = Boolean(lightingController.isTransitioning);
-    const wasRigTransitioning = Boolean(lightingController.isRigTransitioning);
+    const hasShadowGeoFlag = 'isRigShadowTransitioning' in lightingController;
+    const wasRigShadowTransitioning = hasShadowGeoFlag
+        ? Boolean(lightingController.isRigShadowTransitioning)
+        : Boolean(lightingController.isRigTransitioning);
     lightingController.update(dt);
     const isNowTransitioning = Boolean(lightingController.isTransitioning);
-    if (wasRigTransitioning || lightingController.isRigTransitioning) {
+    const isNowRigShadowTransitioning = hasShadowGeoFlag
+        ? Boolean(lightingController.isRigShadowTransitioning)
+        : Boolean(lightingController.isRigTransitioning);
+    if (wasRigShadowTransitioning || isNowRigShadowTransitioning) {
         invalidateShadows?.();
     }
     if (wasTransitioning || isNowTransitioning) {
         ui?.refreshLiveTelemetry?.();
     }
     return isNowTransitioning;
+}
+
+/**
+ * Prevents Three.js WebGL shader program recompilation storms when toggling zone/rig
+ * lights on/off or switching lessons (e.g. sandbox vs 3-light studio presets).
+ * Temporarily keeps all apartment lights visible at 0 intensity + pads missing rig
+ * light slots during renderer.render(), then restores exact `.visible` state immediately
+ * afterwards so telemetry, lighting logic, and tests stay untouched.
+ */
+export function createStableWebGLLightStabilizer({
+    scene = null,
+    zones = {},
+    getRigLights = () => []
+} = {}) {
+    const TARGET_SPOT_LIGHTS = 12;
+    const TARGET_SPOT_SHADOWS = 3;
+    const TARGET_POINT_LIGHTS = 4;
+
+    const padShadowSpot = new SpotLight(0x000000, 0, 1, Math.PI / 4, 0, 2);
+    padShadowSpot.name = '__pad-shadow-spot';
+    padShadowSpot.castShadow = true;
+    padShadowSpot.shadow.mapSize.set(16, 16);
+    padShadowSpot.visible = false;
+
+    const padSpots = [
+        new SpotLight(0x000000, 0, 1, Math.PI / 4, 0, 2),
+        new SpotLight(0x000000, 0, 1, Math.PI / 4, 0, 2)
+    ];
+    for (let i = 0; i < padSpots.length; i++) {
+        padSpots[i].name = `__pad-spot-${i}`;
+        padSpots[i].castShadow = false;
+        padSpots[i].visible = false;
+    }
+
+    const padPoint = new PointLight(0x000000, 0, 1, 2);
+    padPoint.name = '__pad-point';
+    padPoint.castShadow = false;
+    padPoint.visible = false;
+
+    const allPads = [padShadowSpot, ...padSpots, padPoint];
+    if (scene) {
+        for (const pad of allPads) {
+            scene.add(pad);
+            if (pad.target) scene.add(pad.target);
+        }
+    }
+
+    // Pre-collect static practical zone lights once (0 per-frame allocation)
+    const zoneLights = [];
+    for (const z of Object.values(zones || {})) {
+        for (const entry of z?.lights || []) {
+            if (entry?.light) zoneLights.push(entry.light);
+        }
+    }
+
+    const hiddenScratch = [];
+    const savedIntensityScratch = [];
+
+    return {
+        run(renderFn) {
+            hiddenScratch.length = 0;
+            savedIntensityScratch.length = 0;
+
+            let spotCount = 0;
+            let spotShadowCount = 0;
+            let pointCount = 0;
+
+            const processLight = (light) => {
+                if (!light) return;
+                if (!light.visible) {
+                    hiddenScratch.push(light);
+                    savedIntensityScratch.push(light.intensity);
+                    light.visible = true;
+                    light.intensity = 0;
+                }
+                if (light.isSpotLight) {
+                    spotCount++;
+                    if (light.castShadow) spotShadowCount++;
+                } else if (light.isPointLight) {
+                    pointCount++;
+                }
+            };
+
+            for (let i = 0; i < zoneLights.length; i++) {
+                processLight(zoneLights[i]);
+            }
+            const rigLights = getRigLights() || [];
+            for (let i = 0; i < rigLights.length; i++) {
+                processLight(rigLights[i]);
+            }
+
+            if (spotShadowCount < TARGET_SPOT_SHADOWS) {
+                padShadowSpot.visible = true;
+                spotShadowCount++;
+                spotCount++;
+            }
+            for (let i = 0; i < padSpots.length && spotCount < TARGET_SPOT_LIGHTS; i++) {
+                padSpots[i].visible = true;
+                spotCount++;
+            }
+            if (pointCount < TARGET_POINT_LIGHTS) {
+                padPoint.visible = true;
+                pointCount++;
+            }
+
+            try {
+                return renderFn();
+            } finally {
+                for (let i = 0; i < hiddenScratch.length; i++) {
+                    hiddenScratch[i].visible = false;
+                    hiddenScratch[i].intensity = savedIntensityScratch[i];
+                }
+                hiddenScratch.length = 0;
+                savedIntensityScratch.length = 0;
+                for (let i = 0; i < allPads.length; i++) {
+                    allPads[i].visible = false;
+                }
+            }
+        },
+        dispose() {
+            for (const pad of allPads) {
+                if (pad.target) scene?.remove?.(pad.target);
+                scene?.remove?.(pad);
+                pad.dispose?.();
+            }
+        }
+    };
 }
 
 function initApartmentApp() {
@@ -738,13 +874,15 @@ function initApartmentApp() {
     camera.rotation.order = 'YXZ';
 
     // ── Renderer (AgX filmic view transform preserves hue across 2700–6500K)
+    // Cap pixelRatio at 1.5 (matches postfx composer -> 44% fewer Retina pixels, 0 res jump)
+    const APARTMENT_MAX_DPR = 1.5;
     const renderer = new WebGLRenderer({
         canvas,
         antialias: true,
         powerPreference: 'high-performance'
     });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, APARTMENT_MAX_DPR));
     const { invalidateShadows } = configureOnDemandShadows(renderer);
     renderer.toneMapping = AgXToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -770,41 +908,62 @@ function initApartmentApp() {
         obj.matrixAutoUpdate = false;
     });
 
-    // ── Lazy Motion-Adaptive Post-Processing (loads asynchronously after frame 1)
+    // ── Lazy Desktop-Only Motion-Adaptive Post-Processing ───────────────────
+    // Skipped completely on tablet/mobile (<= 960px) to save chunk download + ~60MB VRAM
     let postfx = null;
+    let postfxLoading = false;
     let appDisposed = false;
+    let lightStabilizer = null;
+
+    function ensureDesktopPostFx() {
+        if (postfx || postfxLoading || appDisposed || window.innerWidth <= 960) return;
+        postfxLoading = true;
+        import('./postfx.js')
+            .then(({ createApartmentPostFx }) => {
+                postfxLoading = false;
+                if (appDisposed || window.innerWidth <= 960) return;
+                try {
+                    postfx = createApartmentPostFx({
+                        renderer,
+                        scene,
+                        camera,
+                        bounds: APARTMENT.bounds
+                    });
+                    settleFrames = Math.max(settleFrames, 1);
+                    scheduler?.requestRender();
+                } catch {
+                    postfx = null;
+                }
+            })
+            .catch(() => {
+                postfxLoading = false;
+                postfx = null;
+            });
+    }
 
     function syncPostProcessingSize() {
+        if (window.innerWidth > 960) {
+            ensureDesktopPostFx();
+        }
         postfx?.resize(window.innerWidth, window.innerHeight);
     }
 
     function renderFrame({ interactive = false } = {}) {
-        if (postfx) {
-            postfx.render({ interactive });
+        const doRender = () => {
+            if (postfx && !interactive && window.innerWidth > 960) {
+                postfx.render({ interactive: false });
+            } else {
+                renderer.render(scene, camera);
+            }
+        };
+        if (lightStabilizer) {
+            lightStabilizer.run(doRender);
         } else {
-            renderer.render(scene, camera);
+            doRender();
         }
     }
 
-    import('./postfx.js')
-        .then(({ createApartmentPostFx }) => {
-            if (appDisposed) return;
-            try {
-                postfx = createApartmentPostFx({
-                    renderer,
-                    scene,
-                    camera,
-                    bounds: APARTMENT.bounds
-                });
-                settleFrames = Math.max(settleFrames, 1);
-                scheduler?.requestRender();
-            } catch {
-                postfx = null;
-            }
-        })
-        .catch(() => {
-            postfx = null;
-        });
+    ensureDesktopPostFx();
 
     // ── Smart On-Demand Render State ────────────────────────────────────────
     let lookDirty = false;
@@ -952,6 +1111,12 @@ function initApartmentApp() {
             syncVisualsFromLighting();
             scheduler?.requestRender();
         }
+    });
+
+    lightStabilizer = createStableWebGLLightStabilizer({
+        scene,
+        zones: apartment.zones,
+        getRigLights: () => lightingController?.lightingSystem?.getLights?.() || []
     });
 
     // ── On-Demand Render Scheduler ──────────────────────────────────────────
@@ -1238,6 +1403,7 @@ function initApartmentApp() {
         controller,
         lightingController,
         invalidateShadows,
+        maxPixelRatio: APARTMENT_MAX_DPR,
         onResizeSettled: () => {
             syncPostProcessingSize();
             settleFrames = 1;
@@ -1263,6 +1429,8 @@ function initApartmentApp() {
         switchPromptBinding.dispose();
         pwaHandle.dispose();
         ui.destroy();
+        lightStabilizer?.dispose?.();
+        lightStabilizer = null;
         lightingController.dispose();
         apartment.dispose?.();
         cityscape.dispose?.();

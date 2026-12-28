@@ -369,6 +369,14 @@ export class ApartmentLightingController {
         return Boolean(this.lightingSystem?.isTransitioning);
     }
 
+    get isRigShadowTransitioning() {
+        if (this._transitionsPaused) return false;
+        return Boolean(
+            this.lightingSystem?.isTransitioning &&
+            this.lightingSystem?.isShadowGeometryTransitioning
+        );
+    }
+
     pauseTransitions() {
         this._transitionsPaused = true;
     }
@@ -935,8 +943,13 @@ export class ApartmentLightingController {
     update(dt) {
         if (this._transitionsPaused) return false;
         const safeDt = Math.max(Number(dt) || 0, 0);
+        const hadRigTransition = Boolean(this.lightingSystem?.isTransitioning);
+        const hadZoneTransition = this._zoneTransitions.length > 0;
+        if (!hadRigTransition && !hadZoneTransition) {
+            return false;
+        }
 
-        if (this.lightingSystem?.isTransitioning) {
+        if (hadRigTransition) {
             const stillRigTransitioning = this.lightingSystem.updateTransition(safeDt);
             if (!stillRigTransitioning && !this.rigEnabled) {
                 for (const light of this.lightingSystem.lights || []) {
@@ -945,7 +958,7 @@ export class ApartmentLightingController {
             }
         }
 
-        if (this._zoneTransitions.length > 0) {
+        if (hadZoneTransition) {
             let writeIdx = 0;
             for (let i = 0; i < this._zoneTransitions.length; i++) {
                 const tr = this._zoneTransitions[i];
@@ -982,13 +995,7 @@ export class ApartmentLightingController {
             this._zoneTransitions.length = writeIdx;
         }
 
-        if (
-            this.lightingSystem?.isTransitioning ||
-            this._zoneTransitions.length > 0 ||
-            safeDt > 0
-        ) {
-            this._updateIndirectBounce();
-        }
+        this._updateIndirectBounce();
 
         return this.isTransitioning;
     }
@@ -1128,8 +1135,12 @@ export class ApartmentLightingController {
             }
         }
 
-        // Count external scene shadow-casting lights (e.g. moon-light) without double-counting rig/zone lights
-        if (this.scene && typeof this.scene.traverse === 'function') {
+        // Count external scene shadow-casting light (moon-light) without walking the full 3D scene graph
+        if (this.ambient?.moon) {
+            if (this.ambient.moon.castShadow && this.ambient.moon.visible !== false) {
+                shadowCastingLightCount++;
+            }
+        } else if (this.scene && typeof this.scene.traverse === 'function') {
             let sceneShadowCasters = 0;
             this.scene.traverse((obj) => {
                 if (obj?.isLight && obj.castShadow && obj.visible !== false) {

@@ -121,7 +121,44 @@ function makeCanvas(w, h) {
     return { canvas, ctx };
 }
 
-function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace, anisotropy = 8 } = {}) {
+export function disposeApartmentTexture(cacheKey, tex) {
+    disposeAndEvictProceduralTexture(cacheKey, tex);
+}
+
+/**
+ * Shared 1x1 flat tangent-space normal DataTexture (0.5, 0.5, 1.0) so PBR materials
+ * compile USE_NORMALMAP once on Frame 0 and swap in async WebP normal maps with 0 recompiles.
+ */
+export function createFlatNormalStubTexture() {
+    return cached('stub:flat-normal', () =>
+        makeDataTextureStub({
+            r: 128,
+            g: 128,
+            b: 255,
+            a: 255,
+            repeat: true,
+            colorSpace: NoColorSpace
+        })
+    );
+}
+
+/**
+ * Shared 1x1 neutral white linear DataTexture (1.0) for zero-recompile roughnessMap/aoMap slots.
+ */
+export function createNeutralLinearStubTexture() {
+    return cached('stub:neutral-linear', () =>
+        makeDataTextureStub({
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+            repeat: true,
+            colorSpace: NoColorSpace
+        })
+    );
+}
+
+function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace, anisotropy = 4 } = {}) {
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = colorSpace;
     texture.anisotropy = anisotropy;
@@ -136,36 +173,36 @@ function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace, anisot
 export function createFabricTexture(base = '#6f4a2e', variation = 7) {
     const key = `fabric:${base}:${variation}`;
     return cached(key, () => {
-        const surface = makeCanvas(128, 128);
+        const surface = makeCanvas(64, 64);
         if (!surface) {
             return makeDataTextureStub({ r: 111, g: 74, b: 46, repeat: true });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(1234);
         ctx.fillStyle = base;
-        ctx.fillRect(0, 0, 128, 128);
-        const img = ctx.getImageData(0, 0, 128, 128);
+        ctx.fillRect(0, 0, 64, 64);
+        const img = ctx.getImageData(0, 0, 64, 64);
         const amp = Math.max(4, variation * 1.45);
-        for (let y = 0; y < 128; y++) {
+        for (let y = 0; y < 64; y++) {
             const weftTone = ((y & 3) < 2 ? 1 : -1) * (amp * 0.25);
-            for (let x = 0; x < 128; x++) {
+            for (let x = 0; x < 64; x++) {
                 const twill = ((x + y) & 3) < 2 ? 1 : -1;
                 const weave = twill * (amp * 0.35) + weftTone;
                 const grain = (rand() - 0.5) * amp;
                 const delta = weave + grain;
-                const i = (y * 128 + x) * 4;
+                const i = (y * 64 + x) * 4;
                 img.data[i] = Math.max(0, Math.min(255, img.data[i] + delta));
                 img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + delta));
                 img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + delta));
             }
         }
         ctx.putImageData(img, 0, 0);
-        for (let y = 0; y < 128; y += 6) {
+        for (let y = 0; y < 64; y += 6) {
             ctx.fillStyle = rand() < 0.5 ? 'rgba(255,248,238,0.035)' : 'rgba(18,12,8,0.045)';
-            ctx.fillRect(0, y, 128, 1);
+            ctx.fillRect(0, y, 64, 1);
         }
         const tex = toTexture(canvas, { repeat: true, anisotropy: 4 });
-        tex.repeat.set(3, 3);
+        tex.repeat.set(4, 4);
         return tex;
     });
 }
@@ -325,7 +362,7 @@ export function createRugTexture() {
 // ── Micro-relieve de yeso/pintura mate arquitectónica para muros/techo ──
 export function createPlasterBumpTexture() {
     return cached('plaster-bump', () => {
-        const surface = makeCanvas(128, 128);
+        const surface = makeCanvas(64, 64);
         if (!surface) {
             return makeDataTextureStub({
                 r: 128,
@@ -339,7 +376,7 @@ export function createPlasterBumpTexture() {
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(4099);
-        const img = ctx.createImageData(128, 128);
+        const img = ctx.createImageData(64, 64);
         for (let i = 0; i < img.data.length; i += 4) {
             const v = Math.max(0, Math.min(255, Math.round(128 + (rand() - 0.5) * 46)));
             img.data[i] = v;
@@ -349,7 +386,7 @@ export function createPlasterBumpTexture() {
         }
         ctx.putImageData(img, 0, 0);
         const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 2 });
-        tex.repeat.set(8, 4);
+        tex.repeat.set(12, 6);
         return tex;
     });
 }
@@ -430,7 +467,7 @@ export function createBacksplashTexture() {
 // ── Acero inoxidable cepillado (mapa de rugosidad/bump horizontal) ──────
 export function createBrushedMetalTexture() {
     return cached('brushed-metal', () => {
-        const surface = makeCanvas(128, 128);
+        const surface = makeCanvas(64, 64);
         if (!surface) {
             return makeDataTextureStub({
                 r: 152,
@@ -443,13 +480,13 @@ export function createBrushedMetalTexture() {
         const { canvas, ctx } = surface;
         const rand = mulberry32(6011);
         ctx.fillStyle = '#989898';
-        ctx.fillRect(0, 0, 128, 128);
-        for (let y = 0; y < 128; y++) {
+        ctx.fillRect(0, 0, 64, 64);
+        for (let y = 0; y < 64; y++) {
             const v = Math.round(152 + (rand() - 0.5) * 28);
             ctx.fillStyle = `rgb(${v},${v},${v})`;
-            ctx.fillRect(0, y, 128, 1);
+            ctx.fillRect(0, y, 64, 1);
         }
-        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 4 });
+        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 2 });
         tex.repeat.set(2, 4);
         return tex;
     });
@@ -1079,7 +1116,14 @@ export function createApartmentPMREMEnvironment(renderer) {
 // ── Carga asíncrona de mapas PBR .webp (solo navegador) ─────────────────
 function loadWebpTexture(
     filename,
-    { colorSpace = NoColorSpace, repeat = true, repeatX = 1, repeatY = 1, onLoad = null } = {}
+    {
+        colorSpace = NoColorSpace,
+        repeat = true,
+        repeatX = 1,
+        repeatY = 1,
+        anisotropy = 4,
+        onLoad = null
+    } = {}
 ) {
     if (isNodeLikeEnv() || typeof window === 'undefined') return;
     const url = resolveApartmentTextureUrl(filename);
@@ -1107,7 +1151,7 @@ function loadWebpTexture(
             url,
             (tex) => {
                 tex.colorSpace = colorSpace;
-                tex.anisotropy = 8;
+                tex.anisotropy = anisotropy;
                 if (repeat) {
                     tex.wrapS = RepeatWrapping;
                     tex.wrapT = RepeatWrapping;
@@ -1155,10 +1199,11 @@ export function loadApartmentPbrMaps({
             repeat: true,
             repeatX: 4,
             repeatY: 3,
+            anisotropy: 8,
             onLoad: (tex) => {
                 const previousMap = floorMat.map;
                 floorMat.map = tex;
-                floorMat.needsUpdate = true;
+                if (!previousMap) floorMat.needsUpdate = true;
                 if (
                     previousMap &&
                     previousMap !== tex &&
@@ -1174,10 +1219,12 @@ export function loadApartmentPbrMaps({
             repeat: true,
             repeatX: 4,
             repeatY: 3,
+            anisotropy: 8,
             onLoad: (tex) => {
+                const hadNormal = Boolean(floorMat.normalMap);
                 floorMat.normalMap = tex;
                 floorMat.normalScale?.set(0.5, 0.5);
-                floorMat.needsUpdate = true;
+                if (!hadNormal) floorMat.needsUpdate = true;
                 notify();
             }
         });
@@ -1186,10 +1233,12 @@ export function loadApartmentPbrMaps({
             repeat: true,
             repeatX: 4,
             repeatY: 3,
+            anisotropy: 4,
             onLoad: (tex) => {
+                const hadRough = Boolean(floorMat.roughnessMap);
                 floorMat.roughnessMap = tex;
                 floorMat.roughness = 0.96;
-                floorMat.needsUpdate = true;
+                if (!hadRough) floorMat.needsUpdate = true;
                 notify();
             }
         });
@@ -1201,10 +1250,12 @@ export function loadApartmentPbrMaps({
             repeat: true,
             repeatX: 2,
             repeatY: 2,
+            anisotropy: 4,
             onLoad: (tex) => {
+                const hadNormal = Boolean(counterMat.normalMap);
                 counterMat.normalMap = tex;
                 counterMat.normalScale?.set(0.24, 0.24);
-                counterMat.needsUpdate = true;
+                if (!hadNormal) counterMat.needsUpdate = true;
                 notify();
             }
         });
@@ -1216,12 +1267,14 @@ export function loadApartmentPbrMaps({
             repeat: true,
             repeatX: 4,
             repeatY: 4,
+            anisotropy: 4,
             onLoad: (tex) => {
                 for (const mat of fabricMats) {
                     if (!mat) continue;
+                    const hadNormal = Boolean(mat.normalMap);
                     mat.normalMap = tex;
                     mat.normalScale?.set(0.42, 0.42);
-                    mat.needsUpdate = true;
+                    if (!hadNormal) mat.needsUpdate = true;
                 }
                 notify();
             }
@@ -1232,10 +1285,11 @@ export function loadApartmentPbrMaps({
         loadWebpTexture('city_horizon.webp', {
             colorSpace: SRGBColorSpace,
             repeat: false,
+            anisotropy: 1,
             onLoad: (tex) => {
                 const previousMap = skyMat.map;
                 skyMat.map = tex;
-                skyMat.needsUpdate = true;
+                if (!previousMap) skyMat.needsUpdate = true;
                 if (
                     previousMap &&
                     previousMap !== tex &&

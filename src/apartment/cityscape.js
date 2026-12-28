@@ -10,7 +10,6 @@ import {
     PlaneGeometry,
     BoxGeometry,
     MeshBasicMaterial,
-    MeshStandardMaterial,
     InstancedMesh,
     Matrix4,
     Color,
@@ -66,20 +65,14 @@ export function createCityscape(scene, { onTextureReady } = {}) {
     ground.name = 'exterior-ground';
     group.add(ground);
 
-    // ── Edificios ─────────────────────────────────────────────────────────
-    const facadeA = new MeshStandardMaterial({
-        color: 0x0d1120,
-        roughness: 0.85,
-        emissive: new Color(0xffd9a8),
-        emissiveIntensity: 1.35,
-        emissiveMap: createCityWindowsTexture(1, { litRatio: 0.4 })
+    // ── Edificios (MeshBasicMaterial: 0 coste PBR multi-luz en el horizonte) ─
+    const facadeA = new MeshBasicMaterial({
+        color: new Color(0xffdfb8),
+        map: createCityWindowsTexture(1, { litRatio: 0.4 })
     });
-    const facadeB = new MeshStandardMaterial({
-        color: 0x0a0e1a,
-        roughness: 0.9,
-        emissive: new Color(0xbfd4ff),
-        emissiveIntensity: 1.15,
-        emissiveMap: createCityWindowsTexture(2, { litRatio: 0.28, coolRatio: 0.7 })
+    const facadeB = new MeshBasicMaterial({
+        color: new Color(0xc7daff),
+        map: createCityWindowsTexture(2, { litRatio: 0.28, coolRatio: 0.7 })
     });
 
     const rows = [
