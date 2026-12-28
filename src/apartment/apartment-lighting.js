@@ -1,4 +1,4 @@
-import { Color, Vector3 } from 'three';
+import { Color, Vector3, AgXToneMapping, ACESFilmicToneMapping, NeutralToneMapping } from 'three';
 import { LightingCore } from '../lighting-core.js';
 import { getPreset, getPresetNames } from '../presets.js';
 import { getHarmonyColors, kelvinToHex } from '../utils/color-core.js';
@@ -224,6 +224,7 @@ export class ApartmentLightingController {
         camera = null,
         renderer = null,
         zones = {},
+        ambient = null,
         lightingSystem = null,
         studioTarget = APARTMENT.studioFocal || { x: 1.5, y: 0.9, z: 0.2 },
         maxRigY = 2.45,
@@ -236,6 +237,7 @@ export class ApartmentLightingController {
         this.scene = scene;
         this.camera = camera;
         this.renderer = renderer;
+        this.ambient = ambient;
         this.studioTarget = new Vector3(studioTarget.x, studioTarget.y, studioTarget.z);
         this.maxRigY = maxRigY;
         this.defaultDurationMs = defaultDurationMs;
@@ -274,6 +276,80 @@ export class ApartmentLightingController {
         this._notifyDepth = 0;
         this._pendingNotify = false;
         this._pendingShadowInvalidation = false;
+        this._bounceScratch = {
+            avg: new Color(),
+            sky: new Color(),
+            ground: new Color(),
+            nightSky: new Color(0x1b2742),
+            nightGround: new Color(0x111318),
+            // Architectural interior upward bounce (walls ~75% neutral white + ~25% warm oak floor)
+            ceilingBounceTint: new Color(0xebe4da)
+        };
+    }
+
+    /**
+     * Simulates real-time 1st-bounce architectural GI: tints the hemisphere sky/floor
+     * bounce light and subtle environment reflections from active interior zones & rig.
+     */
+    _updateIndirectBounce() {
+        const hemi = this.ambient?.hemisphere;
+        if (!hemi && !this.scene) return;
+
+        let totalWeight = 0;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+
+        for (const zoneId of ZONE_IDS) {
+            for (const entry of this.zones[zoneId]?.lights || []) {
+                const light = entry?.light;
+                if (!light || light.visible === false || !(light.intensity > 0)) continue;
+                const w = Math.min(light.intensity, 18) * (entry.role === 'accent' ? 0.2 : 1);
+                rSum += light.color.r * w;
+                gSum += light.color.g * w;
+                bSum += light.color.b * w;
+                totalWeight += w;
+            }
+        }
+
+        const rigLights = this.lightingSystem?.getLights?.() || [];
+        for (const light of rigLights) {
+            if (!light || light.visible === false || !(light.intensity > 0)) continue;
+            const w = Math.min(light.intensity, 12) * 0.7;
+            rSum += light.color.r * w;
+            gSum += light.color.g * w;
+            bSum += light.color.b * w;
+            totalWeight += w;
+        }
+
+        // Normalize lighting energy across apartment (~52 is full 3-zone lit baseline)
+        const energy = clamp(totalWeight / 52, 0, 1.35);
+        const litMix = clamp(energy, 0, 1);
+
+        if (hemi) {
+            const { avg, sky, ground, nightSky, nightGround, ceilingBounceTint } =
+                this._bounceScratch;
+            if (totalWeight > 1e-4) {
+                avg.setRGB(rSum / totalWeight, gSum / totalWeight, bSum / totalWeight);
+            } else {
+                avg.copy(nightSky);
+            }
+
+            // Downward fill on floor/furniture tops follows active interior CCT
+            sky.copy(nightSky).lerp(avg, litMix * 0.9);
+            hemi.color.copy(sky);
+
+            // Upward indirect bounce illuminating the white ceiling & furniture undersides
+            ground.copy(avg).multiply(ceilingBounceTint);
+            ground.lerp(nightGround, 1 - litMix);
+            hemi.groundColor.copy(ground);
+
+            hemi.intensity = 0.16 + energy * 0.48;
+        }
+
+        if (this.scene && this.scene.environment) {
+            this.scene.environmentIntensity = 0.22 + clamp(energy, 0, 1.15) * 0.32;
+        }
     }
 
     get isTransitioning() {
@@ -302,6 +378,7 @@ export class ApartmentLightingController {
             if (affectsShadows) this._pendingShadowInvalidation = true;
             return;
         }
+        this._updateIndirectBounce();
         if (this.onChange) this.onChange({ affectsShadows });
     }
 
@@ -315,6 +392,7 @@ export class ApartmentLightingController {
                 const affectsShadows = this._pendingShadowInvalidation;
                 this._pendingNotify = false;
                 this._pendingShadowInvalidation = false;
+                this._updateIndirectBounce();
                 if (this.onChange) this.onChange({ affectsShadows });
             }
         }
@@ -401,6 +479,7 @@ export class ApartmentLightingController {
                 mat.emissiveIntensity = item.toIntensity;
             }
         }
+        this._updateIndirectBounce();
     }
 
     _enqueueZoneTransition(zoneId, durationMs, options = {}) {
@@ -896,6 +975,14 @@ export class ApartmentLightingController {
             this._zoneTransitions.length = writeIdx;
         }
 
+        if (
+            this.lightingSystem?.isTransitioning ||
+            this._zoneTransitions.length > 0 ||
+            safeDt > 0
+        ) {
+            this._updateIndirectBounce();
+        }
+
         return this.isTransitioning;
     }
 
@@ -1088,13 +1175,23 @@ export class ApartmentLightingController {
               ? Number(this.renderer.toneMappingExposure)
               : 1.15;
 
+        const tm = this.renderer?.toneMapping;
+        const toneMappingLabel =
+            tm === ACESFilmicToneMapping
+                ? 'ACESFilmic'
+                : tm === NeutralToneMapping
+                  ? 'Neutral'
+                  : tm === AgXToneMapping
+                    ? 'AgX'
+                    : 'AgX';
+
         return {
             subject: { x: sx, y: sy, z: sz },
             lessonId: this.lessonId,
             rigEnabled: this.rigEnabled,
             rigIntensity: this.rigIntensity,
             exposure: Number(resolvedExposure.toFixed(2)),
-            toneMapping: 'ACESFilmic',
+            toneMapping: toneMappingLabel,
             keyLux: Number(keyLux.toFixed(3)),
             fillLux: Number(fillLux.toFixed(3)),
             keyToFillRatio,

@@ -16,7 +16,16 @@ import {
     RepeatWrapping,
     ClampToEdgeWrapping,
     EquirectangularReflectionMapping,
-    RGBAFormat
+    RGBAFormat,
+    PMREMGenerator,
+    Scene,
+    Mesh,
+    BoxGeometry,
+    PlaneGeometry,
+    CircleGeometry,
+    MeshBasicMaterial,
+    BackSide,
+    Color
 } from 'three';
 import { mulberry32 } from '../utils/math.js';
 import { resolveAppUrl } from '../runtime.js';
@@ -112,10 +121,10 @@ function makeCanvas(w, h) {
     return { canvas, ctx };
 }
 
-function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace } = {}) {
+function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace, anisotropy = 8 } = {}) {
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = colorSpace;
-    texture.anisotropy = 4;
+    texture.anisotropy = anisotropy;
     if (repeat) {
         texture.wrapS = RepeatWrapping;
         texture.wrapT = RepeatWrapping;
@@ -123,164 +132,492 @@ function toTexture(canvas, { repeat = false, colorSpace = SRGBColorSpace } = {})
     return texture;
 }
 
-// ── Tela con ruido sutil ────────────────────────────────────────────────
+// ── Tela tejida fina (tapicería arquitectónica) ─────────────────────────
 export function createFabricTexture(base = '#6f4a2e', variation = 7) {
     const key = `fabric:${base}:${variation}`;
     return cached(key, () => {
-        const surface = makeCanvas(128, 128);
+        const surface = makeCanvas(256, 256);
         if (!surface) {
             return makeDataTextureStub({ r: 111, g: 74, b: 46, repeat: true });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(1234);
         ctx.fillStyle = base;
-        ctx.fillRect(0, 0, 128, 128);
-        const img = ctx.getImageData(0, 0, 128, 128);
-        for (let i = 0; i < img.data.length; i += 4) {
-            const n = (rand() - 0.5) * variation;
-            img.data[i] = Math.max(0, Math.min(255, img.data[i] + n));
-            img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + n));
-            img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + n));
+        ctx.fillRect(0, 0, 256, 256);
+        const img = ctx.getImageData(0, 0, 256, 256);
+        const amp = Math.max(4, variation * 1.45);
+        for (let y = 0; y < 256; y++) {
+            const weftTone = ((y & 3) < 2 ? 1 : -1) * (amp * 0.25);
+            for (let x = 0; x < 256; x++) {
+                const twill = ((x + y) & 3) < 2 ? 1 : -1;
+                const weave = twill * (amp * 0.35) + weftTone;
+                const grain = (rand() - 0.5) * amp;
+                const delta = weave + grain;
+                const i = (y * 256 + x) * 4;
+                img.data[i] = Math.max(0, Math.min(255, img.data[i] + delta));
+                img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + delta));
+                img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + delta));
+            }
         }
         ctx.putImageData(img, 0, 0);
-        ctx.strokeStyle = 'rgba(0,0,0,0.05)';
-        for (let y = 0; y < 128; y += 4) {
-            ctx.beginPath();
-            ctx.moveTo(0, y + rand() * 2);
-            ctx.lineTo(128, y + rand() * 2);
-            ctx.stroke();
+        // Sutiles hilos slub de lino/bouclé
+        for (let y = 0; y < 256; y += 6) {
+            ctx.fillStyle = rand() < 0.5 ? 'rgba(255,248,238,0.035)' : 'rgba(18,12,8,0.045)';
+            ctx.fillRect(0, y, 256, 1);
         }
-        return toTexture(canvas, { repeat: true });
+        const tex = toTexture(canvas, { repeat: true });
+        tex.repeat.set(3, 3);
+        return tex;
     });
 }
 
-// ── Suelo de tablones de madera ─────────────────────────────────────────
+// ── Suelo de tablones de roble europeo (fallback procedural hasta WebP) ──
 export function createFloorTexture() {
     return cached('floor', () => {
         const surface = makeCanvas(512, 512);
         if (!surface) {
             return makeDataTextureStub({
-                r: 138,
-                g: 106,
-                b: 74,
+                r: 148,
+                g: 112,
+                b: 79,
                 repeat: true,
-                repeatX: 6,
-                repeatY: 4
+                repeatX: 4,
+                repeatY: 3
             });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(77);
-        const plankH = 64;
-        for (let y = 0; y < 512; y += plankH) {
-            const jitter = (rand() - 0.5) * 14;
-            const r = 138 + jitter,
-                g = 106 + jitter,
-                b = 74 + jitter;
-            ctx.fillStyle = `rgb(${r},${g},${b})`;
-            ctx.fillRect(0, y, 512, plankH);
-            for (let i = 0; i < 14; i++) {
-                ctx.strokeStyle = `rgba(${r - 40},${g - 34},${b - 26},0.35)`;
-                ctx.lineWidth = 1 + rand();
-                const gy = y + rand() * plankH;
-                ctx.beginPath();
-                ctx.moveTo(rand() * 512, gy);
-                ctx.bezierCurveTo(150, gy + 8, 350, gy - 8, 512, gy + 4);
-                ctx.stroke();
+        const rows = 8;
+        const plankH = 512 / rows;
+        const offsets = [0, 190, 360, 95, 275, 440, 140, 320];
+        for (let row = 0; row < rows; row++) {
+            const y = row * plankH;
+            const split = offsets[row];
+            for (const [x0, w] of [
+                [0, split],
+                [split, 512 - split]
+            ]) {
+                if (w <= 0) continue;
+                const jitter = (rand() - 0.5) * 20;
+                const r = 148 + jitter;
+                const g = 112 + jitter * 0.85;
+                const b = 79 + jitter * 0.7;
+                ctx.fillStyle = `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
+                ctx.fillRect(x0, y, w, plankH);
+                for (let i = 0; i < 12; i++) {
+                    ctx.strokeStyle = `rgba(${Math.round(r - 28)},${Math.round(g - 24)},${Math.round(b - 18)},0.22)`;
+                    ctx.lineWidth = 0.8 + rand() * 1.1;
+                    const gy = y + rand() * plankH;
+                    ctx.beginPath();
+                    ctx.moveTo(x0, gy);
+                    ctx.bezierCurveTo(x0 + w * 0.3, gy + 5, x0 + w * 0.7, gy - 5, x0 + w, gy + 2);
+                    ctx.stroke();
+                }
             }
-            if (rand() < 0.5) {
-                const kx = rand() * 512,
-                    ky = y + plankH / 2;
-                ctx.fillStyle = 'rgba(60,42,26,0.5)';
-                ctx.beginPath();
-                ctx.ellipse(kx, ky, 4 + rand() * 4, 2.5, 0, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            ctx.fillStyle = 'rgba(45,32,20,0.9)';
-            ctx.fillRect(0, y + plankH - 1, 512, 2);
-            ctx.fillRect(((y / plankH) % 2) * 256 - 1, y, 2, plankH);
-            ctx.fillRect(((y / plankH) % 2) * 256 + 255, y, 2, plankH);
+            ctx.fillStyle = 'rgba(54,38,24,0.38)';
+            ctx.fillRect(0, y + plankH - 1, 512, 1.2);
+            ctx.fillRect(split, y, 1.2, plankH);
         }
         const texture = toTexture(canvas, { repeat: true });
-        texture.repeat.set(6, 4);
+        texture.repeat.set(4, 3);
         return texture;
     });
 }
 
-// ── Encimera de cocina (mármol claro) ───────────────────────────────────
+// ── Encimera de cocina (mármol Carrara apomazado) ───────────────────────
 export function createCounterTexture() {
     return cached('counter', () => {
-        const surface = makeCanvas(256, 256);
+        const surface = makeCanvas(512, 512);
         if (!surface) {
-            return makeDataTextureStub({ r: 233, g: 225, b: 207, repeat: true });
+            return makeDataTextureStub({ r: 238, g: 235, b: 229, repeat: true });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(555);
-        ctx.fillStyle = '#e9e1cf';
-        ctx.fillRect(0, 0, 256, 256);
-        for (let i = 0; i < 2600; i++) {
-            const a = rand() * 0.1;
-            ctx.fillStyle = `rgba(120,112,96,${a})`;
-            ctx.fillRect(rand() * 256, rand() * 256, 1.4, 1.4);
+        ctx.fillStyle = '#eeebe5';
+        ctx.fillRect(0, 0, 512, 512);
+        // Sutiles nubes minerales translúcidas
+        for (let i = 0; i < 45; i++) {
+            const x = rand() * 512;
+            const y = rand() * 512;
+            const r = 35 + rand() * 85;
+            const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
+            grad.addColorStop(0, 'rgba(182,178,170,0.09)');
+            grad.addColorStop(1, 'rgba(182,178,170,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x - r, y - r, r * 2, r * 2);
         }
-        ctx.strokeStyle = 'rgba(140,130,112,0.16)';
-        for (let i = 0; i < 5; i++) {
-            ctx.beginPath();
-            let x = rand() * 256,
-                y = rand() * 256;
-            ctx.moveTo(x, y);
-            for (let s = 0; s < 6; s++) {
-                x += (rand() - 0.5) * 90;
-                y += (rand() - 0.5) * 60;
-                ctx.lineTo(x, y);
+        // Vetas orgánicas suaves de Carrara (capas gruesa difusa + fina nítida)
+        for (let i = 0; i < 8; i++) {
+            const pts = [];
+            let x = rand() * 512;
+            let y = rand() * 512;
+            pts.push([x, y]);
+            const angle = -0.35 + (rand() - 0.5) * 0.5;
+            for (let s = 0; s < 10; s++) {
+                x += Math.cos(angle) * (36 + rand() * 28) + (rand() - 0.5) * 24;
+                y += Math.sin(angle) * (36 + rand() * 28) + (rand() - 0.5) * 28;
+                pts.push([x, y]);
             }
-            ctx.lineWidth = 0.8 + rand();
-            ctx.stroke();
+            for (const [lw, alpha] of [
+                [7, 0.045],
+                [2.2, 0.09],
+                [0.8, 0.14]
+            ]) {
+                ctx.strokeStyle = `rgba(128,124,118,${alpha})`;
+                ctx.lineWidth = lw;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(pts[0][0], pts[0][1]);
+                for (let s = 1; s < pts.length; s++) {
+                    ctx.lineTo(pts[s][0], pts[s][1]);
+                }
+                ctx.stroke();
+            }
         }
-        return toTexture(canvas, { repeat: true });
+        const tex = toTexture(canvas, { repeat: true });
+        tex.repeat.set(2, 2);
+        return tex;
     });
 }
 
-// ── Alfombra estampada ──────────────────────────────────────────────────
+// ── Alfombra tejida contemporánea con textura de lana ───────────────────
 export function createRugTexture() {
     return cached('rug', () => {
         const surface = makeCanvas(512, 512);
         if (!surface) {
-            return makeDataTextureStub({ r: 179, g: 161, b: 131 });
+            return makeDataTextureStub({ r: 196, g: 184, b: 164 });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(987);
-        ctx.fillStyle = '#b3a183';
+        ctx.fillStyle = '#c4b8a4';
         ctx.fillRect(0, 0, 512, 512);
         const img = ctx.getImageData(0, 0, 512, 512);
-        for (let i = 0; i < img.data.length; i += 4) {
-            const n = (rand() - 0.5) * 16;
-            img.data[i] = Math.max(0, Math.min(255, img.data[i] + n));
-            img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + n));
-            img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + n));
+        for (let y = 0; y < 512; y++) {
+            const rowWeave = (y & 3) === 0 ? -9 : (y & 1) === 0 ? 5 : -2;
+            for (let x = 0; x < 512; x++) {
+                const colWeave = (x & 3) === 0 ? -5 : 2;
+                const n = (rand() - 0.5) * 18 + rowWeave + colWeave;
+                const i = (y * 512 + x) * 4;
+                img.data[i] = Math.max(0, Math.min(255, img.data[i] + n));
+                img.data[i + 1] = Math.max(0, Math.min(255, img.data[i + 1] + n));
+                img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2] + n));
+            }
         }
         ctx.putImageData(img, 0, 0);
-        ctx.strokeStyle = '#7a5c3c';
+        // Marco doble tejido suave
+        ctx.strokeStyle = 'rgba(104, 82, 58, 0.78)';
         ctx.lineWidth = 14;
-        ctx.strokeRect(30, 30, 452, 452);
-        ctx.strokeStyle = '#5d4329';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(52, 52, 408, 408);
-        ctx.strokeStyle = 'rgba(122,92,60,0.55)';
+        ctx.strokeRect(28, 28, 456, 456);
+        ctx.strokeStyle = 'rgba(72, 56, 40, 0.65)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(50, 50, 412, 412);
+        // Motivo geométrico kilim sutil
+        ctx.strokeStyle = 'rgba(110, 86, 62, 0.42)';
         ctx.lineWidth = 3;
         for (let row = 0; row < 4; row++) {
             for (let col = 0; col < 3; col++) {
-                const cx = 120 + col * 140,
-                    cy = 120 + row * 100;
+                const cx = 120 + col * 136;
+                const cy = 114 + row * 94;
                 ctx.beginPath();
-                ctx.moveTo(cx, cy - 34);
+                ctx.moveTo(cx, cy - 32);
                 ctx.lineTo(cx + 42, cy);
-                ctx.lineTo(cx, cy + 34);
+                ctx.lineTo(cx, cy + 32);
                 ctx.lineTo(cx - 42, cy);
                 ctx.closePath();
                 ctx.stroke();
+                ctx.fillStyle = 'rgba(146, 94, 62, 0.16)';
+                ctx.fill();
             }
         }
+        // Sombra suave en el perímetro de la alfombra (simula espesor del ribete)
+        const edgeGrad = ctx.createRadialGradient(256, 256, 175, 256, 256, 355);
+        edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+        edgeGrad.addColorStop(1, 'rgba(32,24,16,0.16)');
+        ctx.fillStyle = edgeGrad;
+        ctx.fillRect(0, 0, 512, 512);
         return toTexture(canvas);
+    });
+}
+
+// ── Micro-relieve de yeso/pintura mate arquitectónica para muros/techo ──
+export function createPlasterBumpTexture() {
+    return cached('plaster-bump', () => {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
+            return makeDataTextureStub({
+                r: 128,
+                g: 128,
+                b: 128,
+                repeat: true,
+                repeatX: 6,
+                repeatY: 3,
+                colorSpace: NoColorSpace
+            });
+        }
+        const { canvas, ctx } = surface;
+        const rand = mulberry32(4099);
+        const img = ctx.createImageData(256, 256);
+        // Stipple fino de rodillo + ligeras ondas de yeso apomazado
+        for (let y = 0; y < 256; y++) {
+            for (let x = 0; x < 256; x++) {
+                const macro =
+                    Math.sin((x / 256) * Math.PI * 4) * Math.cos((y / 256) * Math.PI * 4) * 14 +
+                    Math.sin(((x + y) / 256) * Math.PI * 6) * 9;
+                const stipple = (rand() - 0.5) * 44;
+                const v = Math.max(0, Math.min(255, Math.round(128 + macro + stipple)));
+                const i = (y * 256 + x) * 4;
+                img.data[i] = v;
+                img.data[i + 1] = v;
+                img.data[i + 2] = v;
+                img.data[i + 3] = 255;
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 4 });
+        tex.repeat.set(6, 3);
+        return tex;
+    });
+}
+
+// ── Veta de madera natural para mobiliario (nogal/roble/puertas) ────────
+export function createWoodGrainTexture(baseHex = '#5d4329', grainHex = '#3b2917') {
+    const key = `wood-grain:${baseHex}:${grainHex}`;
+    return cached(key, () => {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
+            return makeDataTextureStub({ r: 93, g: 67, b: 41, repeat: true });
+        }
+        const { canvas, ctx } = surface;
+        const rand = mulberry32(
+            baseHex.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 17) >>> 0
+        );
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 256, 256);
+        // Bandas longitudinales suaves de fibra de madera
+        for (let i = 0; i < 64; i++) {
+            const y = rand() * 256;
+            const h = 1.5 + rand() * 5;
+            ctx.fillStyle = grainHex;
+            ctx.globalAlpha = 0.06 + rand() * 0.14;
+            ctx.fillRect(0, y, 256, h);
+        }
+        ctx.strokeStyle = grainHex;
+        for (let i = 0; i < 36; i++) {
+            const y = rand() * 256;
+            ctx.globalAlpha = 0.12 + rand() * 0.18;
+            ctx.lineWidth = 0.7 + rand() * 1.4;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.bezierCurveTo(80, y + (rand() - 0.5) * 14, 175, y + (rand() - 0.5) * 14, 256, y);
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        const tex = toTexture(canvas, { repeat: true });
+        tex.repeat.set(1.5, 1.5);
+        return tex;
+    });
+}
+
+// ── Salpicadero de azulejo cerámico tipo metro (subway tile) ────────────
+export function createBacksplashTexture() {
+    return cached('backsplash-tile', () => {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
+            return makeDataTextureStub({ r: 230, g: 226, b: 218, repeat: true });
+        }
+        const { canvas, ctx } = surface;
+        const rand = mulberry32(8123);
+        ctx.fillStyle = '#c8c3ba'; // lechada suave
+        ctx.fillRect(0, 0, 256, 256);
+        const rows = 8;
+        const cols = 4;
+        const tw = 256 / cols;
+        const th = 256 / rows;
+        const grout = 2;
+        for (let r = 0; r < rows; r++) {
+            const offset = (r % 2) * (tw / 2);
+            for (let c = -1; c <= cols; c++) {
+                const x = c * tw + offset;
+                const y = r * th;
+                const shade = Math.round(234 + (rand() - 0.5) * 9);
+                ctx.fillStyle = `rgb(${shade},${shade - 2},${shade - 5})`;
+                ctx.fillRect(x + grout, y + grout, tw - grout * 2, th - grout * 2);
+                // Sutil reflejo superior biselado
+                ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                ctx.fillRect(x + grout, y + grout, tw - grout * 2, 2);
+            }
+        }
+        const tex = toTexture(canvas, { repeat: true });
+        tex.repeat.set(6, 1.2);
+        return tex;
+    });
+}
+
+// ── Acero inoxidable cepillado (mapa de rugosidad/bump horizontal) ──────
+export function createBrushedMetalTexture() {
+    return cached('brushed-metal', () => {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
+            return makeDataTextureStub({
+                r: 84,
+                g: 84,
+                b: 84,
+                repeat: true,
+                colorSpace: NoColorSpace
+            });
+        }
+        const { canvas, ctx } = surface;
+        const rand = mulberry32(6011);
+        ctx.fillStyle = '#505050';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let y = 0; y < 256; y++) {
+            const v = Math.round(72 + (rand() - 0.5) * 34);
+            ctx.fillStyle = `rgb(${v},${v},${v})`;
+            ctx.fillRect(0, y, 256, 1);
+        }
+        const tex = toTexture(canvas, { repeat: true, colorSpace: NoColorSpace, anisotropy: 4 });
+        tex.repeat.set(2, 4);
+        return tex;
+    });
+}
+
+// ── Oclusión ambiental de contacto horneada para suelo (12m × 8.5m) ─────
+export function createFloorAoTexture(bounds, furniture) {
+    return cached('floor-contact-ao', () => {
+        const surface = makeCanvas(512, 512);
+        if (!surface) {
+            return makeDataTextureStub({ r: 255, g: 255, b: 255, colorSpace: NoColorSpace });
+        }
+        const { canvas, ctx } = surface;
+        const W = 512;
+        const H = 512;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, W, H);
+
+        const spanX = bounds.maxX - bounds.minX;
+        const spanZ = bounds.maxZ - bounds.minZ;
+        // PlaneGeometry rotated -PI/2 around X:
+        // u = (x - minX)/spanX, v_uv = 1 - (z - minZ)/spanZ -> canvas y = (1 - v_uv)*H = ((z - minZ)/spanZ)*H
+        const toCanvasX = (x) => ((x - bounds.minX) / spanX) * W;
+        const toCanvasY = (z) => ((z - bounds.minZ) / spanZ) * H;
+
+        // 1. Oclusión perimetral suave en encuentro suelo-pared (esquinas más oscuras)
+        const wallDepthPx = (0.48 / spanX) * W;
+        const wallDepthPy = (0.48 / spanZ) * H;
+        const drawWallBand = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+            const g = ctx.createLinearGradient(x0, y0, x1, y1);
+            g.addColorStop(0, 'rgba(0,0,0,0.44)');
+            g.addColorStop(0.35, 'rgba(0,0,0,0.18)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(rx, ry, rw, rh);
+        };
+        drawWallBand(0, 0, wallDepthPx, 0, 0, 0, wallDepthPx, H); // West
+        drawWallBand(W, 0, W - wallDepthPx, 0, W - wallDepthPx, 0, wallDepthPx, H); // East
+        drawWallBand(0, 0, 0, wallDepthPy, 0, 0, W, wallDepthPy); // North
+        drawWallBand(0, H, 0, H - wallDepthPy, 0, H - wallDepthPy, W, wallDepthPy); // South
+
+        // 2. Oclusión de contacto suave bajo cada mueble definido en APARTMENT.furniture
+        const strengthById = {
+            couch: 0.72,
+            armchair: 0.66,
+            coffeeTable: 0.44,
+            tvConsole: 0.72,
+            bookshelf: 0.74,
+            desk: 0.56,
+            deskChair: 0.42,
+            kitchenCounter: 0.76,
+            fridge: 0.78,
+            island: 0.74,
+            stoolA: 0.42,
+            stoolB: 0.42,
+            sofaTable: 0.48,
+            sideTable: 0.42,
+            whiteboard: 0.36,
+            floorLamp: 0.42,
+            plant: 0.62,
+            rug: 0.14
+        };
+
+        const roundedRectPath = (x, y, w, h, r) => {
+            const rad = Math.min(r, w * 0.5, h * 0.5);
+            ctx.beginPath();
+            ctx.moveTo(x + rad, y);
+            ctx.lineTo(x + w - rad, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+            ctx.lineTo(x + w, y + h - rad);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+            ctx.lineTo(x + rad, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+            ctx.lineTo(x, y + rad);
+            ctx.quadraticCurveTo(x, y, x + rad, y);
+            ctx.closePath();
+        };
+
+        for (const [id, item] of Object.entries(furniture || {})) {
+            if (!item?.box) continue;
+            const b = item.box;
+            const strength = strengthById[id] ?? 0.5;
+            const x = toCanvasX(b.minX);
+            const y = toCanvasY(b.minZ);
+            const w = Math.max(4, toCanvasX(b.maxX) - x);
+            const h = Math.max(4, toCanvasY(b.maxZ) - y);
+
+            // Multi-ring soft penumbra falloff (outer soft ambient bleed + crisp inner contact)
+            const passes =
+                id === 'rug'
+                    ? [[4, strength]]
+                    : [
+                          [15, strength * 0.22],
+                          [8, strength * 0.34],
+                          [2, strength * 0.44],
+                          [-3, strength * 0.32]
+                      ];
+            for (const [pad, alpha] of passes) {
+                const px = x - pad;
+                const py = y - pad;
+                const pw = Math.max(2, w + pad * 2);
+                const ph = Math.max(2, h + pad * 2);
+                ctx.fillStyle = `rgba(0,0,0,${alpha.toFixed(3)})`;
+                roundedRectPath(px, py, pw, ph, Math.max(4, pad + 6));
+                ctx.fill();
+            }
+        }
+
+        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 4 });
+        tex.channel = 1;
+        return tex;
+    });
+}
+
+// ── Oclusión perimetral suave para el techo (encuentro techo-muro) ──────
+export function createCeilingAoTexture() {
+    return cached('ceiling-cove-ao', () => {
+        const surface = makeCanvas(256, 256);
+        if (!surface) {
+            return makeDataTextureStub({ r: 255, g: 255, b: 255, colorSpace: NoColorSpace });
+        }
+        const { canvas, ctx } = surface;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 256, 256);
+        const depth = 30;
+        for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
+            [0, 0, depth, 0, 0, 0, depth, 256],
+            [256, 0, 256 - depth, 0, 256 - depth, 0, depth, 256],
+            [0, 0, 0, depth, 0, 0, 256, depth],
+            [0, 256, 0, 256 - depth, 0, 256 - depth, 256, depth]
+        ]) {
+            const g = ctx.createLinearGradient(x0, y0, x1, y1);
+            g.addColorStop(0, 'rgba(0,0,0,0.34)');
+            g.addColorStop(0.45, 'rgba(0,0,0,0.12)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(rx, ry, rw, rh);
+        }
+        const tex = toTexture(canvas, { repeat: false, colorSpace: NoColorSpace, anisotropy: 2 });
+        tex.channel = 1;
+        return tex;
     });
 }
 
@@ -538,40 +875,55 @@ export function createTvScreenTexture() {
     });
 }
 
-// ── Obra de arte abstracta para marcos ──────────────────────────────────
+// ── Obra de arte abstracta con paspartú de galería para marcos ──────────
 export function createAbstractArtTexture(seed = 1) {
     const key = `art:${seed}`;
     return cached(key, () => {
         const surface = makeCanvas(256, 320);
         if (!surface) {
-            return makeDataTextureStub({ r: 210, g: 190, b: 160 });
+            return makeDataTextureStub({ r: 224, g: 220, b: 212 });
         }
         const { canvas, ctx } = surface;
         const rand = mulberry32(seed * 777 + 13);
         const palettes = [
-            ['#d8c4a0', '#8a2e2e', '#2e4a6a'],
-            ['#c8d4dc', '#2e6a5a', '#c8a02e'],
-            ['#e0d8c8', '#4a3a6a', '#a04a2e']
+            ['#ece7dc', '#9c362e', '#264463', '#c89b52'],
+            ['#e6ecee', '#245d52', '#c89634', '#263442'],
+            ['#eeeae2', '#3d3358', '#a84e30', '#5e7664']
         ];
-        const [bg, a, b] = palettes[seed % palettes.length];
-        ctx.fillStyle = bg;
+        const [paper, a, b, c] = palettes[seed % palettes.length];
+        // Paspartú blanco hueso de museo
+        ctx.fillStyle = '#f3f1ec';
         ctx.fillRect(0, 0, 256, 320);
-        ctx.globalAlpha = 0.9;
+        // Sombra interior del bisel del paspartú
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.fillRect(24, 28, 208, 264);
+        ctx.fillStyle = paper;
+        ctx.fillRect(26, 30, 204, 260);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(26, 30, 204, 260);
+        ctx.clip();
+        // Composición Bauhaus / mid-century refinada
+        ctx.globalAlpha = 0.88;
         ctx.fillStyle = a;
         ctx.beginPath();
-        ctx.arc(90 + rand() * 60, 110 + rand() * 40, 60 + rand() * 40, 0, Math.PI * 2);
+        ctx.arc(98 + rand() * 44, 120 + rand() * 34, 48 + rand() * 26, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = b;
         ctx.beginPath();
-        ctx.moveTo(40 + rand() * 60, 260);
-        ctx.lineTo(200, 140 + rand() * 60);
-        ctx.lineTo(230, 290);
+        ctx.moveTo(46 + rand() * 42, 268);
+        ctx.lineTo(188, 148 + rand() * 48);
+        ctx.lineTo(218, 276);
         ctx.closePath();
         ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = 'rgba(20,20,24,0.8)';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(6, 6, 244, 308);
+        ctx.fillStyle = c;
+        ctx.fillRect(54 + rand() * 40, 202 + rand() * 20, 96, 16);
+        ctx.strokeStyle = 'rgba(24,24,28,0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(154, 108, 34, 0, Math.PI * 1.45);
+        ctx.stroke();
+        ctx.restore();
         return toTexture(canvas);
     });
 }
@@ -676,37 +1028,40 @@ export function createCerealTexture(label, bg, fg) {
     });
 }
 
-// ── Mapa de entorno procedural ligero para reflejos PBR ─────────────────
+// ── Mapa de entorno procedural ligero para reflejos PBR (fallback Node) ──
 export function createApartmentEnvironmentTexture() {
     return cached('apartment-env', () => {
-        const w = 64;
-        const h = 32;
+        const w = 128;
+        const h = 64;
         const data = new Uint8Array(w * h * 4);
         for (let y = 0; y < h; y++) {
             const v = y / (h - 1); // 0 = nadir/suelo, 1 = cenit/techo en DataTexture
             for (let x = 0; x < w; x++) {
                 const u = x / w;
                 const az = u * Math.PI * 2;
-                // Banda cálida en paredes + banda fría en ventanas norte + rebote cálido en suelo
-                let r = 34;
-                let g = 30;
-                let b = 28;
+                let r = 46;
+                let g = 45;
+                let b = 44;
                 if (v > 0.72) {
-                    // Techo cálido suave
-                    r = 66;
-                    g = 56;
-                    b = 46;
-                } else if (v > 0.36) {
-                    // Horizonte interior: reflejo frío en ventana norte + cálido práctico
-                    const windowBand = Math.max(0, Math.sin(az));
-                    r = 58 + windowBand * 24;
-                    g = 52 + windowBand * 36;
-                    b = 44 + windowBand * 62;
+                    // Techo neutro con focos luminosos suaves para reflejos especulares
+                    const canGlow =
+                        Math.pow(Math.max(0, Math.cos(az * 2.5)), 8) *
+                        Math.sin(((v - 0.72) / 0.28) * Math.PI);
+                    r = 88 + canGlow * 145;
+                    g = 86 + canGlow * 140;
+                    b = 82 + canGlow * 130;
+                } else if (v > 0.34) {
+                    // Horizonte interior neutro + portales azules suaves en ventanas norte
+                    const windowBand = Math.pow(Math.max(0, Math.sin(az)), 3);
+                    const softLamp = Math.pow(Math.max(0, -Math.cos(az + 0.6)), 6) * 0.6;
+                    r = 68 + windowBand * 32 + softLamp * 95;
+                    g = 67 + windowBand * 48 + softLamp * 78;
+                    b = 65 + windowBand * 92 + softLamp * 54;
                 } else {
-                    // Suelo madera oscuro
-                    r = 32;
-                    g = 24;
-                    b = 18;
+                    // Rebote cálido-neutro del suelo de roble
+                    r = 48;
+                    g = 38;
+                    b = 29;
                 }
                 const idx = (y * w + x) * 4;
                 data[idx] = Math.min(255, Math.round(r));
@@ -721,6 +1076,99 @@ export function createApartmentEnvironmentTexture() {
         tex.needsUpdate = true;
         return tex;
     });
+}
+
+// ── Entorno PMREM HDR arquitectónico para reflejos PBR realistas ────────
+export function createApartmentPMREMEnvironment(renderer) {
+    if (!renderer || typeof renderer.getContext !== 'function') {
+        return { texture: null, dispose: () => {} };
+    }
+    const pmrem = new PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+
+    const envScene = new Scene();
+    envScene.background = new Color(0x16171a);
+
+    const geos = [];
+    const mats = [];
+    const addBox = (w, h, d, colorHex, intensity, x, y, z) => {
+        const geo = new BoxGeometry(w, h, d);
+        const col = new Color(colorHex).multiplyScalar(intensity);
+        const mat = new MeshBasicMaterial({ color: col });
+        const m = new Mesh(geo, mat);
+        m.position.set(x, y, z);
+        envScene.add(m);
+        geos.push(geo);
+        mats.push(mat);
+    };
+
+    // Envolvente del apartamento 4A (paredes neutras luminosas, techo blanco, suelo roble)
+    const shellGeo = new BoxGeometry(12, 2.8, 8.5);
+    const shellMat = new MeshBasicMaterial({ color: new Color(0x54524e), side: BackSide });
+    envScene.add(new Mesh(shellGeo, shellMat));
+    geos.push(shellGeo);
+    mats.push(shellMat);
+
+    // Rebote de techo luminoso neutro
+    const ceilGeo = new PlaneGeometry(11.6, 8.2);
+    const ceilMat = new MeshBasicMaterial({ color: new Color(0x8a8884) });
+    const ceilMesh = new Mesh(ceilGeo, ceilMat);
+    ceilMesh.rotation.x = Math.PI / 2;
+    ceilMesh.position.set(0, 1.38, 0);
+    envScene.add(ceilMesh);
+    geos.push(ceilGeo);
+    mats.push(ceilMat);
+
+    // Rebote cálido-roble del suelo
+    const floorGeo = new PlaneGeometry(11.6, 8.2);
+    const floorMat = new MeshBasicMaterial({ color: new Color(0x4f3e2f) });
+    const floorMesh = new Mesh(floorGeo, floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.set(0, -1.38, 0);
+    envScene.add(floorMesh);
+    geos.push(floorGeo);
+    mats.push(floorMat);
+
+    // Paneles HDR de luminarias empotradas (crean brillos especulares creíbles en acero, vidrio y suelo)
+    const discGeo = new CircleGeometry(0.42, 20);
+    const discMat = new MeshBasicMaterial({ color: new Color(0xfff6eb).multiplyScalar(6.5) });
+    geos.push(discGeo);
+    mats.push(discMat);
+    for (const [cx, cz] of [
+        [-2.6, -1.6],
+        [0.9, -1.8],
+        [3.4, 0.5],
+        [1.6, 2.3],
+        [5.0, -0.5]
+    ]) {
+        const d = new Mesh(discGeo, discMat);
+        d.rotation.x = Math.PI / 2;
+        d.position.set(cx, 1.35, cz);
+        envScene.add(d);
+    }
+
+    // Portales de ventanas norte (reflejo azul nocturno sutil en metales y mesa)
+    addBox(2.2, 1.35, 0.08, 0x6c84ad, 0.95, -2.2, 0.25, -4.18);
+    addBox(2.2, 1.35, 0.08, 0x6c84ad, 0.95, 0.4, 0.25, -4.18);
+
+    // Acentos prácticos HDR (colgantes cocina, lámpara de pie, salpicadero LED)
+    addBox(0.35, 0.45, 0.35, 0xffe6c8, 3.6, -1.45, 0.2, -2.9);
+    addBox(0.25, 0.25, 0.9, 0xffe8cc, 3.2, 4.35, 0.7, -1.6);
+    addBox(0.12, 0.22, 4.2, 0xffe4c4, 2.2, 5.7, 0.15, -1.4);
+
+    // Pared oeste neutra cálida con reflejo muy sutil de la pantalla TV (evita teñir la nevera de azul)
+    addBox(0.08, 2.4, 6.2, 0x6a6762, 0.9, -5.88, 0.0, 0.4);
+    addBox(0.08, 0.85, 1.45, 0x3b4863, 0.45, -5.82, -0.25, 0);
+
+    const renderTarget = pmrem.fromScene(envScene, 0.035);
+    pmrem.dispose();
+    for (const g of geos) g.dispose();
+    for (const m of mats) m.dispose();
+
+    return {
+        texture: renderTarget.texture,
+        dispose: () => renderTarget.dispose()
+    };
 }
 
 // ── Carga asíncrona de mapas PBR .webp (solo navegador) ─────────────────
@@ -754,7 +1202,7 @@ function loadWebpTexture(
             url,
             (tex) => {
                 tex.colorSpace = colorSpace;
-                tex.anisotropy = 4;
+                tex.anisotropy = 8;
                 if (repeat) {
                     tex.wrapS = RepeatWrapping;
                     tex.wrapT = RepeatWrapping;
@@ -800,8 +1248,8 @@ export function loadApartmentPbrMaps({
         loadWebpTexture('floor_albedo.webp', {
             colorSpace: SRGBColorSpace,
             repeat: true,
-            repeatX: 6,
-            repeatY: 4,
+            repeatX: 4,
+            repeatY: 3,
             onLoad: (tex) => {
                 const previousMap = floorMat.map;
                 floorMat.map = tex;
@@ -819,11 +1267,11 @@ export function loadApartmentPbrMaps({
         loadWebpTexture('floor_normal.webp', {
             colorSpace: NoColorSpace,
             repeat: true,
-            repeatX: 6,
-            repeatY: 4,
+            repeatX: 4,
+            repeatY: 3,
             onLoad: (tex) => {
                 floorMat.normalMap = tex;
-                floorMat.normalScale?.set(0.65, 0.65);
+                floorMat.normalScale?.set(0.5, 0.5);
                 floorMat.needsUpdate = true;
                 notify();
             }
@@ -831,11 +1279,11 @@ export function loadApartmentPbrMaps({
         loadWebpTexture('floor_roughness.webp', {
             colorSpace: NoColorSpace,
             repeat: true,
-            repeatX: 6,
-            repeatY: 4,
+            repeatX: 4,
+            repeatY: 3,
             onLoad: (tex) => {
                 floorMat.roughnessMap = tex;
-                floorMat.roughness = 0.88;
+                floorMat.roughness = 0.96;
                 floorMat.needsUpdate = true;
                 notify();
             }
@@ -850,7 +1298,7 @@ export function loadApartmentPbrMaps({
             repeatY: 2,
             onLoad: (tex) => {
                 counterMat.normalMap = tex;
-                counterMat.normalScale?.set(0.35, 0.35);
+                counterMat.normalScale?.set(0.24, 0.24);
                 counterMat.needsUpdate = true;
                 notify();
             }
@@ -861,13 +1309,13 @@ export function loadApartmentPbrMaps({
         loadWebpTexture('fabric_normal.webp', {
             colorSpace: NoColorSpace,
             repeat: true,
-            repeatX: 3,
-            repeatY: 3,
+            repeatX: 4,
+            repeatY: 4,
             onLoad: (tex) => {
                 for (const mat of fabricMats) {
                     if (!mat) continue;
                     mat.normalMap = tex;
-                    mat.normalScale?.set(0.45, 0.45);
+                    mat.normalScale?.set(0.42, 0.42);
                     mat.needsUpdate = true;
                 }
                 notify();

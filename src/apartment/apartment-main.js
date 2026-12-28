@@ -10,12 +10,21 @@ import {
     FogExp2,
     PerspectiveCamera,
     WebGLRenderer,
+    WebGLRenderTarget,
+    HalfFloatType,
     PCFSoftShadowMap,
-    ACESFilmicToneMapping,
+    AgXToneMapping,
     SRGBColorSpace,
     Raycaster,
-    Vector2
+    Vector2,
+    Vector3,
+    Box3
 } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { APARTMENT } from './config.js';
 import { buildApartment } from './builder.js';
 import { createCityscape } from './cityscape.js';
@@ -32,7 +41,7 @@ import {
 } from './apartment-lighting.js';
 import { ApartmentUI } from './apartment-ui.js';
 import { getApartmentCopy, getZoneLabel } from './apartment-i18n.js';
-import { disposeApartmentTextures } from './textures.js';
+import { createApartmentPMREMEnvironment, disposeApartmentTextures } from './textures.js';
 import { parseRuntimeConfig, normalizeLanguage } from '../runtime.js';
 
 export const VIEWPOINT_SHORTCUT_IDS = ['spawn', 'living', 'study', 'kitchen', 'calibration'];
@@ -727,26 +736,131 @@ function initApartmentApp() {
     const canvas = document.getElementById('apartment-canvas');
     const scene = new Scene();
     scene.background = new Color(0x05070f);
-    scene.fog = new FogExp2(0x0a0e18, 0.02);
+    scene.fog = new FogExp2(0x090d16, 0.011);
 
     let scheduler = null;
     const requestTextureRender = () => scheduler?.requestRender();
 
-    const apartment = buildApartment(scene, { onTextureReady: requestTextureRender });
-    const cityscape = createCityscape(scene, { onTextureReady: requestTextureRender });
-
-    // ── Camera ──────────────────────────────────────────────────────────────
-    const camera = new PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 140);
+    // ── Camera (56° vertical architectural interior lens) ───────────────────
+    const camera = new PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.05, 140);
     camera.rotation.order = 'YXZ';
 
-    // ── Renderer ────────────────────────────────────────────────────────────
-    const renderer = new WebGLRenderer({ canvas, antialias: true });
+    // ── Renderer (AgX filmic view transform preserves hue across 2700–6500K)
+    const renderer = new WebGLRenderer({
+        canvas,
+        antialias: true,
+        powerPreference: 'high-performance'
+    });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const { invalidateShadows } = configureOnDemandShadows(renderer);
-    renderer.toneMapping = ACESFilmicToneMapping;
+    renderer.toneMapping = AgXToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.outputColorSpace = SRGBColorSpace;
+
+    // ── HDR PMREM Architectural Interior Reflection Probe ───────────────────
+    let pmremEnv = null;
+    try {
+        pmremEnv = createApartmentPMREMEnvironment(renderer);
+        if (pmremEnv?.texture) {
+            scene.environment = pmremEnv.texture;
+        }
+    } catch {
+        pmremEnv = null;
+    }
+
+    const apartment = buildApartment(scene, { onTextureReady: requestTextureRender });
+    const cityscape = createCityscape(scene, { onTextureReady: requestTextureRender });
+
+    // ── Post-Processing Pipeline (GTAO + Subtle HDR Bloom + AgX OutputPass) ─
+    let composer = null;
+    let gtaoPass = null;
+    let bloomPass = null;
+    let composerTarget = null;
+    const isDesktopTier = () => window.innerWidth > 960;
+
+    try {
+        const initW = Math.max(1, window.innerWidth);
+        const initH = Math.max(1, window.innerHeight);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
+
+        composerTarget = new WebGLRenderTarget(initW, initH, {
+            type: HalfFloatType,
+            samples: isWebGL2 ? 4 : 0
+        });
+        composer = new EffectComposer(renderer, composerTarget);
+        composer.setPixelRatio(dpr);
+        composer.setSize(initW, initH);
+
+        const renderPass = new RenderPass(scene, camera);
+        composer.addPass(renderPass);
+
+        // Ground-Truth Ambient Occlusion (clipped strictly to interior bounds, desktop tier)
+        gtaoPass = new GTAOPass(scene, camera, initW, initH);
+        gtaoPass.output = GTAOPass.OUTPUT.Default;
+        gtaoPass.blendIntensity = 0.68;
+        gtaoPass.updateGtaoMaterial({
+            radius: 0.42,
+            distanceExponent: 1.6,
+            thickness: 0.85,
+            scale: 1.0,
+            samples: 12,
+            distanceFallOff: 1.0,
+            screenSpaceRadius: false
+        });
+        gtaoPass.updatePdMaterial({
+            lumaPhi: 10,
+            depthPhi: 2,
+            normalPhi: 3,
+            radius: 6,
+            rings: 2,
+            samples: 8
+        });
+        const B = APARTMENT.bounds;
+        gtaoPass.setSceneClipBox(
+            new Box3(
+                new Vector3(B.minX - 0.1, -0.05, B.minZ - 0.1),
+                new Vector3(B.maxX + 0.1, B.height + 0.1, B.maxZ + 0.1)
+            )
+        );
+        gtaoPass.enabled = isDesktopTier();
+        composer.addPass(gtaoPass);
+
+        // Subtle HDR luminaire halation (threshold 1.65 blooms emissives without washing out marble/paper)
+        bloomPass = new UnrealBloomPass(new Vector2(initW, initH), 0.11, 0.35, 1.65);
+        composer.addPass(bloomPass);
+
+        const outputPass = new OutputPass();
+        composer.addPass(outputPass);
+    } catch {
+        composerTarget?.dispose?.();
+        composer?.dispose?.();
+        composer = null;
+        gtaoPass = null;
+        bloomPass = null;
+        composerTarget = null;
+    }
+
+    function syncPostProcessingSize() {
+        if (!composer) return;
+        const width = Math.max(1, window.innerWidth);
+        const height = Math.max(1, window.innerHeight);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        composer.setPixelRatio(dpr);
+        composer.setSize(width, height);
+        if (gtaoPass) {
+            gtaoPass.enabled = isDesktopTier();
+        }
+    }
+
+    function renderFrame() {
+        if (composer) {
+            composer.render();
+        } else {
+            renderer.render(scene, camera);
+        }
+    }
 
     // ── Smart On-Demand Render State ────────────────────────────────────────
     let lookDirty = false;
@@ -863,6 +977,7 @@ function initApartmentApp() {
         camera,
         renderer,
         zones: apartment.zones,
+        ambient: apartment.ambient,
         studioTarget: APARTMENT.studioFocal,
         maxRigY: 2.45,
         defaultDurationMs: 500,
@@ -905,7 +1020,7 @@ function initApartmentApp() {
             if (shouldRefreshSwitchPrompt(refreshCheckScratch)) {
                 refreshSwitchPrompt();
             }
-            renderer.render(scene, camera);
+            renderFrame();
 
             if (firstFrame) {
                 firstFrame = false;
@@ -961,7 +1076,7 @@ function initApartmentApp() {
             scheduler?.requestRender();
         },
         renderSync: () => {
-            renderer.render(scene, camera);
+            renderFrame();
         },
         getCameraPose: () => ({
             position: {
@@ -1150,6 +1265,7 @@ function initApartmentApp() {
         lightingController,
         invalidateShadows,
         onResizeSettled: () => {
+            syncPostProcessingSize();
             settleFrames = 1;
         },
         onHidden: () => {
@@ -1177,6 +1293,17 @@ function initApartmentApp() {
         lightingController.dispose();
         apartment.dispose?.();
         cityscape.dispose?.();
+        if (pmremEnv) {
+            if (scene.environment === pmremEnv.texture) {
+                scene.environment = null;
+            }
+            pmremEnv.dispose?.();
+            pmremEnv = null;
+        }
+        gtaoPass?.dispose?.();
+        bloomPass?.dispose?.();
+        composerTarget?.dispose?.();
+        composer?.dispose?.();
         disposeApartmentTextures();
         renderer.dispose();
     };

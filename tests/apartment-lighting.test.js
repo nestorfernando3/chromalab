@@ -755,7 +755,7 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
         expect(apt.group.getObjectByName('calibration-gray-card')).toBeDefined();
     });
 
-    it('keeps castShadow === false and target.parent === group on all 5 SpotLights', () => {
+    it('keeps castShadow === false on all 5 task SpotLights and target.parent === group on all 10 SpotLights (5 task + 5 recessed cans)', () => {
         const scene = new THREE.Scene();
         const apt = buildApartment(scene);
 
@@ -771,7 +771,10 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
         apt.group.traverse((obj) => {
             if (obj.isSpotLight) foundSpots.push(obj);
         });
-        expect(foundSpots).toHaveLength(5);
+        expect(foundSpots).toHaveLength(10);
+        for (const spot of foundSpots) {
+            expect(spot.target.parent).toBe(apt.group);
+        }
 
         for (const name of spotNames) {
             const spot = apt.group.getObjectByName(name);
@@ -828,11 +831,11 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
         expect(controller.toggleZone('nonexistent', { durationMs: 0 })).toBe(false);
     });
 
-    it('enforces single shadow-casting light (moon-light), pairwise-disjoint zone emissive materials, scene.environment preservation, updateSwitchVisual guards, and bounded instanced books', () => {
+    it('enforces bounded shadow casters (moon-light + 2 hero living downlights), pairwise-disjoint zone emissive materials, scene.environment preservation, updateSwitchVisual guards, and bounded instanced books', () => {
         const scene = new THREE.Scene();
         const apt = buildApartment(scene);
 
-        // 1. Single shadow-casting light out of 16 total lights
+        // 1. Bounded on-demand shadow-casting lights out of 16 total lights (moon + 2 living downlights)
         const allLights = [];
         const shadowCasters = [];
         apt.group.traverse((obj) => {
@@ -842,7 +845,7 @@ describe('buildApartment Node execution, R2 geometry fixes, SpotLights, Calibrat
             }
         });
         expect(allLights).toHaveLength(16);
-        expect(shadowCasters).toEqual(['moon-light']);
+        expect(shadowCasters).toEqual(['moon-light', 'can-light-living', 'can-light-living']);
         expect(apt.ambient.moon.target.parent).toBe(apt.group);
 
         // 2. Pairwise-disjoint zone emissive material sets & expected counts (deduped living-can-mesh + laptop-screen)
@@ -1231,7 +1234,7 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
         apt.dispose();
     });
 
-    it('caps total runtime shadow casters to <= 2 across all 9 lessons, preserves fade-out visibility, batches onChange notifications, and exposes dispose()', () => {
+    it('caps total runtime shadow casters to <= 4 across all 9 lessons, preserves fade-out visibility, batches onChange notifications, and exposes dispose()', () => {
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 140);
         const renderer = createMockRenderer();
@@ -1243,10 +1246,11 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
             camera,
             renderer,
             zones: apt.zones,
+            ambient: apt.ambient,
             onChange: (meta) => changes.push(meta)
         });
 
-        // 1. Every lesson keeps total scene shadow casters <= 2 (moon-light + at most 1 rig key)
+        // 1. Every lesson keeps total scene shadow casters <= 4 (moon-light + 2 living downlights + at most 1 rig key)
         for (const lessonId of getPresetNames()) {
             changes.length = 0;
             controller.setLesson(lessonId, { durationMs: 0 });
@@ -1259,8 +1263,8 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
             });
             expect(
                 shadowCasters,
-                `Lesson "${lessonId}" exceeded shadow budget (${shadowCasters} > 2)`
-            ).toBeLessThanOrEqual(2);
+                `Lesson "${lessonId}" exceeded shadow budget (${shadowCasters} > 4)`
+            ).toBeLessThanOrEqual(4);
         }
 
         // 2. Practical-only mutations batch into 1 notification with affectsShadows: false
@@ -1358,7 +1362,7 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
         expect(hsvTelemetry.keyToFillRatio).toBeGreaterThan(1);
         expect(hsvTelemetry.contrastStopsEv).toBeGreaterThan(0);
         expect(hsvTelemetry.activeLightCount).toBeGreaterThan(0);
-        expect(hsvTelemetry.shadowCastingLightCount).toBe(2);
+        expect(hsvTelemetry.shadowCastingLightCount).toBe(4);
         expect(Object.keys(hsvTelemetry.zones)).toEqual(['living', 'study', 'kitchen']);
 
         // Passing exposure: null falls back to 1.15 (never 0)
@@ -1379,7 +1383,7 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
         expect(practicalOnly.rigEnabled).toBe(false);
         expect(practicalOnly.rigSharePct).toBe(0);
         expect(practicalOnly.practicalSharePct).toBe(100);
-        expect(practicalOnly.shadowCastingLightCount).toBe(1);
+        expect(practicalOnly.shadowCastingLightCount).toBe(3);
 
         // 4. All zones off & rig off -> clean zero/null metrics without NaN
         for (const zoneId of ZONE_IDS) {
@@ -1402,6 +1406,41 @@ describe('P0/P1/P2 Geometry Placement, Shadow Budget, Notification Batching & Ph
         });
         expect(kitchenSpot.subject).toEqual(customSubject);
         expect(kitchenSpot.zones.kitchen.lux).toBeGreaterThan(0);
+
+        controller.dispose();
+        apt.dispose();
+    });
+
+    it('dynamically updates 1st-bounce HemisphereLight GI with active zone CCT and dims cleanly when unlit', () => {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.05, 140);
+        const renderer = { ...createMockRenderer(), toneMapping: THREE.AgXToneMapping };
+        const apt = buildApartment(scene);
+
+        const controller = new ApartmentLightingController({
+            scene,
+            camera,
+            renderer,
+            zones: apt.zones,
+            ambient: apt.ambient
+        });
+
+        controller.applyMoodPreset('cozy_2700k', { durationMs: 0 });
+        const warmBounceB = apt.ambient.hemisphere.groundColor.b;
+        const warmBounceR = apt.ambient.hemisphere.groundColor.r;
+        expect(warmBounceR).toBeGreaterThan(warmBounceB);
+        expect(controller.getPhotometricTelemetry().toneMapping).toBe('AgX');
+
+        controller.applyMoodPreset('daylight_6500k', { durationMs: 0 });
+        const coolBounceB = apt.ambient.hemisphere.groundColor.b;
+        expect(coolBounceB).toBeGreaterThan(warmBounceB);
+
+        const litHemiIntensity = apt.ambient.hemisphere.intensity;
+        controller.setRigEnabled(false, { durationMs: 0 });
+        for (const zoneId of ZONE_IDS) {
+            controller.setZoneEnabled(zoneId, false, { durationMs: 0 });
+        }
+        expect(apt.ambient.hemisphere.intensity).toBeLessThan(litHemiIntensity * 0.5);
 
         controller.dispose();
         apt.dispose();
