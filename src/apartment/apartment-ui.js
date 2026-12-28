@@ -178,6 +178,8 @@ export class ApartmentUI {
         this.teachPanel = document.getElementById('teach-panel');
         this.teachPanelTitle = document.getElementById('apt-teach-panel-title');
         this.controlsPanel = document.getElementById('controls-panel');
+        this.controlsPanelTitle = document.getElementById('apt-controls-panel-title');
+        this.controlsTabBtn = document.getElementById('apt-controls-tab-btn');
         this.teachSnapBtn = document.getElementById('apt-teach-snap-btn');
         this.controlsSnapBtn = document.getElementById('apt-controls-snap-btn');
         this.teachHandle = document.querySelector('[data-sheet-handle="teach-panel"]');
@@ -197,6 +199,7 @@ export class ApartmentUI {
         this.missionTasks = document.getElementById('apt-mission-tasks');
         this.stageNextBtn = document.getElementById('apt-stage-next-btn');
         this.enterFullBtn = document.getElementById('apt-enter-full-btn');
+        this.unlockGuideEl = document.getElementById('apt-unlock-guide');
         this.teachUnlockList = document.getElementById('apt-teach-unlock-list');
         this.controlsGuide = document.getElementById('apt-controls-guide');
         this.controlsUnlockList = document.getElementById('apt-controls-unlock-list');
@@ -452,6 +455,23 @@ export class ApartmentUI {
             this.teachPanel.setAttribute('aria-label', panelTitle);
         }
 
+        const controlsTitle = showBeginner
+            ? copy.panels.guidedControlsTitle
+            : copy.panels.controlsTitle;
+        const controlsTab = showBeginner ? copy.panels.guidedControlsTab : copy.panels.controlsTab;
+        if (this.controlsPanelTitle) {
+            this.controlsPanelTitle.textContent = controlsTitle;
+        }
+        if (this.controlsPanel) {
+            this.controlsPanel.setAttribute('aria-label', controlsTitle);
+        }
+        if (this.controlsTabBtn) {
+            this.controlsTabBtn.textContent = controlsTab;
+        }
+        if (this.zoneSummary) {
+            this.zoneSummary.hidden = showBeginner;
+        }
+
         document
             .querySelectorAll('#teach-panel [data-unlock-tier], #controls-panel [data-unlock-tier]')
             .forEach((el) => {
@@ -530,6 +550,9 @@ export class ApartmentUI {
 
             this.setCvdMode('normal', { announce: false });
             this.setIsolationMode('all', { announce: false });
+            if (this.unlockGuideEl) {
+                this.unlockGuideEl.open = false;
+            }
             this.selectLessonByIndex(0, { durationMs: 0, announce: false });
             this.lessonChanged = false;
             this.initGuidedBootLighting();
@@ -684,7 +707,7 @@ export class ApartmentUI {
         return svg;
     }
 
-    _renderUnlockList(listEl, unlockGuides, copy) {
+    _renderUnlockList(listEl, unlockGuides) {
         if (!listEl) return;
         clearChildren(listEl);
         for (const guide of unlockGuides || []) {
@@ -701,7 +724,7 @@ export class ApartmentUI {
 
             const rangeEl = document.createElement('span');
             rangeEl.className = 'apt-unlock-item-range';
-            rangeEl.textContent = `${copy.progression.valuesLabel}: ${guide.values}`;
+            rangeEl.textContent = guide.values;
 
             li.append(nameEl, descEl, rangeEl);
             listEl.appendChild(li);
@@ -781,8 +804,8 @@ export class ApartmentUI {
             }
         }
 
-        this._renderUnlockList(this.teachUnlockList, stageCopy.unlockGuides, copy);
-        this._renderUnlockList(this.controlsUnlockList, stageCopy.unlockGuides, copy);
+        this._renderUnlockList(this.teachUnlockList, stageCopy.unlockGuides);
+        this._renderUnlockList(this.controlsUnlockList, stageCopy.unlockGuides);
 
         const stageKey = String(this.currentStage);
         const storedTasks = this.stageTasks?.[stageKey] || {};

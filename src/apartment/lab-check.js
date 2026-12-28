@@ -90,11 +90,10 @@ export function evaluateApartmentLabCheck({
         return buildResult(lang, 'dark', {
             badgeEs: 'Sin luz',
             badgeEn: 'Unlit',
-            readingEs: 'Todas las fuentes están apagadas (0 luces activas en el apartamento).',
-            readingEn: 'All light sources are off (0 active lights in the apartment).',
-            tweakEs:
-                'Enciende el Rig de Estudio o una zona práctica para medir contraste y volumen.',
-            tweakEn: 'Enable the Studio Rig or a practical zone to measure contrast and modeling.'
+            readingEs: 'Todas las luces están apagadas ahora mismo.',
+            readingEn: 'All lights are currently switched off.',
+            tweakEs: 'Enciende una habitación o los focos de estudio para ver luz y sombras.',
+            tweakEn: 'Turn on a room zone or the studio lights to see light and shadows.'
         });
     }
 
@@ -103,52 +102,50 @@ export function evaluateApartmentLabCheck({
             const readableModeling = rigEnabled && ratio !== null && ratio >= 1.8 && ratio <= 6.5;
             if (readableModeling) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Lectura clara',
-                    badgeEn: 'Clear modeling',
-                    readingEs: `Relieve legible sobre la escena (${ratioStr} · ${evStr}), con el rig activo al ${Math.round(rigShare)}%.`,
-                    readingEn: `Readable sculptural modeling (${ratioStr} · ${evStr}), with the rig at ${Math.round(rigShare)}% share.`,
+                    badgeEs: 'Buen volumen',
+                    badgeEn: 'Clear form',
+                    readingEs: `Las luces y sombras se distinguen bien (${ratioStr} · ${evStr}), con el rig al ${Math.round(rigShare)}%.`,
+                    readingEn: `Light and shadows read clearly (${ratioStr} · ${evStr}), with the rig at ${Math.round(rigShare)}%.`,
                     tweakEs:
                         cvdMode === 'monochrome'
-                            ? 'Vuelve a Normal o prueba 4000K en la sala para comparar croma frente a valor.'
-                            : 'Pulsa V (Mono) para confirmar que el relieve sobrevive sin información de matiz.',
+                            ? 'Vuelve a Normal o prueba 4000K en la sala para comparar color frente a brillo.'
+                            : 'Pulsa V (Mono) para comprobar que la forma sigue clara en blanco y negro.',
                     tweakEn:
                         cvdMode === 'monochrome'
-                            ? 'Return to Normal or try 4000K in Living to compare chroma against value.'
-                            : 'Press V (Mono) to verify sculptural form holds without hue cues.'
+                            ? 'Switch back to Normal or try 4000K in Living to compare color against brightness.'
+                            : 'Press V (Mono) to check that shapes still read clearly in black & white.'
                 });
             }
             if (!rigEnabled) {
                 return buildResult(lang, 'tuning', {
-                    badgeEs: 'Solo prácticas',
-                    badgeEn: 'Practicals only',
-                    readingEs: `Rig de estudio silenciado; la lectura actual depende 100% de ${enabledZones} zona(s).`,
-                    readingEn: `Studio rig muted; current modeling relies 100% on ${enabledZones} practical zone(s).`,
+                    badgeEs: 'Solo lámparas',
+                    badgeEn: 'Room lamps only',
+                    readingEs: `Focos de estudio apagados; ahora solo iluminan ${enabledZones} cuarto(s).`,
+                    readingEn: `Studio rig is off; only ${enabledZones} room zone(s) are lighting the scene.`,
                     tweakEs:
-                        'Activa el Rig de Estudio o vuelve a Escena completa para evaluar matiz y valor.',
+                        'Enciende el Rig de estudio o elige Completa para probar color y sombra.',
                     tweakEn:
-                        'Enable the Studio Rig or return to Full scene to evaluate hue and value.'
+                        'Turn on the Studio Rig or pick Full to test color and shadow together.'
                 });
             }
             if (ratio !== null && ratio > 6.5) {
                 return buildResult(lang, 'tuning', {
-                    badgeEs: 'Alto contraste',
-                    badgeEn: 'High contrast',
-                    readingEs: `Razón elevada (${ratioStr} · ${evStr}): las sombras pueden perder lectura de croma.`,
-                    readingEn: `Steep contrast ratio (${ratioStr} · ${evStr}): shadows may obscure chroma reading.`,
+                    badgeEs: 'Sombras muy fuertes',
+                    badgeEn: 'Strong shadows',
+                    readingEs: `Contraste muy alto (${ratioStr} · ${evStr}): las zonas oscuras esconden parte del color.`,
+                    readingEn: `Very high contrast (${ratioStr} · ${evStr}): dark shadows hide part of the color.`,
                     tweakEs:
-                        'Sube una zona práctica o modera la intensidad del rig para suavizar las sombras.',
-                    tweakEn:
-                        'Raise a practical zone or ease rig intensity to open up shadow detail.'
+                        'Sube una lámpara del cuarto o baja un poco el rig para suavizar las sombras.',
+                    tweakEn: 'Raise a room lamp or lower the rig slightly to soften the shadows.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Contraste plano',
-                badgeEn: 'Flat contrast',
-                readingEs: `Separación de valor baja (${ratioStr}): la luz envuelve por igual ambos lados.`,
-                readingEn: `Low value separation (${ratioStr}): light wraps both sides nearly equally.`,
-                tweakEs:
-                    'Atenúa una zona competidora o sube la intensidad del rig por encima de 1.8:1.',
-                tweakEn: 'Dim a competing zone or raise rig intensity above a 1.8:1 ratio.'
+                badgeEs: 'Luz muy pareja',
+                badgeEn: 'Flat lighting',
+                readingEs: `Poca diferencia entre luz y sombra (${ratioStr}): todo queda casi igual de iluminado.`,
+                readingEn: `Small gap between light and shadow (${ratioStr}): both sides are lit almost equally.`,
+                tweakEs: 'Baja una lámpara o sube el rig hasta pasar de 1.8:1.',
+                tweakEn: 'Dim one room lamp or raise the rig above 1.8:1.'
             });
         }
 
@@ -161,27 +158,25 @@ export function evaluateApartmentLabCheck({
                 ((ratio !== null && ratio >= 2.0) || deltaK >= 1300);
             if (balancedDialogue) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Contraste dosificado',
-                    badgeEn: 'Balanced dialogue',
-                    readingEs: `Diálogo asimétrico activo: Prácticas ${Math.round(practicalShare)}% / Rig ${Math.round(rigShare)}% (${ratioStr}).`,
-                    readingEn: `Asymmetric dialogue active: Practicals ${Math.round(practicalShare)}% / Rig ${Math.round(rigShare)}% (${ratioStr}).`,
-                    tweakEs:
-                        'Prueba aislar Solo Rig y luego Solo Prácticas para ver qué aporta cada polo.',
-                    tweakEn:
-                        'Toggle Rig Only then Practicals to inspect what each chromatic pole contributes.'
+                    badgeEs: 'Buen equilibrio',
+                    badgeEn: 'Balanced pair',
+                    readingEs: `Buen contraste entre capas: lámparas ${Math.round(practicalShare)}% / rig ${Math.round(rigShare)}% (${ratioStr}).`,
+                    readingEn: `Nice balance between layers: lamps ${Math.round(practicalShare)}% / rig ${Math.round(rigShare)}% (${ratioStr}).`,
+                    tweakEs: 'Prueba Solo Rig y luego Prácticas para ver qué aporta cada color.',
+                    tweakEn: 'Try Rig Only then Practicals to see what each color adds.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Ajustar reparto',
+                badgeEs: 'Ajustar balance',
                 badgeEn: 'Tune balance',
-                readingEs: `Reparto actual ${Math.round(practicalShare)}% prácticas / ${Math.round(rigShare)}% rig (${ratioStr}).`,
-                readingEn: `Current split ${Math.round(practicalShare)}% practicals / ${Math.round(rigShare)}% rig (${ratioStr}).`,
+                readingEs: `Ahora hay ${Math.round(practicalShare)}% de lámparas y ${Math.round(rigShare)}% de rig (${ratioStr}).`,
+                readingEn: `Currently ${Math.round(practicalShare)}% room lamps and ${Math.round(rigShare)}% rig (${ratioStr}).`,
                 tweakEs: !rigEnabled
-                    ? 'Activa el Rig de Estudio para oponer su luz clave a la calidez doméstica.'
-                    : 'Mantén el rig entre 25% y 78% apagando Cocina o llevando Sala a 2700K.',
+                    ? 'Enciende el Rig de estudio para contrastar sus colores con las lámparas cálidas.'
+                    : 'Deja el rig entre 25% y 78% apagando Cocina o poniendo Sala en 2700K.',
                 tweakEn: !rigEnabled
-                    ? 'Enable the Studio Rig to oppose its key light against warm domestic practicals.'
-                    : 'Keep rig share between 25% and 78% by muting Kitchen or setting Living to 2700K.'
+                    ? 'Turn on the Studio Rig to contrast its colors against warm room lamps.'
+                    : 'Keep rig share between 25% and 78% by turning Kitchen off or setting Living to 2700K.'
             });
         }
 
@@ -190,35 +185,32 @@ export function evaluateApartmentLabCheck({
             const hasDirection = ratio !== null && ratio >= 1.8;
             if (tightTemp && hasDirection && enabledZones >= 1) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Unidad continua',
+                    badgeEs: 'Tonos cercanos',
                     badgeEn: 'Cohesive blend',
-                    readingEs: `Continuidad espectral (${deltaK > 0 ? `Δ ${deltaK}K` : 'tinte uniforme'}) con dirección legible (${ratioStr}).`,
-                    readingEn: `Spectral continuity (${deltaK > 0 ? `Δ ${deltaK}K` : 'uniform tint'}) with clear direction (${ratioStr}).`,
-                    tweakEs:
-                        'Alterna a Solo Rig o apaga el Rincón de estudio para evaluar el borde especular.',
-                    tweakEn:
-                        'Switch to Rig Only or mute Study Corner to inspect specular edge separation.'
+                    readingEs: `Colores vecinos bien integrados (${deltaK > 0 ? `${deltaK}K de diferencia` : 'tono uniforme'}) y sombra clara (${ratioStr}).`,
+                    readingEn: `Neighboring hues blend smoothly (${deltaK > 0 ? `${deltaK}K apart` : 'even tone'}) with clear shadow direction (${ratioStr}).`,
+                    tweakEs: 'Prueba Solo Rig o apaga el Estudio para ver cómo se marca el borde.',
+                    tweakEn: 'Try Rig Only or mute Study Corner to see how edges stay clear.'
                 });
             }
             if (!tightTemp) {
                 return buildResult(lang, 'tuning', {
-                    badgeEs: 'Salto térmico',
-                    badgeEn: 'Wide CCT split',
-                    readingEs: `Separación térmica alta (Δ ${deltaK}K): las zonas rompen la vecindad análoga.`,
-                    readingEn: `Wide Kelvin spread (Δ ${deltaK}K): zones break analogous hue continuity.`,
+                    badgeEs: 'Tonos muy opuestos',
+                    badgeEn: 'Too far apart',
+                    readingEs: `Hay demasiada diferencia entre cálido y frío (${deltaK}K): se rompe la sensación de colores vecinos.`,
+                    readingEn: `Warm and cool lights are too far apart (${deltaK}K), breaking the neighboring-color feel.`,
                     tweakEs:
-                        'Acerca las zonas activas (ej. Hogar cálido 2700K) para mantener Δ ≤ 1500K.',
-                    tweakEn:
-                        'Bring active zones closer in Kelvin (e.g. Warm Home 2700K) to keep Δ ≤ 1500K.'
+                        'Acerca las habitaciones a un tono parecido (por ejemplo, Hogar cálido 2700K).',
+                    tweakEn: 'Bring rooms closer in warmth (for example, Warm Home 2700K).'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Definir dirección',
-                badgeEn: 'Shape direction',
-                readingEs: `Paleta vecina estable, pero el contraste direccional está en ${ratioStr}.`,
-                readingEn: `Neighboring hues are cohesive, yet directional contrast is ${ratioStr}.`,
-                tweakEs: 'Reduce el relleno o apaga una zona secundaria hasta superar 1.8:1.',
-                tweakEn: 'Lower fill or mute a secondary zone to exceed a 1.8:1 directional ratio.'
+                badgeEs: 'Marcar sombras',
+                badgeEn: 'Shape shadows',
+                readingEs: `Los colores combinan bien, pero falta diferencia de brillo (${ratioStr}).`,
+                readingEn: `Colors match smoothly, yet brightness contrast is still low (${ratioStr}).`,
+                tweakEs: 'Baja o apaga una habitación secundaria hasta superar 1.8:1.',
+                tweakEn: 'Dim or turn off a secondary room to pass 1.8:1.'
             });
         }
 
@@ -228,25 +220,23 @@ export function evaluateApartmentLabCheck({
                 (enabledZones >= 2 && spread >= 0.3) || (ratio !== null && ratio >= 2.5);
             if (hasHierarchy) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Jerarquía 60-30-10',
-                    badgeEn: '60-30-10 hierarchy',
-                    readingEs: `Un polo gobierna la lectura (${ratioStr} · diferencia de zonas ${Math.round(spread * 100)}%).`,
-                    readingEn: `One dominant source leads the frame (${ratioStr} · zone intensity spread ${Math.round(spread * 100)}%).`,
+                    badgeEs: 'Un color domina',
+                    badgeEn: 'Clear lead color',
+                    readingEs: `Una luz lidera la escena (${ratioStr} · ${Math.round(spread * 100)}% de diferencia entre cuartos).`,
+                    readingEn: `One light leads the scene (${ratioStr} · ${Math.round(spread * 100)}% gap between rooms).`,
                     tweakEs:
-                        'Salta a la vista 5 (Trío) y observa qué matiz domina sobre la tarjeta gris.',
+                        'Pulsa 5 para ver la mesa y notar qué color domina sobre la tarjeta gris.',
                     tweakEn:
-                        'Jump to view 5 (Trio) and inspect which hue dominates on the gray card.'
+                        'Press 5 to frame the table and see which color leads on the gray card.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Sin jerarquía',
-                badgeEn: 'Flat hierarchy',
-                readingEs: `Las fuentes compiten con peso similar (${ratioStr}, ${enabledZones} zonas activas).`,
-                readingEn: `Sources compete at similar strength (${ratioStr}, ${enabledZones} active zones).`,
-                tweakEs:
-                    'Baja Estudio o Cocina al 50% y deja una zona dominante para marcar 60-30-10.',
-                tweakEn:
-                    'Dim Study or Kitchen to 50% and leave one dominant zone for a 60-30-10 split.'
+                badgeEs: 'Todos compiten',
+                badgeEn: 'Too even',
+                readingEs: `Todas las luces tienen casi la misma fuerza (${ratioStr}, ${enabledZones} cuartos encendidos).`,
+                readingEn: `Lights are competing at nearly equal strength (${ratioStr}, ${enabledZones} rooms on).`,
+                tweakEs: 'Baja Estudio o Cocina al 50% para que un color sea el protagonista.',
+                tweakEn: 'Dim Study or Kitchen to 50% so one color clearly takes the lead.'
             });
         }
 
@@ -255,25 +245,24 @@ export function evaluateApartmentLabCheck({
                 (ratio !== null && ratio >= 3.5) || deltaK >= 2000 || cvdMode === 'monochrome';
             if (strongContrast) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Entorno activo',
-                    badgeEn: 'Surround active',
-                    readingEs: `Contraste de entorno medible: ${ratioStr}${deltaK >= 2000 ? ` · Δ ${deltaK}K` : ''}${cvdMode === 'monochrome' ? ' · Mono' : ''}.`,
-                    readingEn: `Measurable surround contrast: ${ratioStr}${deltaK >= 2000 ? ` · Δ ${deltaK}K` : ''}${cvdMode === 'monochrome' ? ' · Mono' : ''}.`,
+                    badgeEs: 'Buen contraste',
+                    badgeEn: 'Strong contrast',
+                    readingEs: `El fondo marca una diferencia clara: ${ratioStr}${deltaK >= 2000 ? ` · ${deltaK}K de diferencia` : ''}${cvdMode === 'monochrome' ? ' · Mono' : ''}.`,
+                    readingEn: `The background creates clear contrast: ${ratioStr}${deltaK >= 2000 ? ` · ${deltaK}K apart` : ''}${cvdMode === 'monochrome' ? ' · Mono' : ''}.`,
                     tweakEs:
-                        'Guarda A, cambia de 4000K a Contraste cálido-frío y compara la tarjeta gris.',
+                        'Guarda A, cambia de 4000K a Contraste cálido y frío y mira cómo cambia la tarjeta gris.',
                     tweakEn:
-                        'Store A, switch from 4000K to Warm-Cool Split, and compare the gray card.'
+                        'Store A, switch from 4000K to Warm-Cool Split, and watch the gray card shift.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Contraste moderado',
-                badgeEn: 'Moderate contrast',
-                readingEs: `Entorno relativamente parejo (${ratioStr}${deltaK > 0 ? ` · Δ ${deltaK}K` : ''}).`,
-                readingEn: `Relatively even surround (${ratioStr}${deltaK > 0 ? ` · Δ ${deltaK}K` : ''}).`,
+                badgeEs: 'Fondo parecido',
+                badgeEn: 'Even surround',
+                readingEs: `El entorno está bastante parejo (${ratioStr}${deltaK > 0 ? ` · ${deltaK}K de diferencia` : ''}).`,
+                readingEn: `The surround is fairly even (${ratioStr}${deltaK > 0 ? ` · ${deltaK}K apart` : ''}).`,
                 tweakEs:
-                    'Aplica Contraste cálido y frío o pulsa V (Mono) para aislar la diferencia de valor.',
-                tweakEn:
-                    'Apply Warm-Cool Split or press V (Mono) to isolate surround luminance shift.'
+                    'Prueba «Contraste cálido y frío» o pulsa V (Mono) para notar el cambio de brillo.',
+                tweakEn: 'Try “Warm-Cool Split” or press V (Mono) to see the brightness difference.'
             });
         }
 
@@ -284,54 +273,53 @@ export function evaluateApartmentLabCheck({
                 (ratio !== null && ratio >= 3.0);
             if (selective) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Intención focalizada',
-                    badgeEn: 'Focused intent',
-                    readingEs: `Escena dirigida (${enabledZones}/${ZONE_IDS.length} zonas · ${ratioStr}): el encuadre prioriza un foco.`,
-                    readingEn: `Directed framing (${enabledZones}/${ZONE_IDS.length} zones · ${ratioStr}): lighting prioritizes a focal mood.`,
+                    badgeEs: 'Enfoque claro',
+                    badgeEn: 'Clear focus',
+                    readingEs: `La luz dirige la mirada (${enabledZones}/${ZONE_IDS.length} cuartos · ${ratioStr}).`,
+                    readingEn: `Lighting guides the eye (${enabledZones}/${ZONE_IDS.length} rooms · ${ratioStr}).`,
                     tweakEs:
-                        'Recorre vistas 2–4 y exporta la ficha PNG para documentar tu decisión narrativa.',
-                    tweakEn:
-                        'Inspect views 2–4 and export the PNG sheet to document your narrative choice.'
+                        'Recorre las vistas 2 a 4 y guarda una imagen PNG si te gusta el ambiente.',
+                    tweakEn: 'Check views 2 to 4 and save a PNG image if you like the mood.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Iluminación general',
-                badgeEn: 'Broad wash',
-                readingEs: `Todas las zonas iluminan a la vez (${enabledZones}/${ZONE_IDS.length}) con razón ${ratioStr}.`,
-                readingEn: `All zones wash the room together (${enabledZones}/${ZONE_IDS.length}) at ${ratioStr}.`,
-                tweakEs:
-                    'Apaga 1 o 2 zonas prácticas (o prueba Solo Prácticas) para crear una atmósfera situada.',
-                tweakEn:
-                    'Mute 1–2 practical zones (or try Practicals only) to craft a situated mood.'
+                badgeEs: 'Todo iluminado',
+                badgeEn: 'All lit evenly',
+                readingEs: `Todos los cuartos iluminan a la vez (${enabledZones}/${ZONE_IDS.length}) con ${ratioStr}.`,
+                readingEn: `Every room is lit together (${enabledZones}/${ZONE_IDS.length}) at ${ratioStr}.`,
+                tweakEs: 'Apaga 1 o 2 habitaciones para dar un ambiente más intencional.',
+                tweakEn: 'Turn off 1 or 2 rooms to create a more focused mood.'
             });
         }
 
         case 'temperature': {
             if (deltaK >= 2000) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Mezcla cálido-frío',
-                    badgeEn: 'Warm-cool split',
-                    readingEs: `Separación térmica activa: ${cct.min}K–${cct.max}K (Δ ${deltaK}K) con ${ratioStr}.`,
-                    readingEn: `Active thermal separation: ${cct.min}K–${cct.max}K (Δ ${deltaK}K) at ${ratioStr}.`,
+                    badgeEs: 'Cálido y frío',
+                    badgeEn: 'Warm & cool',
+                    readingEs: `Buena mezcla entre luz cálida y fría: ${cct.min}K a ${cct.max}K (${deltaK}K de diferencia) · ${ratioStr}.`,
+                    readingEn: `Great mix of warm and cool light: ${cct.min}K to ${cct.max}K (${deltaK}K apart) · ${ratioStr}.`,
                     tweakEs:
-                        'Observa el cilindro cepillado desde la vista 5: separa reflejos cálidos y fríos.',
+                        'Mira el cilindro metálico en la vista 5: refleja ambos tonos por separado.',
                     tweakEn:
-                        'Inspect the brushed cylinder from view 5: it splits warm and cool highlights.'
+                        'Check the metal cylinder in view 5: it catches warm and cool reflections separately.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Temperatura uniforme',
-                badgeEn: 'Uniform CCT',
+                badgeEs: 'Tono parecido',
+                badgeEn: 'Similar warmth',
                 readingEs:
                     cct.min !== null
-                        ? `Zonas cercanas en Kelvin (${cct.min}K${cct.max !== cct.min ? `–${cct.max}K` : ''} · Δ ${deltaK}K).`
-                        : 'Las zonas usan tinte de lección o color personalizado sin contraste Kelvin.',
+                        ? `Las habitaciones tienen un tono similar (${cct.min}K${cct.max !== cct.min ? `–${cct.max}K` : ''} · ${deltaK}K de diferencia).`
+                        : 'Las luces usan color libre o de lección en lugar de tonos cálido/frío.',
                 readingEn:
                     cct.min !== null
-                        ? `Zones sit close in Kelvin (${cct.min}K${cct.max !== cct.min ? `–${cct.max}K` : ''} · Δ ${deltaK}K).`
-                        : 'Zones use lesson tint or custom hex without a fixed Kelvin split.',
-                tweakEs: 'Aplica Contraste cálido y frío (2700K vs 6500K) para superar Δ 2000K.',
-                tweakEn: 'Apply Warm-Cool Split (2700K vs 6500K) to exceed a Δ 2000K spread.'
+                        ? `Rooms share a similar warmth (${cct.min}K${cct.max !== cct.min ? `–${cct.max}K` : ''} · ${deltaK}K apart).`
+                        : 'Rooms use custom colors or lesson tints instead of warm/cool Kelvin tones.',
+                tweakEs:
+                    'Toca «Contraste cálido y frío» (2700K vs 6500K) para notar la separación.',
+                tweakEn:
+                    'Click “Warm-Cool Split” (2700K vs 6500K) to see clear warm-cool separation.'
             });
         }
 
@@ -342,34 +330,35 @@ export function evaluateApartmentLabCheck({
                 return buildResult(lang, 'achieved', {
                     badgeEs: 'Verificado',
                     badgeEn: 'Verified',
-                    readingEs: `Separación de luminancia sólida (${ratioStr} · ${evStr}) auditada bajo modo visual activo.`,
-                    readingEn: `Solid luminance separation (${ratioStr} · ${evStr}) audited under active vision check.`,
+                    readingEs: `Buen contraste de luz y sombra (${ratioStr} · ${evStr}) comprobado en vista accesible.`,
+                    readingEn: `Clear light-and-shadow contrast (${ratioStr} · ${evStr}) verified under vision check.`,
                     tweakEs:
-                        'Prueba alternar entre Mono (V) y Deuteranopia antes de exportar tu ficha PNG.',
+                        'Alterna entre Mono (V) y Deuteranopia antes de guardar tu imagen PNG.',
                     tweakEn:
-                        'Cycle between Mono (V) and Deuteranopia before exporting your PNG sheet.'
+                        'Switch between Mono (V) and Deuteranopia before saving your PNG image.'
                 });
             }
             if (strongLuminance && !visionChecked) {
                 return buildResult(lang, 'tuning', {
-                    badgeEs: 'Comprobar visión',
+                    badgeEs: 'Probar visión',
                     badgeEn: 'Check vision',
-                    readingEs: `Buena razón de luminancia (${ratioStr} · ${evStr}), aún sin auditar en Mono o CVD.`,
-                    readingEn: `Good luminance ratio (${ratioStr} · ${evStr}), not yet checked in Mono or CVD.`,
+                    readingEs: `Buen contraste (${ratioStr} · ${evStr}), falta probarlo en blanco y negro o daltonismo.`,
+                    readingEn: `Good contrast (${ratioStr} · ${evStr}), not yet checked in black & white or color blindness.`,
                     tweakEs:
-                        'Pulsa V (Mono) o elige Deuteranopia para verificar que el volumen se sostenga.',
+                        'Pulsa V (Mono) o elige Deuteranopia para ver si las formas siguen claras.',
                     tweakEn:
-                        'Press V (Mono) or select Deuteranopia to confirm volume holds without hue.'
+                        'Press V (Mono) or pick Deuteranopia to confirm shapes stay easy to read.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Reforzar valor',
-                badgeEn: 'Boost value',
-                readingEs: `Contraste de luminancia ajustado (${ratioStr}): podría aplanarse al quitar el color.`,
-                readingEn: `Tight luminance contrast (${ratioStr}): depth may flatten once hue is removed.`,
+                badgeEs: 'Subir contraste',
+                badgeEn: 'Boost contrast',
+                readingEs: `Contraste bajo (${ratioStr}): al quitar el color la escena puede verse plana.`,
+                readingEn: `Low contrast (${ratioStr}): without color the scene may look flat.`,
                 tweakEs:
-                    'Sube el contraste por encima de 2.2:1 y compruébalo inmediatamente con V (Mono).',
-                tweakEn: 'Raise contrast above 2.2:1 and check immediately with V (Mono).'
+                    'Sube la diferencia de brillo por encima de 2.2:1 y pruébalo con V (Mono).',
+                tweakEn:
+                    'Raise brightness contrast above 2.2:1 and check it right away with V (Mono).'
             });
         }
 
@@ -378,29 +367,28 @@ export function evaluateApartmentLabCheck({
             const balancedRig = activeLights >= 3 && ratio !== null && ratio >= 2.0;
             if (balancedRig) {
                 return buildResult(lang, 'achieved', {
-                    badgeEs: 'Montaje equilibrado',
-                    badgeEn: 'Balanced rig',
-                    readingEs: `${activeLights} fuentes activas (${Math.round(practicalShare)}% prácticas / ${Math.round(rigShare)}% rig) · ${ratioStr}.`,
-                    readingEn: `${activeLights} active sources (${Math.round(practicalShare)}% practicals / ${Math.round(rigShare)}% rig) · ${ratioStr}.`,
+                    badgeEs: 'Buen montaje',
+                    badgeEn: 'Balanced setup',
+                    readingEs: `${activeLights} luces encendidas (${Math.round(practicalShare)}% lámparas / ${Math.round(rigShare)}% rig) · ${ratioStr}.`,
+                    readingEn: `${activeLights} lights on (${Math.round(practicalShare)}% lamps / ${Math.round(rigShare)}% rig) · ${ratioStr}.`,
                     tweakEs:
-                        'Verifica el montaje en Mono (V) y expórtalo como ficha PNG o preset JSON.',
-                    tweakEn:
-                        'Verify the rig in Mono (V) and export it as a PNG sheet or JSON preset.'
+                        'Revisa en Mono (V) y guarda una imagen PNG o archivo JSON si quieres.',
+                    tweakEn: 'Check in Mono (V) and save a PNG image or JSON file when ready.'
                 });
             }
             return buildResult(lang, 'tuning', {
-                badgeEs: 'Exploración libre',
+                badgeEs: 'Modo libre',
                 badgeEn: 'Open setup',
-                readingEs: `${activeLights} fuente(s) activa(s) · contraste actual ${ratioStr}.`,
-                readingEn: `${activeLights} active source(s) · current contrast ${ratioStr}.`,
+                readingEs: `${activeLights} luz(es) encendida(s) · contraste actual ${ratioStr}.`,
+                readingEn: `${activeLights} active light(s) · current contrast ${ratioStr}.`,
                 tweakEs:
                     activeLights < 3
-                        ? 'Activa el Rig y al menos una zona práctica para trabajar con 3+ fuentes.'
-                        : 'Ajusta intensidades o aísla Prácticas/Rig hasta marcar una clave clara (≥ 2.0:1).',
+                        ? 'Enciende el Rig y al menos un cuarto para combinar 3 o más luces.'
+                        : 'Ajusta el brillo para que una luz destaque claramente (2.0:1 o más).',
                 tweakEn:
                     activeLights < 3
-                        ? 'Enable the Rig plus at least one practical zone to work with 3+ sources.'
-                        : 'Tune intensities or isolate Practicals/Rig to establish a clear key (≥ 2.0:1).'
+                        ? 'Turn on the Rig plus at least one room to combine 3 or more lights.'
+                        : 'Adjust brightness so one light clearly leads (2.0:1 or higher).'
             });
         }
     }

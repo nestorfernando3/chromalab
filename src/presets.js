@@ -16,51 +16,51 @@ const presets = {
         saturation: 0.75,
         lightness: 0.6,
         goal: {
-            es: 'Comprender que cualquier color se puede describir con tres coordenadas: matiz (tono), saturación (pureza o croma) y valor (claridad u oscuridad).',
-            en: 'Understand that any color can be described with three coordinates: hue (color family), saturation (purity or chroma), and value (lightness or darkness).'
+            es: 'Entender las tres piezas básicas de cualquier color: qué color es (matiz), qué tan intenso se ve (saturación) y qué tan claro u oscuro es (valor).',
+            en: 'Understand the three simple parts of any color: which color it is (hue), how strong it looks (saturation), and how light or dark it is (value).'
         },
         whatToObserve: {
             es: [
-                'El matiz recorre el espectro (rojo, verde, cian, violeta) sin alterar por sí solo el brillo relativo en OKLCH.',
-                'La saturación o croma controla el tránsito desde un pigmento neutro hacia una luz pura.',
-                'El valor decide el volumen escultórico: sin contraste de claridad, el rostro pierde relieve aunque cambie el matiz.',
-                'En el Apartamento 4A, aplica Galería neutra 4000K desde el punto de vista Sala de estar: la esfera mate muestra matiz y croma, la tarjeta gris fija el valor y el cilindro cepillado delata la intensidad de la fuente.'
+                'El matiz cambia la familia del color (rojo, azul, verde) sin volverlo más claro ni más oscuro en modo OKLCH.',
+                'La saturación decide si un color se ve suave y grisáceo o vivo y puro.',
+                'El valor (claridad) crea el volumen: sin contraste entre luz y sombra, las formas se ven planas aunque cambies de color.',
+                'En el Apartamento 4A, prueba «Galería neutra 4000K» desde la Sala: la esfera mate muestra el color, la tarjeta gris muestra el brillo y el cilindro metálico refleja la fuerza de la luz.'
             ],
             en: [
-                'Hue rotates around the spectrum (red, green, cyan, violet) without changing perceptual lightness in OKLCH.',
-                'Saturation or chroma controls the transition from neutral gray to pure colored light.',
-                'Value governs sculptural volume: without lightness contrast, a subject flattens even when hues shift.',
-                'In Apartment 4A, apply Neutral Gallery 4000K from the Living Room viewpoint: the matte sphere shows hue and chroma, the gray card fixes value, and the brushed cylinder reveals source strength.'
+                'Hue switches the color family (red, blue, green) without making it lighter or darker in OKLCH mode.',
+                'Saturation controls whether a color looks soft and muted or vivid and pure.',
+                'Value (lightness) creates depth: without light-and-shadow contrast, shapes look flat no matter which hue you pick.',
+                'In Apartment 4A, try “Neutral Gallery 4000K” from the Living Room: the matte sphere shows the color, the gray card shows brightness, and the metal cylinder catches the light’s strength.'
             ]
         },
         practice: {
             task: {
-                es: 'Ajusta matiz, saturación y valor en la rueda (prueba tanto HSL como OKLCH) hasta construir un azul oceánico que conserve volumen en las sombras.',
-                en: 'Adjust hue, saturation, and value on the wheel (compare HSL and OKLCH) until you build an ocean blue that preserves shadow volume.'
+                es: 'Mueve el matiz, la saturación y el brillo (prueba HSL y OKLCH) hasta crear un azul marino que mantenga sombras claras.',
+                en: 'Adjust hue, saturation, and lightness (compare HSL and OKLCH) to build an ocean blue that keeps clear shadows.'
             },
             expectedOutput: {
-                es: 'Una escena azul o cian con saturación media-alta, contraste de valor legible en modo Mono y su lectura OKLCH anotada.',
-                en: 'A blue or cyan scene with medium-high saturation, readable value separation in Mono mode, and recorded OKLCH coordinates.'
+                es: 'Una escena azul o cian viva, con sombras fáciles de distinguir en blanco y negro (Mono).',
+                en: 'A vivid blue or cyan scene with shadows that still read clearly in black & white (Mono).'
             }
         },
         capsule: {
             summary: {
-                es: 'Antes de combinar colores, conviene separar qué hace el tono, qué tan puro llega al ojo y cuánta luz refleja.',
-                en: 'Before combining colors, separate what the hue does, how pure it reaches the eye, and how much light it carries.'
+                es: 'Antes de combinar colores, separa tres preguntas simples: qué color es, qué tan vivo está y cuánta luz tiene.',
+                en: 'Before mixing colors, separate three simple questions: which hue is it, how strong is it, and how bright is it.'
             },
             perceptualNote: {
-                es: 'En HSL un amarillo y un azul al 50% de luminosidad engañan a la vista; el modo OKLCH corrige esa asimetría para que el valor percibido sea honesto.',
-                en: 'In HSL, yellow and blue at 50% lightness deceive the eye; OKLCH corrects that asymmetry so perceived value stays consistent.'
+                es: 'En HSL el amarillo y el azul al 50% engañan al ojo; OKLCH lo corrige para que el brillo que ves sea real.',
+                en: 'In HSL, yellow and blue at 50% lightness trick the eye; OKLCH fixes that so perceived brightness stays honest.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'El Gran Hotel Budapest (Wes Anderson): escalas de saturación controlada entre pasteles arquitectónicos y rojos intensos; retrato clásico en estudio por zonas de valor.',
-                en: 'The Grand Budapest Hotel (Wes Anderson): controlled saturation steps between architectural pastels and scarlet uniforms; classic studio zone portraiture.'
+                es: 'El Gran Hotel Budapest (Wes Anderson): mezcla colores suaves en las paredes con rojos fuertes en los uniformes para guiar la vista.',
+                en: 'The Grand Budapest Hotel (Wes Anderson): pairs soft pastel walls with vivid red uniforms so the eye knows where to look.'
             },
             caribbean: {
-                es: 'Bafles y tableros pintados a mano de la gráfica picotera en Barranquilla y Cartagena, donde el pigmento fluorescente necesita fondos apagados para sostener su brillo bajo el sol.',
-                en: 'Hand-painted picó sound-system cabinets in Barranquilla and Cartagena, where fluorescent lettering relies on muted surrounding tones to hold brilliance under tropical sun.'
+                es: 'Los picós pintados a mano en Barranquilla y Cartagena: sus colores neón brillan tanto porque descansan sobre fondos oscuros o neutros.',
+                en: 'Hand-painted picó sound systems in Barranquilla and Cartagena: their neon colors pop because they sit on muted or dark backgrounds.'
             }
         },
         lights: [
@@ -109,51 +109,51 @@ const presets = {
         saturation: 0.7,
         lightness: 0.6,
         goal: {
-            es: 'Descubrir que dos colores opuestos en la rueda generan el máximo contraste y vibración visual cuando se dosifican con intención.',
-            en: 'Discover that two opposite colors on the wheel create maximum contrast and visual vibration when dosed intentionally.'
+            es: 'Ver cómo dos colores opuestos en la rueda (como azul y naranja) crean el contraste más fuerte cuando uno manda y el otro acompaña.',
+            en: 'See how two opposite colors on the wheel (like blue and orange) create strong contrast when one leads and the other supports.'
         },
         whatToObserve: {
             es: [
-                'Los opuestos se refuerzan sin necesidad de llevar ambos al 100% de intensidad.',
-                'El cruce cian-naranja separa la piel cálida de un entorno frío con gran claridad narrativa.',
-                'Cuando ambos compiten con igual fuerza e idéntico valor, el contorno vibra en exceso.',
-                'Con el rig de lección encendido en el Apartamento 4A, apaga la Cocina e isla con su interruptor de pared y deja la sala en Hogar cálido 2700K: el cilindro cepillado devuelve el brillo frío del rig mientras la esfera mate recoge el ámbar de la lámpara de pie.'
+                'Dos colores opuestos se hacen resaltar mutuamente sin necesidad de subir los dos al máximo.',
+                'La pareja azul–naranja funciona muy bien para separar piel o madera cálida de un fondo frío.',
+                'Si ambos tienen exactamente la misma fuerza y brillo, compiten entre sí y cansan la vista.',
+                'En el Apartamento 4A, apaga la Cocina y pon la Sala en 2700K con el Rig encendido: la esfera recoge el ámbar cálido mientras el cilindro metálico refleja el brillo frío.'
             ],
             en: [
-                'Opposite hues amplify each other without pushing both to 100% intensity.',
-                'A cyan-orange pair cleanly separates warm skin tones from a cool environment.',
-                'When both compete at equal strength and identical lightness, edges vibrate harshly.',
-                'With the lesson rig on in Apartment 4A, switch off the Kitchen & Island at its wall switch and set the living room to Warm Home 2700K: the brushed cylinder catches the cool rig highlight while the matte sphere holds the floor lamp’s amber.'
+                'Opposite colors make each other stand out without pushing both to 100% strength.',
+                'Blue and orange cleanly separate warm skin or wood from a cool background.',
+                'When both compete at equal strength and brightness, edges feel harsh and tiring.',
+                'In Apartment 4A, switch off the Kitchen and set the Living Room to 2700K with the Rig on: the sphere catches warm amber while the metal cylinder picks up the cool highlight.'
             ]
         },
         practice: {
             task: {
-                es: 'Gira el matiz base con el candado de armonía activo hasta encontrar una pareja complementaria equilibrada. Ajusta la intensidad del relleno frente a la luz principal.',
-                en: 'Rotate the base hue with the harmony lock enabled until you find a balanced complementary pair. Adjust fill intensity relative to the key light.'
+                es: 'Gira el color base para elegir una pareja de opuestos y baja un poco la luz secundaria para que una domine.',
+                en: 'Rotate the base hue to pick an opposite pair, then lower the secondary light so one clearly leads.'
             },
             expectedOutput: {
-                es: 'Una escena con dos opuestos donde uno domina el volumen y el segundo acentúa las sombras sin saturar la lectura.',
-                en: 'A scene with two opposites where one leads the form and the second accents shadows without visual fatigue.'
+                es: 'Una escena con dos opuestos donde un color manda y el otro da un toque de acento en las sombras.',
+                en: 'A scene with two opposite colors where one leads the mood and the other accents the shadows.'
             }
         },
         capsule: {
             summary: {
-                es: 'El contraste complementario funciona mejor como conversación asimétrica que como grito simultáneo.',
-                en: 'Complementary contrast works better as an asymmetric dialogue than as two colors shouting at equal volume.'
+                es: 'Los colores opuestos funcionan mejor cuando uno lleva la voz principal y el otro responde suave.',
+                en: 'Opposite colors work best when one takes the lead and the other answers softly.'
             },
             perceptualNote: {
-                es: 'En el punto neutro entre dos opuestos la mezcla óptica tiende al gris; controlar la razón de intensidad evita sombras sucias.',
-                en: 'Midway between two opposites, optical mixing shifts toward gray; controlling the key-to-fill ratio prevents muddy midtones.'
+                es: 'Si dos opuestos chocan con la misma fuerza se apagan hacia el gris; dejar uno más fuerte mantiene las sombras limpias.',
+                en: 'When two opposites collide at equal strength they turn muddy gray; letting one dominate keeps shadows clean.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Blade Runner 2049 (Roger Deakins) y Mad Max: Fury Road: contraste cian-ámbar que talla el volumen humano frente a atmósferas de neón o polvo.',
-                en: 'Blade Runner 2049 (Roger Deakins) and Mad Max: Fury Road: teal-and-amber polarity carving human volume against neon haze or desert dust.'
+                es: 'Blade Runner 2049 y Mad Max: Fury Road: usan azul frío y naranja cálido para despegar a los personajes del fondo.',
+                en: 'Blade Runner 2049 and Mad Max: Fury Road: pair cool teal with warm amber to pull characters out from the background.'
             },
             caribbean: {
-                es: 'Tipografía picotera clásica del Caribe colombiano: rótulos en azul eléctrico y naranja bermellón diseñados para cortar la penumbra del baile nocturno.',
-                en: 'Classic Colombian Caribbean picó lettering pairing electric cyan and vermilion-orange to cut cleanly through open-air night dance floors.'
+                es: 'Letreros de la gráfica picotera del Caribe colombiano: azul eléctrico y naranja vivo pensados para verse claros de noche.',
+                en: 'Colombian Caribbean picó lettering pairing electric blue and bright orange so signs cut cleanly through night dances.'
             }
         },
         lights: [
@@ -199,51 +199,51 @@ const presets = {
         saturation: 0.6,
         lightness: 0.62,
         goal: {
-            es: 'Construir una paleta con colores vecinos en la rueda para lograr continuidad atmosférica, calma o inmersión sensorial.',
-            en: 'Build a palette with neighboring colors on the wheel to achieve atmospheric continuity, calm, or sensory immersion.'
+            es: 'Usar colores vecinos en la rueda (como verde, agua y azul) para lograr un ambiente calmado, uniforme y envolvente.',
+            en: 'Use neighboring colors on the wheel (like green, teal, and blue) to create a calm, smooth, unified mood.'
         },
         whatToObserve: {
             es: [
-                'Los matices vecinos comparten una familia espectral común y evitan saltos bruscos.',
-                'La unidad cromática obliga a cuidar más la dirección de la luz para no perder separación entre sujeto y fondo.',
-                'Funciona igual de bien en registros fríos nocturnos que en interiores ámbar y carmesí.',
-                'En el Apartamento 4A, aplica Hogar cálido 2700K y apaga el Rincón de estudio desde su interruptor: los matices vecinos deben fundirse sobre la esfera mate sin bandas, dejando el brillo del cilindro como único borde nítido.'
+                'Los colores vecinos se parecen entre sí y se mezclan con suavidad, sin saltos bruscos.',
+                'Como los tonos son cercanos, la dirección de la luz y las sombras hacen el trabajo de separar las formas.',
+                'Funciona tanto en noches azules tranquilas como en interiores cálidos de ámbar y rojo.',
+                'En el Apartamento 4A, prueba «Hogar cálido 2700K» y apaga el Estudio: los tonos vecinos se funden suavemente sobre la esfera mientras el cilindro marca un borde limpio.'
             ],
             en: [
-                'Neighboring hues share a spectral root, preventing abrupt chromatic jumps.',
-                'High hue unity demands sharper light placement so the subject still separates from the backdrop.',
-                'Works equally well in cool nocturnal palettes and warm amber-crimson interiors.',
-                'In Apartment 4A, apply Warm Home 2700K and toggle off the Study Corner at its wall switch: neighboring warm hues blend across the matte sphere without banding, leaving the cylinder’s specular highlight as the only crisp edge.'
+                'Neighboring colors share a similar family, so they blend smoothly without sudden jumps.',
+                'Because the hues are close, light direction and shadow contrast do the work of separating shapes.',
+                'Works just as well for calm blue night scenes as for warm amber-and-red rooms.',
+                'In Apartment 4A, pick “Warm Home 2700K” and turn off the Study Corner: warm tones blend gently over the sphere while the cylinder keeps a crisp highlight edge.'
             ]
         },
         practice: {
             task: {
-                es: 'Elige un matiz base y observa cómo los tres colores análogos envuelven el modelo. Mueve la luz de borde en el diagrama superior para despegar la silueta.',
-                en: 'Pick a base hue and watch the three analogous hues wrap the model. Move the rim light in the top-down rig to separate the silhouette.'
+                es: 'Elige un color base y mira cómo tres tonos vecinos bañan la escena. Mueve la luz de borde para despegar la silueta del fondo.',
+                en: 'Pick a base hue and watch three neighboring tones wrap the scene. Move the rim light to separate the silhouette from the backdrop.'
             },
             expectedOutput: {
-                es: 'Una escena cohesionada donde la luz principal, el relleno y el borde transitan sin ruptura de tono pero mantienen contorno legible.',
-                en: 'A cohesive scene where key, fill, and rim transition smoothly in hue while keeping crisp edge separation.'
+                es: 'Una escena suave y unificada donde los colores se mezclan bien pero los bordes siguen claros.',
+                en: 'A cohesive scene where colors flow smoothly together while edges stay easy to read.'
             }
         },
         capsule: {
             summary: {
-                es: 'Cuando el color descansa en una vecindad estrecha, la geometría de la luz asume todo el peso dramático.',
-                en: 'When color stays within a tight neighborhood, light direction carries the dramatic weight.'
+                es: 'Cuando todos los colores son vecinos, las sombras y la dirección de la luz crean el drama.',
+                en: 'When colors stay close neighbors, shadows and light angle carry all the drama.'
             },
             perceptualNote: {
-                es: 'Verifica en modo Mono que la luz principal y la de borde conserven distinta claridad, evitando que la armonía aplane la escena.',
-                en: 'Check in Mono mode that key and rim lights hold distinct luminance so harmony never flattens depth.'
+                es: 'Activa blanco y negro (Mono) para comprobar que la luz principal brille más que las sombras y la escena no se vea plana.',
+                en: 'Check in black & white (Mono) that the main light is brighter than the shadows so the scene never looks flat.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Moonlight (Barry Jenkins): azules, cianes y violetas nocturnos sobre la piel; In the Mood for Love (Wong Kar-wai): gradación análoga de ámbar, ocre y rojo.',
-                en: 'Moonlight (Barry Jenkins): nocturnal blue, cyan, and violet tones bathing skin; In the Mood for Love (Wong Kar-wai): analogous amber, ochre, and crimson warmth.'
+                es: 'Moonlight (azules y violetas nocturnos) e In the Mood for Love (ámbar, ocre y rojo cálido) crean climas íntimos con colores vecinos.',
+                en: 'Moonlight (night blues and violets) and In the Mood for Love (warm amber, ochre, and red) build intimate moods with neighboring hues.'
             },
             caribbean: {
-                es: 'Crepúsculo sobre la desembocadura del Magdalena y las ciénagas costeras: transición continua de coral tibio a índigo húmedo antes de que enciendan los faroles.',
-                en: 'Dusk over the Magdalena river mouth and coastal lagoons: a seamless gradient from warm coral to humid indigo just before streetlamps ignite.'
+                es: 'El atardecer en las ciénagas del Caribe y la boca del Magdalena: el cielo pasa suavemente de coral tibio a azul profundo.',
+                en: 'Dusk over Caribbean lagoons and the Magdalena river mouth: the sky glides smoothly from warm coral into deep blue.'
             }
         },
         lights: [
@@ -286,51 +286,51 @@ const presets = {
         saturation: 0.75,
         lightness: 0.6,
         goal: {
-            es: 'Reconocer cómo la gráfica callejera, los carteles y el cine teatral usan armonías triádicas para captar atención sin caer en el caos.',
-            en: 'Recognize how street graphics, posters, and theatrical cinema use triadic harmonies to command attention without visual chaos.'
+            es: 'Combinar tres colores repartidos en triángulo por la rueda para lograr escenas llenas de energía sin que se vean desordenadas.',
+            en: 'Combine three colors spaced in a triangle around the wheel to create lively scenes without visual clutter.'
         },
         whatToObserve: {
             es: [
-                'Tres vértices equidistantes (120 grados) cubren toda la rueda cromática con tensión equilibrada.',
-                'La regla práctica es jerarquizar: un matiz dominante (~60%), uno secundario (~30%) y un acento incisivo (~10%).',
-                'Al desbloquear el candado en la rueda puedes probar micro-desvíos sin perder la estructura triádica.',
-                'En el Apartamento 4A, reparte los tres matices de la tríada entre sala, estudio y cocina y recorre los cuatro puntos de vista: una sola zona debe gobernar, como el amarillo cromo en una placa de picó; la tarjeta gris de la mesa confirma qué matiz domina el 60-30-10.'
+                'Son tres colores igual de separados en la rueda: dan mucha vida y contraste.',
+                'El truco para que funcione es la regla 60–30–10: un color manda (60%), otro acompaña (30%) y el tercero es solo un toque (10%).',
+                'Si los tres brillan con la misma fuerza, la escena se siente ruidosa y confusa.',
+                'En el Apartamento 4A, reparte los tres colores entre Sala, Estudio y Cocina y baja dos de ellos: la tarjeta gris en la mesa te deja ver qué color manda.'
             ],
             en: [
-                'Three equidistant vertices (120 degrees) span the full wheel with balanced tension.',
-                'Hierarchy makes the triad readable: one dominant hue (~60%), one secondary (~30%), and one crisp accent (~10%).',
-                'Unlocking the wheel lets you nudge one accent hue while preserving the underlying triadic structure.',
-                'In Apartment 4A, spread the triad’s three hues across living room, study, and kitchen and visit all four viewpoints: one zone must lead, and the coffee-table gray card confirms which hue governs the 60-30-10 balance.'
+                'Three evenly spaced colors around the wheel create vivid energy and contrast.',
+                'The secret is the 60–30–10 rule: one color leads (60%), a second supports (30%), and the third is a small accent (10%).',
+                'If all three shine at the same strength, the frame feels busy and noisy.',
+                'In Apartment 4A, spread the three colors across Living, Study, and Kitchen and dim two of them: the gray card on the table shows which color leads.'
             ]
         },
         practice: {
             task: {
-                es: 'Asigna los tres matices triádicos a la escena: uno dominante en la luz principal, otro moderado en el relleno y el tercero como filo de borde.',
-                en: 'Assign the three triadic hues to the rig: one dominant key, one restrained fill, and the third as a grazing rim accent.'
+                es: 'Usa los tres colores de la tríada dejando uno fuerte como luz principal, otro suave en las sombras y el tercero solo en el borde.',
+                en: 'Use all three triadic colors: make one strong as the main light, keep the second softer, and use the third only as an edge accent.'
             },
             expectedOutput: {
-                es: 'Una composición vibrante pero jerárquica donde un matiz gobierna la lectura y los otros dos funcionan como contrapunto.',
-                en: 'A vibrant yet hierarchical composition where one hue governs the frame and the other two act as counterpoint.'
+                es: 'Una escena alegre y colorida donde queda claro cuál es el color protagonista.',
+                en: 'A lively, colorful scene where one lead color clearly anchors the frame.'
             }
         },
         capsule: {
             summary: {
-                es: 'Una tríada sin jerarquía es ruido; con proporción 60-30-10 se vuelve arquitectura visual.',
-                en: 'A triad without hierarchy becomes noise; with a 60-30-10 balance it turns into visual architecture.'
+                es: 'Tres colores al mismo volumen son ruido; con un protagonista claro (60–30–10) se ven geniales.',
+                en: 'Three colors at full volume feel chaotic; with one clear lead (60–30–10) they click together.'
             },
             perceptualNote: {
-                es: 'Prueba esta lección sobre el Sólido OKLCH o el Bodegón de Estudio para ver cómo se comportan tres primarios sobre superficies mate y metálicas.',
-                en: 'Test this lesson on the OKLCH Solid or Studio Still Life to see how three primaries behave across matte and metallic surfaces.'
+                es: 'Pruébalo sobre el Bodegón o el Sólido OKLCH para ver cómo reaccionan los tres colores en superficies mate y brillantes.',
+                en: 'Try this on the Still Life or OKLCH Solid to see how three hues behave on matte and glossy surfaces.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Suspiria (1977, Dario Argento) con geles saturados de azul, rojo y verde esmeralda, junto a la tradición serigráfica de carteles Bauhaus y suizos.',
-                en: 'Suspiria (1977, Dario Argento) with saturated cobalt, crimson, and emerald gels alongside Bauhaus and Swiss silkscreen poster design.'
+                es: 'Suspiria (1977) y los carteles clásicos de la Bauhaus: usan tríos de azul, rojo y verde o amarillo para atrapar la mirada al instante.',
+                en: 'Suspiria (1977) and classic Bauhaus posters use bold red, blue, and green or yellow triads to grab attention right away.'
             },
             caribbean: {
-                es: 'Carteles y placas picoteras del Caribe (amarillo cromo, rojo bermellón y azul ultramar) junto a la policromía textil del Carnaval de Barranquilla.',
-                en: 'Caribbean picó hand-lettered boards (chrome yellow, vermilion red, and ultramarine blue) alongside Barranquilla Carnival textile polychromy.'
+                es: 'Carteles picoteros del Caribe (amarillo, rojo y azul fuertes) y los vestidos multicolores del Carnaval de Barranquilla.',
+                en: 'Caribbean picó hand-painted posters (bold yellow, red, and blue) and the vivid costumes of the Barranquilla Carnival.'
             }
         },
         lights: [
@@ -379,51 +379,51 @@ const presets = {
         saturation: 0.0,
         lightness: 0.5,
         goal: {
-            es: 'Experimentar cómo un mismo tono o gris cambia de claridad y tinte aparente según el fondo que lo rodea (ley de Chevreul).',
-            en: "Experience how the exact same tone or gray shifts in apparent lightness and hue depending on its surrounding background (Chevreul's law of simultaneous contrast)."
+            es: 'Comprobar cómo un mismo gris o color parece más claro, más oscuro o de otro tono según el fondo que tiene alrededor.',
+            en: 'See how the exact same gray or color looks lighter, darker, or tinted differently depending on the background around it.'
         },
         whatToObserve: {
             es: [
-                'El ojo nunca mide un color aislado: siempre calcula diferencias respecto a su vecindad inmediata.',
-                'Un mismo rostro neutro parece más sombrío sobre fondo claro y más luminoso sobre fondo nocturno.',
-                'La simulación Mono permite aislar el contraste de luminancia antes de volver a introducir tinte.',
-                'En el Apartamento 4A, pasa de Galería neutra 4000K a Contraste cálido y frío sin tocar el rig: la tarjeta gris conserva su valor físico, pero parece entibiarse o enfriarse según la zona que brilla detrás.'
+                'El ojo nunca ve un color solo: siempre lo compara con lo que está justo al lado.',
+                'El mismo objeto parece más oscuro sobre un fondo muy claro y más brillante sobre un fondo oscuro.',
+                'Activar blanco y negro (Mono) ayuda a notar esa diferencia de brillo sin distracciones de color.',
+                'En el Apartamento 4A, cambia de «Galería neutra 4000K» a «Contraste cálido y frío»: la tarjeta gris no cambia, pero tus ojos la perciben distinta según la luz de atrás.'
             ],
             en: [
-                'The eye never reads a color in isolation; it computes contrast relative to its immediate surround.',
-                'The same neutral subject looks darker against a bright backdrop and brighter against a dark backdrop.',
-                'Mono mode isolates luminance contrast before reintroducing chromatic tint.',
-                'In Apartment 4A, switch from Neutral Gallery 4000K to Warm-Cool Split without touching the rig: the gray card keeps its physical value yet reads warmer or cooler depending on the zone glowing behind it.'
+                'Your eye never reads a color alone; it always compares it against whatever sits next to it.',
+                'The same subject looks darker on a bright background and brighter against a dark background.',
+                'Switching to black & white (Mono) makes this brightness shift easy to spot without color distractions.',
+                'In Apartment 4A, switch from “Neutral Gallery 4000K” to “Warm-Cool Split”: the gray card stays neutral, yet looks warmer or cooler depending on the light behind it.'
             ]
         },
         practice: {
             task: {
-                es: 'Sin tocar la intensidad de la luz principal, alterna el color de fondo entre claro, oscuro y saturado. Observa cómo cambia la temperatura percibida de la piel neutra.',
-                en: 'Without touching key-light intensity, toggle the backdrop between bright, dark, and saturated swatches. Observe how neutral skin tones appear to shift.'
+                es: 'Sin tocar la luz principal, cambia el fondo entre claro, oscuro y de color fuerte para ver cómo cambia el tono que percibes.',
+                en: 'Without touching the main light, switch the background between light, dark, and vivid colors and watch how the center tone appears to shift.'
             },
             expectedOutput: {
-                es: 'Una ficha comparativa o anotación precisa sobre cómo el entorno transforma la lectura de un mismo valor central.',
-                en: 'A practice sheet or concise note explaining how surround luminance and hue reshape the central tone.'
+                es: 'Una comparación clara de cómo el fondo hace que un mismo color se vea distinto.',
+                en: 'A clear comparison showing how the surrounding background transforms the exact same color.'
             }
         },
         capsule: {
             summary: {
-                es: 'El color no vive dentro del objeto ni de la lámpara: ocurre en la frontera con lo que lo rodea.',
-                en: 'Color does not live inside the object or the lamp alone; it happens along the border with whatever surrounds it.'
+                es: 'Un color nunca trabaja solo: siempre cambia según los colores que lo rodean.',
+                en: 'A color never works alone; it always shifts based on what surrounds it.'
             },
             perceptualNote: {
-                es: 'El simulador de daltonismo (Protanopia, Deuteranopia, Tritanopia) revela si tu figura sigue despegándose del fondo cuando se reduce la señal cromática.',
-                en: 'The CVD simulator (Protanopia, Deuteranopia, Tritanopia) reveals whether your subject still separates from the backdrop when hue cues diminish.'
+                es: 'Los modos de daltonismo (Protanopia, Deuteranopia, Tritanopia) te muestran si el objeto sigue separándose bien del fondo.',
+                en: 'Color-blind previews (Protanopia, Deuteranopia, Tritanopia) show whether your subject still stands out from its background.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Claroscuro de Rembrandt en el retrato de estudio y fotografía en plata gelatina (Ida, Roma), donde el peso del fondo define la presencia del rostro.',
-                en: 'Rembrandt chiaroscuro portraiture and silver-gelatin monochrome cinematography (Ida, Roma), where backdrop density dictates facial presence.'
+                es: 'Los retratos de Rembrandt y películas en blanco y negro como Roma o Ida usan fondos oscuros para hacer brillar los rostros.',
+                en: 'Rembrandt portraits and monochrome films like Roma and Ida use dark backgrounds to make faces glow.'
             },
             caribbean: {
-                es: 'Mediodía caribeño frente al umbral en sombra de una casa esquinera: la cal neutra de la pared parece virar al azul o al ocre según la fachada vecina.',
-                en: 'Tropical midday glare beside the shaded doorway of a corner house: neutral limewash shifts cool or ochre depending on the sunlit facade beside it.'
+                es: 'Una pared blanca en sombra al mediodía caribeño parece volverse azul o amarilla según el color de la casa vecina al sol.',
+                en: 'A shaded white wall at Caribbean midday looks bluish or golden depending on the sunlit house right next to it.'
             }
         },
         lights: [
@@ -469,49 +469,49 @@ const presets = {
         saturation: 0.8,
         lightness: 0.45,
         goal: {
-            es: 'Analizar cómo el color funciona como signo cultural situado: qué afectos, tensiones o códigos comunica según el montaje y el contexto.',
-            en: 'Analyze how color operates as a situated cultural sign: which moods, tensions, or codes it conveys depending on framing and context.'
+            es: 'Entender cómo el color comunica emociones e ideas según la historia, la cultura y desde dónde viene la luz.',
+            en: 'Understand how color communicates moods and stories depending on culture, context, and where the light comes from.'
         },
         whatToObserve: {
             es: [
-                'Ningún color tiene un significado universal fijo: un rojo puede evocar intimidad, alarma, fiesta popular o poder institucional.',
-                'La dirección de la luz modifica el signo: el mismo cian cenital que suena clínico se vuelve melancólico cuando entra rasante por una ventana.',
-                'En el Apartamento 4A, lleva el mismo matiz de la sala al estudio y a la cocina usando los interruptores de pared y anota cómo cambia su sentido: intimidad junto al sofá, concentración en el escritorio, alerta bajo los colgantes de la isla.'
+                'Ningún color significa siempre lo mismo: un rojo puede sentirse íntimo, festivo, elegante o como una alerta.',
+                'La dirección de la luz cambia la emoción: un azul desde arriba se siente frío o clínico, pero entrando de lado se siente nostálgico.',
+                'En el Apartamento 4A, prueba encender un cuarto a la vez: la misma luz se siente íntima en el sofá, seria en el escritorio o intensa en la cocina.'
             ],
             en: [
-                'No color carries one fixed universal meaning: red can evoke intimacy, alarm, street celebration, or institutional power.',
-                'Light angle reshapes the sign: the same cyan feels clinical overhead yet melancholic when grazing from a side window.',
-                'In Apartment 4A, carry the same hue from living room to study and kitchen via the wall switches and note how its meaning shifts: intimacy by the sofa, focus at the desk, alertness under the island pendants.'
+                'No color has one fixed meaning: red can feel cozy, festive, bold, or like an alarm.',
+                'Light angle changes the mood: cyan from straight above feels clinical, while coming from the side feels wistful.',
+                'In Apartment 4A, try lighting one room at a time: the same tone feels cozy by the sofa, focused at the desk, or alert over the kitchen island.'
             ]
         },
         practice: {
             task: {
-                es: 'Elige un estado narrativo concreto (desconfianza nocturna, nostalgia doméstica o euforia festiva), construye el rig y redáctale una justificación semiótica en la ficha de práctica.',
-                en: 'Pick a concrete narrative state (nocturnal tension, domestic nostalgia, or festive euphoria), build the rig, and write a semiotic justification in the practice sheet.'
+                es: 'Elige una emoción concreta (misterio nocturno, calma de hogar o fiesta), ajusta las luces y explica en una frase por qué elegiste esos colores.',
+                en: 'Pick a clear mood (night mystery, home calm, or street celebration), set up the lights, and write one sentence explaining your color choice.'
             },
             expectedOutput: {
-                es: 'Ficha PNG exportada con valores HEX/HSL/OKLCH y una justificación breve que conecte matiz, ángulo de luz y sentido cultural.',
-                en: 'Exported PNG sheet with HEX/HSL/OKLCH readouts and a short justification linking hue, light angle, and cultural meaning.'
+                es: 'Una imagen PNG guardada con tus colores y una breve idea de la emoción que querías transmitir.',
+                en: 'A saved PNG image with your chosen colors and a short note explaining the mood you aimed for.'
             }
         },
         capsule: {
             summary: {
-                es: 'Un matiz aislado es física; puesto en relación con un rostro, una sombra y una memoria cultural se vuelve discurso.',
-                en: 'An isolated hue is physics; placed across a face, a shadow, and cultural memory, it becomes discourse.'
+                es: 'Un color suelto es solo luz; puesto sobre un lugar y una historia, cuenta emociones.',
+                en: 'A color on its own is just light; placed in a room and a story, it carries emotion.'
             },
             perceptualNote: {
-                es: 'Si activas el Tutor IA (opcional, con tu propia clave) puedes contrastar tu hipótesis semiótica frente a los ángulos y coordenadas OKLCH reales de tu escena.',
-                en: 'If you enable the optional BYOK AI Tutor, you can test your semiotic hypothesis against your scene’s actual rig angles and OKLCH values.'
+                es: 'Si usas el Tutor IA opcional, puedes pedirle opinión sobre si tus luces y ángulos transmiten la emoción que buscas.',
+                en: 'With the optional AI Tutor, you can check whether your colors and light angles match the mood you want.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Paris, Texas (Wim Wenders / Robby Müller): verde fluorescente y rojo neón marcando distancia afectiva; In the Mood for Love: rojo saturado como deseo contenido.',
-                en: 'Paris, Texas (Wim Wenders / Robby Müller): fluorescent emerald and neon red framing emotional distance; In the Mood for Love: saturated crimson as restrained longing.'
+                es: 'Paris, Texas (verde y rojo neón para mostrar distancia) e In the Mood for Love (rojo intenso para expresar nostalgia y deseo).',
+                en: 'Paris, Texas (neon green and red for emotional distance) and In the Mood for Love (deep red for longing and nostalgia).'
             },
             caribbean: {
-                es: 'Estética de verbenas y picós del Caribe: magenta neón, verde ácido y negro profundo funcionando como código de estatus sonoro, calle y celebración nocturna.',
-                en: 'Caribbean verbena and picó aesthetics: neon magenta, acid green, and deep black operating as codes of neighborhood sound power and nocturnal celebration.'
+                es: 'Las verbenas y picós del Caribe: luces magenta, verde neón y fondos oscuros son sinónimo inmediato de música y fiesta callejera.',
+                en: 'Caribbean verbenas and picó parties: neon magenta, acid green, and dark backdrops instantly signal neighborhood music and celebration.'
             }
         },
         lights: [
@@ -560,51 +560,51 @@ const presets = {
         saturation: 0.65,
         lightness: 0.5,
         goal: {
-            es: 'Distinguir cómo la temperatura de color (cálidos que avanzan y envuelven frente a fríos que retroceden y despejan) construye profundidad espacial.',
-            en: 'Distinguish how color temperature (advancing warm light vs. receding cool light) builds spatial depth and atmosphere.'
+            es: 'Ver cómo los colores cálidos (que se sienten cercanos) y los fríos (que se sienten lejanos) crean profundidad en un espacio.',
+            en: 'See how warm light (which feels close and inviting) and cool light (which feels airy and distant) create depth.'
         },
         whatToObserve: {
             es: [
-                'Los tonos cálidos (ámbar, tungsteno 2700K) tienden a acercar el plano iluminado al espectador.',
-                'Los tonos fríos (cielo abierto, 6500K) empujan las sombras y el fondo hacia atrás, ampliando la profundidad.',
-                'Mantener una luz de borde neutra o cruzada aclara la transición entre zona cálida y sombra fría.',
-                'Desde el punto de vista Sala de estar en el Apartamento 4A, compara Hogar cálido 2700K con Luz de día 6500K y activa Contraste cálido y frío: la esfera muestra el cambio difuso, la tarjeta gris mide el desvío respecto al neutro y el cilindro separa fuentes cálidas y frías en brillos distintos.'
+                'Los tonos cálidos (como un bombillo de 2700K) acercan los objetos y dan sensación de abrigo.',
+                'Los tonos fríos (como la luz de día 6500K) alejan el fondo y hacen que el lugar se sienta más amplio.',
+                'Una luz blanca neutra en el borde ayuda a separar limpiamente la parte cálida de la fría.',
+                'En el Apartamento 4A, compara «Hogar cálido 2700K», «Luz de día 6500K» y «Contraste cálido y frío»: mira cómo el cilindro refleja ambos tonos a la vez.'
             ],
             en: [
-                'Warm hues (amber, 2700K tungsten) pull the lit plane toward the viewer.',
-                'Cool hues (open-sky daylight, 6500K) push shadows and backgrounds backward, expanding perceived depth.',
-                'A neutral or counter-temperature rim light clarifies the boundary between warm key and cool shadow.',
-                'From the Living Room viewpoint in Apartment 4A, compare Warm Home 2700K against Daylight 6500K, then apply Warm-Cool Split: the sphere reveals the diffuse shift, the gray card tracks deviation from neutral, and the cylinder splits warm and cool lamps into distinct highlights.'
+                'Warm light (like a 2700K home bulb) pulls objects visually closer and feels cozy.',
+                'Cool light (like 6500K daylight) pushes backgrounds away and makes a room feel wider.',
+                'A neutral white edge light cleanly separates warm highlights from cool shadows.',
+                'In Apartment 4A, compare “Warm Home 2700K”, “Daylight 6500K”, and “Warm-Cool Split”: notice how the cylinder reflects both tones at once.'
             ]
         },
         practice: {
             task: {
-                es: 'Invierte los papeles entre la luz principal cálida y el relleno frío, o compara en el Apartamento 4A el Rincón de estudio a 2700K frente a la Cocina e isla a 6500K.',
-                en: 'Swap roles between the warm key and cool fill, or compare in Apartment 4A the Study Corner at 2700K against the Kitchen & Island at 6500K.'
+                es: 'Intercambia la luz cálida y la fría, o pon en el Apartamento 4A el Estudio cálido (2700K) y la Cocina fría (6500K).',
+                en: 'Swap the warm and cool lights, or in Apartment 4A set the Study Corner warm (2700K) and the Kitchen cool (6500K).'
             },
             expectedOutput: {
-                es: 'Dos capturas opuestas (interior cálido frente a atmósfera fría) explicando qué cambia en la sensación de cercanía y reposo.',
-                en: 'Two contrasting captures (warm interior vs. cool atmosphere) explaining how proximity and mood shift.'
+                es: 'Dos pruebas opuestas (ambiente cálido vs. ambiente frío) notando cómo cambia la sensación de cercanía.',
+                en: 'Two opposite tests (warm mood vs. cool mood) showing how closeness and atmosphere shift.'
             }
         },
         capsule: {
             summary: {
-                es: 'La temperatura no es solo termómetro físico: es la distancia afectiva entre el primer plano y el aire que lo envuelve.',
-                en: 'Color temperature is not mere Kelvin math; it measures the emotional distance between foreground skin and surrounding air.'
+                es: 'La temperatura de color no es solo un número: define si un lugar se siente cercano y cálido o amplio y fresco.',
+                en: 'Color temperature is more than a number: it decides whether a room feels close and cozy or open and crisp.'
             },
             perceptualNote: {
-                es: 'En fotografía real, mezclar tungsteno cálido con cielo azul de hora mágica produce separación cromática sin necesidad de filtros artificiales.',
-                en: 'In real cinematography, mixing warm tungsten with blue-hour skylight yields natural chromatic separation without heavy post-grading.'
+                es: 'En fotografía real, mezclar lámparas cálidas dentro de casa con el azul del atardecer afuera crea profundidad natural.',
+                en: 'In real photography, mixing warm indoor lamps with blue twilight outside creates natural depth.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Sicario y Blade Runner 2049: interior de tungsteno cálido o sodio frente al azul frío de la lluvia y la intemperie nocturna.',
-                en: 'Sicario and Blade Runner 2049: motivated tungsten or sodium-amber interiors staged against cold blue rain and dusk exteriors.'
+                es: 'Sicario y Blade Runner 2049: contrastan lámparas cálidas de interior con el azul frío de la noche y la lluvia.',
+                en: 'Sicario and Blade Runner 2049: contrast warm indoor lamps against cool blue night air and rain.'
             },
             caribbean: {
-                es: 'Brisa azulada del atardecer costeño chocando contra bombillos de sodio y lámparas cálidas de terrazas y esquinas de barrio.',
-                en: 'Cool coastal twilight breeze colliding with warm sodium-vapor streetlamps and amber porch bulbs across Caribbean corners.'
+                es: 'El atardecer azulado en el Caribe cuando empiezan a encenderse los bombillos cálidos de las terrazas y esquinas.',
+                en: 'Blue Caribbean twilight just as warm amber porch bulbs and streetlamps flicker on across neighborhood corners.'
             }
         },
         lights: [
@@ -660,51 +660,51 @@ const presets = {
         saturation: 0.75,
         lightness: 0.58,
         goal: {
-            es: 'Dominar la luminosidad perceptual en OKLCH, leer en vivo los límites de gama sRGB y verificar que el volumen y la jerarquía sobrevivan en escala de grises (Mono) y bajo simulación de daltonismo (CVD).',
-            en: 'Master perceptual lightness in OKLCH, read live sRGB gamut limits, and verify that sculptural form and visual hierarchy survive grayscale (Mono) and color-vision-deficiency (CVD) simulation.'
+            es: 'Entender por qué algunos colores se ven más brillantes que otros (OKLCH) y comprobar que tu escena se entienda en blanco y negro (Mono) y con daltonismo.',
+            en: 'See why some hues feel brighter than others (OKLCH) and verify that your lighting stays clear in black & white (Mono) and color-blind views.'
         },
         whatToObserve: {
             es: [
-                'Las tres luces comparten exactamente la misma luminosidad perceptual (L = 68% en OKLCH), aunque en HSL el amarillo (#a69c00) declare 33% y el azul (#4c99f8) declare 64%: al activar Mono (tecla M), el contraste depende de la intensidad y el ángulo, no de un engaño del selector.',
-                'Al pedir croma C = 0.16, el amarillo en 105° alcanza el borde del volumen sRGB y activa la insignia de recorte (sRGB · C 0.14), mientras el azul (255°) y el magenta (315°) permanecen dentro de gama.',
-                'Bajo Deuteranopia y Protanopia el amarillo y el azul conservan distancia tonal, mientras que bajo Tritanopia la lectura cambia por completo: probar los tres filtros evita jerarquías que dependen de un solo par cromático.',
-                'En el Apartamento 4A, pulsa 5 para encuadrar el Trío de calibración y alterna Mono con la tecla M: la esfera mate debe sostener el volumen y la tarjeta gris despegarse del fondo incluso sin información de matiz.'
+                'Las tres luces tienen exactamente el mismo brillo percibido (OKLCH 68%), aunque el amarillo y el azul se vean muy distintos: activa Mono (tecla M) para comprobarlo.',
+                'Cuando un color muy intenso supera lo que una pantalla normal puede mostrar, aparece un aviso de ajuste sRGB.',
+                'Un contraste que funciona en visión normal puede desaparecer con daltonismo: probar Mono y los tres modos te asegura que cualquiera entienda la escena.',
+                'En el Apartamento 4A, pulsa 5 para acercarte a la mesa y toca Mono (M): la esfera y la tarjeta gris deben seguir diferenciándose bien sin color.'
             ],
             en: [
-                'All three lights share the exact same perceptual lightness (OKLCH L = 68%), even though HSL reports 33% for yellow (#a69c00) and 64% for blue (#4c99f8): toggling Mono (M key) proves that separation comes from lamp intensity and angle rather than a flawed picker scale.',
-                'At target chroma C = 0.16, the 105° yellow hits the sRGB gamut boundary and triggers the live clipping badge (sRGB · C 0.14), while the 255° blue and 315° magenta stay cleanly in gamut.',
-                'Under Deuteranopia and Protanopia the yellow-blue axis stays readable, whereas Tritanopia collapses that contrast: checking all three CVD filters prevents hierarchies that rely on one fragile hue pair.',
-                'In Apartment 4A, press 5 to frame the Calibration Trio and toggle Mono with M: the matte sphere should keep sculptural roll-off and the gray card should separate from the room even with hue removed.'
+                'All three lights share the exact same perceived brightness (OKLCH 68%), even though yellow and blue look different—press M (Mono) to see for yourself.',
+                'When a very vivid color goes beyond what a standard screen can show, a small sRGB limit badge appears.',
+                'Contrast that looks obvious in normal vision can disappear for color-blind viewers—checking Mono and all three vision modes keeps scenes clear for everyone.',
+                'In Apartment 4A, press 5 to frame the table and tap Mono (M): the sphere and gray card should still stand out clearly without color.'
             ]
         },
         practice: {
             task: {
-                es: 'Carga el Sólido OKLCH (botón recomendado), observa la insignia de recorte sRGB en la muestra amarilla (#a69c00) y alterna Mono (M), Deuteranopia y Tritanopia mientras ajustas la intensidad de relleno o la separación angular hasta sostener un volumen claro en todos los modos.',
-                en: 'Load the OKLCH Solid (recommended model pill), inspect the live sRGB clipping badge on the yellow swatch (#a69c00), and cycle Mono (M), Deuteranopia, and Tritanopia while tuning fill intensity or rig angle until sculptural form holds across every view.'
+                es: 'Prueba Mono (M), Deuteranopia y Tritanopia mientras ajustas el brillo de las luces hasta que las formas se distingan bien en todas las vistas.',
+                en: 'Switch through Mono (M), Deuteranopia, and Tritanopia while adjusting light brightness until shapes stay clear in every view.'
             },
             expectedOutput: {
-                es: 'Una ficha PNG verificada en Mono y CVD donde la jerarquía Key/Fill se sostiene por luminancia y dirección, anotando qué tono recortó gama en sRGB y qué ajuste corrigió la lectura.',
-                en: 'An exported PNG practice sheet verified in Mono and CVD where Key/Fill hierarchy holds by luminance and angle, noting which swatch clipped sRGB gamut and which rig adjustment preserved readability.'
+                es: 'Una escena donde las luces y sombras se entienden igual de bien en color, blanco y negro y simulación de daltonismo.',
+                en: 'A scene where light and shadow stay easy to read across normal color, black & white, and color-blind views.'
             }
         },
         capsule: {
             summary: {
-                es: 'Igual luminosidad en HSL es una ficción geométrica; igual L en OKLCH respeta cómo responde la retina y deja al descubierto qué colores caben realmente en una pantalla sRGB.',
-                en: 'Equal HSL lightness is a geometric fiction; equal OKLCH L matches retinal response and exposes which high-chroma hues actually fit inside an sRGB display.'
+                es: 'El ojo humano ve el amarillo mucho más luminoso que el azul; OKLCH respeta cómo vemos de verdad.',
+                en: 'Human eyes see yellow as much brighter than blue; OKLCH matches how we actually see brightness.'
             },
             perceptualNote: {
-                es: 'Si dos luces comparten L = 0.68 y tienen intensidades casi iguales, la escena puede parecer vibrante en color normal y desplomarse al pulsar M (Mono): separa primero luminancia y ángulo, y después elige el matiz.',
-                en: 'When two lights share L = 0.68 at nearly equal intensity, a frame can look vivid in normal vision yet flatten the instant you press M (Mono): solve luminance and angle first, then refine hue.'
+                es: 'Si tu escena se ve bien en blanco y negro (tecla M), casi seguro también funcionará bien en color y para personas con daltonismo.',
+                en: 'If your scene reads clearly in black & white (press M), it will almost always work well in color and for color-blind viewers too.'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Dirección de fotografía de Roger Deakins (Skyfall, Blade Runner 2049) y el cine en blanco y negro de precisión tonal (Ida, The Lighthouse): escenas diseñadas desde el valor luminoso para que el encuadre funcione incluso sin color.',
-                en: 'Roger Deakins cinematography (Skyfall, Blade Runner 2049) and precision monochrome cinema (Ida, The Lighthouse): frames built from luminance architecture so every beat still reads with color stripped away.'
+                es: 'Fotografía de Roger Deakins (Skyfall, Blade Runner 2049) y cine en blanco y negro (Ida): escenas pensadas desde la luz y la sombra antes que el color.',
+                en: 'Roger Deakins cinematography (Skyfall, Blade Runner 2049) and monochrome film (Ida): scenes built on light and shadow first so they work even without color.'
             },
             caribbean: {
-                es: 'Rotulación urbana, buses de ruta y señalética artesanal del Caribe colombiano: amarillos ocre, azules cobalto y trazos oscuros pensados para seguir siendo legibles tanto bajo el resplandor blanco del mediodía como en la penumbra nocturna.',
-                en: 'Colombian Caribbean street lettering, bus signage, and hand-painted storefront graphics: ochre yellows, cobalt blues, and dark contours engineered to stay legible under midday glare and nightfall alike.'
+                es: 'Letreros de buses y tiendas pintados a mano en el Caribe colombiano: amarillos, azules y trazos oscuros diseñados para leerse igual al mediodía o de noche.',
+                en: 'Hand-painted bus signs and storefronts in the Colombian Caribbean: ochres, blues, and dark outlines made to stay readable at midday and at night.'
             }
         },
         lights: [
@@ -757,51 +757,51 @@ const presets = {
         saturation: 0.6,
         lightness: 0.5,
         goal: {
-            es: 'Diseñar un esquema de iluminación propio combinando tipos de fuentes (spot, point, direccional, softbox), armonías OKLCH y ángulos de cámara.',
-            en: 'Design an original lighting rig by combining source types (spot, point, directional, softbox), OKLCH harmonies, and camera angles.'
+            es: 'Crear tu propia iluminación desde cero mezclando libremente colores, brillo, cuartos y ángulos.',
+            en: 'Design your own lighting setup from scratch by freely mixing colors, brightness, rooms, and angles.'
         },
         whatToObserve: {
             es: [
-                'Cada fuente aporta un carácter distinto: el softbox envuelve la piel, mientras el spot recorta sombras duras.',
-                'Antes de agregar la cuarta luz, pregunta qué problema visual resuelve que las tres anteriores no podían.',
-                'Valida tu boceto final en Mono y bajo simulación CVD antes de exportarlo como ficha de estudio.',
-                'Antes de dar por cerrado un montaje, trasládalo al Apartamento 4A: elige el ambiente Kelvin más cercano, alterna cada zona en su interruptor para detectar lámparas que compiten con tu clave y verifica el trío (forma en la esfera, especular en el cilindro, balance en la tarjeta gris). La exportación a Unity es opcional.'
+                'Cada tipo de luz se comporta distinto: una luz amplia envuelve suave; un foco directo marca sombras nítidas.',
+                'Antes de encender una luz nueva, pregúntate qué mejora que las anteriores no lograban.',
+                'Pruébalo en blanco y negro (Mono) y daltonismo antes de guardar tu imagen final.',
+                'En el Apartamento 4A, enciende y apaga cada cuarto para detectar luces que distraen y revisa el resultado en la mesa de centro.'
             ],
             en: [
-                'Each source shapes form differently: a softbox wraps gently while a spot carves crisp shadow edges.',
-                'Before adding a fourth light, ask which visual problem it solves that three lights could not.',
-                'Validate your final rig in Mono and CVD simulation before exporting your studio practice sheet.',
-                'Before finalizing a setup, test it in Apartment 4A: select the closest Kelvin mood, toggle each zone at its wall switch to spot competing practicals, and check the calibration trio (form on the sphere, speculars on the cylinder, balance on the gray card). Unity export is optional.'
+                'Each light feels different: a wide soft light wraps gently, while a focused spot casts sharp shadows.',
+                'Before turning on another light, ask what visual problem it solves that the existing lights could not.',
+                'Check your finished setup in black & white (Mono) and color-blind views before saving.',
+                'In Apartment 4A, toggle each room on and off to spot competing lamps and check the final look on the coffee table.'
             ]
         },
         practice: {
             task: {
-                es: 'Construye un montaje libre con al menos 3 luces (combina una fuente suave y una puntual o spot), elige un modelo (prueba el Bodegón de Estudio) y documenta tu decisión cromática.',
-                en: 'Build a custom rig with at least 3 lights (pair a softbox with a spot or point), pick a subject (try the Studio Still Life), and document your chromatic decision.'
+                es: 'Arma una escena propia combinando al menos 3 luces y guarda una imagen PNG cuando te convenza el ambiente.',
+                en: 'Build your own scene with at least 3 lights and save a PNG image once you love the mood.'
             },
             expectedOutput: {
-                es: 'Una puesta en escena original con al menos 3 fuentes activas, lectura coherente en escala de grises y ficha de práctica exportada.',
-                en: 'An original 3+ light setup with coherent grayscale value hierarchy and an exported practice sheet.'
+                es: 'Una escena original con 3 o más luces, buenas sombras en blanco y negro y tu imagen guardada.',
+                en: 'An original setup with 3 or more lights, clear black-and-white shadows, and your saved image.'
             }
         },
         capsule: {
             summary: {
-                es: 'Iluminar no es llenar el espacio de focos; es decidir qué merece quedar en sombra para que el color hable.',
-                en: 'Lighting is not flooding a stage with lamps; it is deciding what stays in shadow so color can speak.'
+                es: 'Iluminar bien no es encender todo al máximo: es elegir qué queda en sombra para que el color luzca.',
+                en: 'Good lighting is not turning everything up to max; it is choosing what stays in shadow so color can shine.'
             },
             perceptualNote: {
-                es: 'Usa el esquema superior Key / Fill / Rim para documentar ángulos replicables luego en un set real con difusores y geles.',
-                en: 'Use the top-down Key / Fill / Rim diagram to record angles you can later reproduce on a physical set with diffusers and gels.'
+                es: 'Fíjate siempre qué luz manda primero (principal), cuál suaviza las sombras (relleno) y cuál recorta el borde.',
+                en: 'Always notice which light leads (key), which softens shadows (fill), and which outlines the edge (rim).'
             }
         },
         culturalReferences: {
             cinema: {
-                es: 'Fallen Angels (Wong Kar-wai / Christopher Doyle) y fotografía editorial contemporánea con mezclas deliberadas de tungsteno, neón y paneles suaves.',
-                en: 'Fallen Angels (Wong Kar-wai / Christopher Doyle) and contemporary editorial lighting mixing tungsten, neon, and soft panels.'
+                es: 'Fallen Angels (Wong Kar-wai) y la fotografía moderna mezclan libremente lámparas cálidas de casa con luces de neón y focos suaves.',
+                en: 'Fallen Angels (Wong Kar-wai) and modern editorial photography freely mix warm household bulbs with neon and soft panels.'
             },
             caribbean: {
-                es: 'Iluminación híbrida de verbena y tarima popular caribeña: guirnaldas cálidas, reflectores halógenos de esquina y halos fluorescentes sobre tela o madera pintada.',
-                en: 'Hybrid Caribbean verbena street-stage lighting: warm string bulbs, corner halogen floods, and fluorescent halos bouncing off painted timber and fabric.'
+                es: 'Las tarimas y verbenas del Caribe mezclan guirnaldas cálidas, reflectores de esquina y luces de colores sobre madera y tela.',
+                en: 'Caribbean street stages and verbenas mix warm string bulbs, corner floods, and colored lights across painted wood and fabric.'
             }
         },
         lights: [

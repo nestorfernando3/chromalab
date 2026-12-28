@@ -1084,6 +1084,17 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
   border-top: 1px solid var(--apt-border);
 }
 
+.apt-slider-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--apt-text-dim);
+}
+
 .apt-warmth-btn[data-kelvin="2700"] .apt-warmth-swatch {
   background: var(--apt-kelvin-2700);
 }
@@ -1145,7 +1156,6 @@ body.apt-sheet-open #apt-hud .apt-switch-prompt {
 }
 
 .apt-card.apt-mission-card,
-.apt-card.apt-unlock-guide,
 .apt-panel-body > .apt-card.apt-controls-guide,
 .apt-panel-body > .apt-card.apt-controls-guide:first-child,
 .apt-panel-body > .apt-card.apt-beginner-card,

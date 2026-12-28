@@ -312,6 +312,7 @@
             <button
               type="button"
               class="apt-sheet-switch"
+              id="apt-controls-tab-btn"
               data-switch-sheet="controls-panel"
               data-i18n="panels.controlsTab"
             >
@@ -462,12 +463,46 @@
               </button>
             </section>
 
-            <section class="apt-card apt-unlock-guide" id="apt-unlock-guide">
-              <h4 class="apt-card-label" data-i18n="progression.unlockGuideTitle">
-                Controles disponibles
-              </h4>
-              <ul class="apt-unlock-list" id="apt-teach-unlock-list"></ul>
-            </section>
+            <details class="apt-accordion apt-unlock-guide" id="apt-unlock-guide">
+              <summary class="apt-accordion-summary">
+                <svg
+                  class="apt-svg-icon"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.6-2.4 2-2.4 3.2" />
+                  <circle cx="12" cy="17" r="0.6" fill="currentColor" />
+                </svg>
+                <span data-i18n="progression.unlockGuideTitle">
+                  ¿Qué significan estos controles?
+                </span>
+                <svg
+                  class="apt-chevron-icon apt-accordion-chevron"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </summary>
+              <div class="apt-accordion-body">
+                <ul class="apt-unlock-list" id="apt-teach-unlock-list"></ul>
+              </div>
+            </details>
           </section>
 
           <nav
@@ -711,7 +746,13 @@
         <div class="apt-panel-header">
           <div class="apt-panel-heading">
             <span class="apt-zone-summary" id="apt-zone-summary">3 / 3</span>
-            <h2 class="apt-panel-title" data-i18n="panels.controlsTitle">Zonas y Luces</h2>
+            <h2
+              class="apt-panel-title"
+              id="apt-controls-panel-title"
+              data-i18n="panels.controlsTitle"
+            >
+              Zonas y Luces
+            </h2>
           </div>
 
           <div class="apt-panel-header-actions">
@@ -803,7 +844,7 @@
             <div class="apt-sub-section">
               <div class="apt-slider-row">
                 <label for="apt-beginner-kelvin" data-i18n="progression.beginnerKelvinLabel">
-                  Temperatura de color (K)
+                  Calidez de la luz (K)
                 </label>
               </div>
               <input
@@ -816,12 +857,16 @@
                 value="4000"
                 aria-valuetext="4000K"
               />
+              <div class="apt-slider-scale" aria-hidden="true">
+                <span data-i18n="progression.beginnerKelvinLow">Cálida · vela</span>
+                <span data-i18n="progression.beginnerKelvinHigh">Fría · cielo</span>
+              </div>
             </div>
 
             <div class="apt-beginner-intensity-group" id="apt-beginner-intensity-group" hidden>
               <div class="apt-slider-row">
                 <label for="apt-beginner-intensity" data-i18n="progression.beginnerIntensityLabel">
-                  Brillo / Intensidad
+                  Brillo de la luz (%)
                 </label>
                 <span class="apt-num-readout" id="apt-beginner-intensity-val">100%</span>
               </div>
@@ -835,13 +880,15 @@
                 value="1"
                 aria-valuetext="100%"
               />
+              <div class="apt-slider-scale" aria-hidden="true">
+                <span data-i18n="progression.beginnerIntensityLow">Oscuro</span>
+                <span data-i18n="progression.beginnerIntensityHigh">Muy fuerte</span>
+              </div>
             </div>
           </section>
 
           <section class="apt-card apt-controls-guide" id="apt-controls-guide">
-            <h3 class="apt-card-label" data-i18n="progression.controlsGuideTitle">
-              Controles activos
-            </h3>
+            <h3 class="apt-card-label" data-i18n="progression.controlsGuideTitle">Guía rápida</h3>
             <ul class="apt-unlock-list" id="apt-controls-unlock-list"></ul>
           </section>
 

@@ -12,44 +12,44 @@ export const PROGRESSION_STAGES = Object.freeze([
         unlockTier: 1,
         focusViewpoint: null,
         category: Object.freeze({
-            es: 'Nivel 1 · Temperatura de la luz',
-            en: 'Level 1 · Color Temperature'
+            es: 'Nivel 1 · Luz cálida y fría',
+            en: 'Level 1 · Warm & Cool Light'
         }),
         title: Object.freeze({
             es: '¿Luz cálida o luz fría?',
             en: 'Warm Light or Cool Light?'
         }),
         summary: Object.freeze({
-            es: 'Antes de mezclar colores, aprende cómo la temperatura en grados Kelvin (K) cambia por completo el ambiente de un espacio y la lectura de sus superficies.',
-            en: 'Before mixing hues, discover how color temperature in Kelvin (K) transforms a room’s mood and how every surface reads.'
+            es: 'La misma habitación cambia por completo según el tono de la luz: amarilla se siente acogedora y blanca azulada se siente más fresca.',
+            en: 'The same room feels completely different depending on light tone: yellow feels cozy, while blue-white feels crisp and fresh.'
         }),
         unlockGuides: Object.freeze([
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Luz del Apartamento (2700K / 4000K / 6500K)',
-                    en: 'Apartment Light (2700K / 4000K / 6500K)'
+                    es: '3 tonos rápidos de luz',
+                    en: '3 quick light tones'
                 }),
                 description: Object.freeze({
-                    es: 'Cambia todas las lámparas del apartamento al mismo tiempo para observar el viraje de toda la habitación.',
-                    en: 'Adjusts every lamp in the apartment together so you can observe the chromatic shift across the whole room.'
+                    es: 'Cambia todas las lámparas a la vez para comparar luz de casa, luz neutra y luz de día.',
+                    en: 'Switches every lamp at once so you can compare home light, neutral white, and daylight.'
                 }),
                 values: Object.freeze({
-                    es: 'Presets rápidos: 2700K (cálida hogar), 4000K (neutra galería) y 6500K (luz de día).',
-                    en: 'Quick presets: 2700K (warm home), 4000K (neutral gallery), and 6500K (daylight).'
+                    es: '2700K cálida · 4000K neutra · 6500K fría',
+                    en: '2700K warm · 4000K neutral · 6500K cool'
                 })
             }),
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Deslizador continuo Kelvin',
-                    en: 'Continuous Kelvin Slider'
+                    es: 'Barra de calidez (K)',
+                    en: 'Warmth slider (K)'
                 }),
                 description: Object.freeze({
-                    es: 'Recorre la escala física de cuerpo negro desde luz de vela ámbar hasta cielo azul despejado.',
-                    en: 'Sweeps the physical blackbody scale from amber candlelight up to crisp blue sky.'
+                    es: 'La «K» (Kelvin) solo dice qué tan amarilla o azulada es la luz: número bajo es cálida, número alto es fría.',
+                    en: '“K” (Kelvin) simply tells how warm or cool the light is: lower is amber, higher is blue.'
                 }),
                 values: Object.freeze({
-                    es: 'Rango continuo: 1800K – 10000K en pasos de 100K.',
-                    en: 'Continuous range: 1800K – 10000K in 100K steps.'
+                    es: '1800K (como una vela) hasta 10000K (cielo muy azul)',
+                    en: '1800K (candlelight) up to 10000K (deep blue sky)'
                 })
             })
         ]),
@@ -57,23 +57,23 @@ export const PROGRESSION_STAGES = Object.freeze([
             Object.freeze({
                 id: 'warm_light',
                 label: Object.freeze({
-                    es: 'Lleva el apartamento a luz cálida (3000K o menos)',
-                    en: 'Set the apartment to warm light (3000K or lower)'
+                    es: 'Prueba una luz cálida y acogedora',
+                    en: 'Try a warm, cozy light'
                 }),
                 hint: Object.freeze({
-                    es: 'Pulsa 2700K Cálida o desliza Kelvin hacia la izquierda hasta <= 3000K.',
-                    en: 'Click 2700K Warm or drag the Kelvin slider left to <= 3000K.'
+                    es: 'Toca «2700K Cálida» o mueve la barra a la izquierda (3000K o menos).',
+                    en: 'Tap “2700K Warm” or drag the slider left (3000K or lower).'
                 })
             }),
             Object.freeze({
                 id: 'cool_light',
                 label: Object.freeze({
-                    es: 'Prueba una atmósfera fría de día (6000K o más)',
-                    en: 'Test a cool daylight atmosphere (6000K or higher)'
+                    es: 'Prueba una luz fría como de mediodía',
+                    en: 'Try a cool midday light'
                 }),
                 hint: Object.freeze({
-                    es: 'Pulsa 6500K Fría o desliza Kelvin hacia la derecha hasta >= 6000K.',
-                    en: 'Click 6500K Cool or drag the Kelvin slider right to >= 6000K.'
+                    es: 'Toca «6500K Fría» o mueve la barra a la derecha (6000K o más).',
+                    en: 'Tap “6500K Cool” or drag the slider right (6000K or higher).'
                 })
             })
         ])
@@ -83,44 +83,44 @@ export const PROGRESSION_STAGES = Object.freeze([
         unlockTier: 2,
         focusViewpoint: 'calibration',
         category: Object.freeze({
-            es: 'Nivel 2 · Valor, brillo y sombra',
-            en: 'Level 2 · Value, Brightness & Shadow'
+            es: 'Nivel 2 · Claro, oscuro y sombras',
+            en: 'Level 2 · Light, Dark & Shadows'
         }),
         title: Object.freeze({
-            es: 'Cuánta luz entra en la escena',
-            en: 'How Much Light Shapes the Scene'
+            es: 'Cuánta luz hay en el espacio',
+            en: 'How Bright the Room Feels'
         }),
         summary: Object.freeze({
-            es: 'El valor mide qué tan claro u oscuro es un plano. Controlar la intensidad y cambiar de cámara revela cómo la luz esculpe volumen y sombras.',
-            en: 'Value measures how light or dark a plane appears. Controlling intensity and moving viewpoints reveals how light sculpts volume and shadows.'
+            es: 'Además del tono, importa la fuerza de la luz. Bajar o subir el brillo cambia las sombras y te deja ver mejor la forma de cada objeto.',
+            en: 'Beyond color, light strength matters too. Turning brightness down or up shapes shadows and reveals each object’s form.'
         }),
         unlockGuides: Object.freeze([
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Interruptor e Intensidad general',
-                    en: 'Power Switch & Master Brightness'
+                    es: 'Encendido y brillo general',
+                    en: 'Power switch & brightness'
                 }),
                 description: Object.freeze({
-                    es: 'Apaga por completo las luces prácticas o regula su potencia para explorar sombras suaves y altas luces.',
-                    en: 'Switches practical lights off or scales their output to explore deep shadows and bright highlights.'
+                    es: 'Apaga todas las lámparas o sube y baja su fuerza para ver cómo cambian las sombras.',
+                    en: 'Turn every lamp off or dim and brighten them to see how shadows react.'
                 }),
                 values: Object.freeze({
-                    es: 'Interruptor ON/OFF y brillo de 0% (apagada) a 200% (100% estándar, pasos de 5%).',
-                    en: 'ON/OFF switch and brightness from 0% (off) to 200% (100% standard, 5% steps).'
+                    es: '0% apagada · 100% normal · hasta 200% muy fuerte',
+                    en: '0% off · 100% normal · up to 200% very bright'
                 })
             }),
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Puntos de vista (5 cámaras)',
-                    en: 'Viewpoints (5 Cameras)'
+                    es: '5 vistas del apartamento',
+                    en: '5 room viewpoints'
                 }),
                 description: Object.freeze({
-                    es: 'Salta a posiciones calibradas del apartamento, incluida la mesa de centro con la esfera mate, tarjeta gris y cilindro.',
-                    en: 'Jumps to calibrated spots in the apartment, including the coffee-table matte sphere, gray card, and brushed cylinder.'
+                    es: 'Muévete por el espacio en un clic. En la mesa de centro hay figuras neutras para notar mejor luz y sombra.',
+                    en: 'Jump around the room in one click. The coffee table holds neutral shapes that make light and shadow easy to read.'
                 }),
                 values: Object.freeze({
-                    es: '5 vistas: Entrada (1), Sala (2), Estudio (3), Cocina (4) y Trío de calibración (5).',
-                    en: '5 views: Entrance (1), Living (2), Study (3), Kitchen (4), and Calibration Trio (5).'
+                    es: '5 vistas (teclas 1 a 5): Entrada, Sala, Estudio, Cocina y Mesa',
+                    en: '5 views (keys 1 to 5): Entrance, Living, Study, Kitchen, and Table'
                 })
             })
         ]),
@@ -128,34 +128,34 @@ export const PROGRESSION_STAGES = Object.freeze([
             Object.freeze({
                 id: 'inspect_viewpoint',
                 label: Object.freeze({
-                    es: 'Visita la Sala de estar o el Trío de calibración',
-                    en: 'Visit the Living Room or Calibration Trio viewpoint'
+                    es: 'Acércate a la Sala o a la Mesa de centro',
+                    en: 'Move closer to the Living Room or Coffee Table'
                 }),
                 hint: Object.freeze({
-                    es: 'Usa los botones de Puntos de vista (o pulsa 2 o 5) para acercarte a la mesa.',
-                    en: 'Use the Viewpoints buttons (or press 2 or 5) to frame the coffee table.'
+                    es: 'Elige «Sala de estar» o «Trío de calibración» en Puntos de vista (o pulsa 2 o 5).',
+                    en: 'Pick “Living Room” or “Calibration Trio” in Viewpoints (or press 2 or 5).'
                 })
             }),
             Object.freeze({
                 id: 'dim_shadow',
                 label: Object.freeze({
-                    es: 'Crea una penumbra tenue (65% o menos de brillo)',
-                    en: 'Create a dim shadow mood (65% brightness or less)'
+                    es: 'Baja la luz para crear penumbra',
+                    en: 'Dim the room into soft shadow'
                 }),
                 hint: Object.freeze({
-                    es: 'Baja el deslizador de Brillo general hasta 65% o menos manteniendo las luces encendidas.',
-                    en: 'Lower Master brightness to 65% or below while lights stay switched on.'
+                    es: 'Lleva la barra de brillo a 65% o menos sin apagar las lámparas.',
+                    en: 'Drag the brightness slider to 65% or lower while keeping lights on.'
                 })
             }),
             Object.freeze({
                 id: 'bright_highlight',
                 label: Object.freeze({
-                    es: 'Impulsa altas luces brillantes (135% o más)',
-                    en: 'Push strong bright highlights (135% or more)'
+                    es: 'Sube la luz hasta que brille con fuerza',
+                    en: 'Push the light up until surfaces shine'
                 }),
                 hint: Object.freeze({
-                    es: 'Sube Brillo general hasta 135% o más para ver cómo responden las superficies.',
-                    en: 'Raise Master brightness to 135% or higher to watch highlights react.'
+                    es: 'Mueve la barra de brillo a 135% o más y mira los reflejos.',
+                    en: 'Drag the brightness slider to 135% or higher and watch the highlights.'
                 })
             })
         ])
@@ -165,44 +165,44 @@ export const PROGRESSION_STAGES = Object.freeze([
         unlockTier: 3,
         focusViewpoint: 'living',
         category: Object.freeze({
-            es: 'Nivel 3 · Zonas y contraste cálido–frío',
-            en: 'Level 3 · Spatial Zones & Warm–Cool Split'
+            es: 'Nivel 3 · Luz por habitación',
+            en: 'Level 3 · Lighting Each Room'
         }),
         title: Object.freeze({
-            es: 'Separar el espacio con luz propia',
-            en: 'Carving Space with Independent Zones'
+            es: 'Darle luz propia a cada rincón',
+            en: 'Giving Each Corner Its Own Light'
         }),
         summary: Object.freeze({
-            es: 'Una escena gana profundidad cuando cada zona del apartamento tiene su propia intensidad y temperatura, oponiendo focos cálidos frente a fondos fríos.',
-            en: 'A frame gains depth when each room zone carries its own intensity and temperature, pitting warm focal pools against cool backgrounds.'
+            es: 'Un espacio se siente más profundo cuando no todo tiene la misma luz. Mezclar un rincón cálido con otro frío separa el frente del fondo.',
+            en: 'A space feels deeper when every corner isn’t lit the same. Pairing a warm area with a cool one separates foreground from background.'
         }),
         unlockGuides: Object.freeze([
             Object.freeze({
                 control: Object.freeze({
-                    es: '3 Zonas Prácticas Independientes',
-                    en: '3 Independent Practical Zones'
+                    es: '3 zonas independientes',
+                    en: '3 independent room zones'
                 }),
                 description: Object.freeze({
-                    es: 'Controla Sala de estar, Rincón de estudio y Cocina e isla por separado: interruptor, brillo y ajuste de color.',
-                    en: 'Controls Living Room, Study Corner, and Kitchen & Island separately with power, brightness, and color tuning.'
+                    es: 'Ahora controlas Sala, Estudio y Cocina por separado: cada cuarto tiene su interruptor, brillo y color.',
+                    en: 'Now you control Living, Study, and Kitchen separately—each with its own switch, brightness, and color.'
                 }),
                 values: Object.freeze({
-                    es: 'Por zona: ON/OFF, 0%–200% intensidad, 1800K–10000K o selector de color Hex (#RRGGBB).',
-                    en: 'Per zone: ON/OFF, 0%–200% intensity, 1800K–10000K, or custom Hex (#RRGGBB) color.'
+                    es: 'Por cuarto: encendido, brillo 0%–200%, tono 1800K–10000K o cualquier color',
+                    en: 'Per room: on/off, brightness 0%–200%, warmth 1800K–10000K, or any color'
                 })
             }),
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Ambientes rápidos (4 escenas)',
-                    en: 'Quick Moods (4 Presets)'
+                    es: 'Ambientes rápidos',
+                    en: 'Quick moods'
                 }),
                 description: Object.freeze({
-                    es: 'Aplica recetas completas de temperatura uniforme o separación térmica entre habitación y cocina.',
-                    en: 'Applies full-room temperature recipes or a warm-vs-cool split between living area and kitchen.'
+                    es: '4 combinaciones listas con un toque para comparar luz pareja frente a cálido y frío juntos.',
+                    en: '4 one-tap presets to compare even lighting against warm and cool mixed together.'
                 }),
                 values: Object.freeze({
-                    es: '4 modos: 2700K, 4000K, 6500K y Contraste cálido y frío (2700K–6500K, Δ 3800K).',
-                    en: '4 presets: 2700K, 4000K, 6500K, and Warm-Cool Split (2700K–6500K, Δ 3800K).'
+                    es: '2700K, 4000K, 6500K y Contraste cálido–frío (2700K frente a 6500K, 3800K de diferencia)',
+                    en: '2700K, 4000K, 6500K, and Warm–Cool Split (2700K vs 6500K, 3800K apart)'
                 })
             })
         ]),
@@ -210,23 +210,23 @@ export const PROGRESSION_STAGES = Object.freeze([
             Object.freeze({
                 id: 'warm_cool_contrast',
                 label: Object.freeze({
-                    es: 'Crea un contraste térmico de al menos Δ 2000K entre zonas',
-                    en: 'Build a warm–cool split of at least Δ 2000K across zones'
+                    es: 'Combina una zona cálida con otra fría',
+                    en: 'Pair one warm room with one cool room'
                 }),
                 hint: Object.freeze({
-                    es: 'Usa Contraste cálido y frío en Ambientes rápidos o pon una zona cálida (<= 3000K) y otra fría (>= 6000K).',
-                    en: 'Click Warm-Cool Split in Quick Moods or set one zone warm (<= 3000K) and another cool (>= 6000K).'
+                    es: 'Toca «Contraste cálido y frío» o pon un cuarto cálido (3000K o menos) y otro frío (6000K o más).',
+                    en: 'Tap “Warm-Cool Split” or set one zone warm (3000K or less) and another cool (6000K or more).'
                 })
             }),
             Object.freeze({
                 id: 'selective_zone',
                 label: Object.freeze({
-                    es: 'Jerarquiza el espacio (deja 1–2 zonas activas o marca ≥ 50% de diferencia)',
-                    en: 'Prioritize the space (leave 1–2 active zones or create >= 50% intensity spread)'
+                    es: 'Haz que una zona destaque más que otra',
+                    en: 'Make one area stand out from the rest'
                 }),
                 hint: Object.freeze({
-                    es: 'Apaga una zona práctica o ajusta una zona al 50% y otra al 120%+. ',
-                    en: 'Turn off one practical zone or set one zone to 50% while another is 120%+.'
+                    es: 'Apaga un cuarto o deja una zona al 50% y otra al 120% o más.',
+                    en: 'Turn one room off, or set one zone near 50% and another at 120% or higher.'
                 })
             })
         ])
@@ -236,44 +236,44 @@ export const PROGRESSION_STAGES = Object.freeze([
         unlockTier: 4,
         focusViewpoint: 'living',
         category: Object.freeze({
-            es: 'Nivel 4 · Color, armonía y luz de estudio',
-            en: 'Level 4 · Color Harmony & Studio Rig'
+            es: 'Nivel 4 · Combinaciones de color',
+            en: 'Level 4 · Color Combinations'
         }),
         title: Object.freeze({
-            es: 'Armonías cromáticas y Rig de estudio',
-            en: 'Color Harmonies & Studio Rig'
+            es: 'Probar colores con focos de estudio',
+            en: 'Trying Colors with Studio Lights'
         }),
         summary: Object.freeze({
-            es: 'Las luces de estudio te permiten proyectar armonías cromáticas (complementarios, análogos, triádicos) sobre la sala y aislar qué aporta cada fuente.',
-            en: 'Studio lights project full color harmonies (complementary, analogous, triadic) into the living room and let you isolate each light layer.'
+            es: 'Ahora sumamos focos de color en la sala (como en cine o fotografía) para ver en vivo combinaciones que funcionan bien juntas.',
+            en: 'Now we add colored studio lights in the living room (like film or photo lighting) so you can test classic color combinations live.'
         }),
         unlockGuides: Object.freeze([
             Object.freeze({
                 control: Object.freeze({
-                    es: '9 Lecciones de Color y Rig de Estudio',
-                    en: '9 Color Lessons & Studio Rig'
+                    es: '9 lecciones y Rig de estudio',
+                    en: '9 lessons & Studio Rig'
                 }),
                 description: Object.freeze({
-                    es: 'Cambia entre los 9 esquemas teóricos del color y dosifica la potencia del rig cinematográfico en la sala.',
-                    en: 'Steps across all 9 color theory lessons and scales the cinematic studio rig illuminating the living area.'
+                    es: 'El «Rig» son focos extra de color en la sala. Las 9 lecciones cambian esos focos para mostrar combinaciones famosas (opuestos, vecinos, tríos).',
+                    en: 'The “Rig” is a set of extra colored lights in the living room. The 9 lessons switch those colors to show classic harmonies (opposites, neighbors, trios).'
                 }),
                 values: Object.freeze({
-                    es: '9 lecciones; Rig ON/OFF, intensidad 0%–300% y opción para teñir zonas según la lección.',
-                    en: '9 lessons; Rig ON/OFF, 0%–300% intensity, and optional lesson-tint zone sync.'
+                    es: '9 lecciones; fuerza del rig de 0% a 300% (y opción para teñir las lámparas)',
+                    en: '9 lessons; rig strength from 0% to 300% (plus optional lamp tint sync)'
                 })
             }),
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Aislar fuentes',
-                    en: 'Isolate Sources'
+                    es: 'Ver luces por separado',
+                    en: 'View lights separately'
                 }),
                 description: Object.freeze({
-                    es: 'Silencia temporalmente las lámparas domésticas o el rig para estudiar por separado cada contribución.',
-                    en: 'Temporarily mutes domestic lamps or the studio rig so you can study each layer in isolation.'
+                    es: 'Apaga un grupo por un momento para distinguir qué aportan los focos de color y qué aportan las lámparas del cuarto.',
+                    en: 'Mute one group for a moment to see what the colored rig adds versus the apartment’s own lamps.'
                 }),
                 values: Object.freeze({
-                    es: '3 modos: Completa (rig + prácticas), Solo Rig y Prácticas.',
-                    en: '3 modes: Full (rig + practicals), Rig Only, and Practicals.'
+                    es: 'Completa (todo junto), Solo Rig (solo focos de color) o Prácticas (solo lámparas de casa)',
+                    en: 'Full (everything), Rig Only (colored studio lights), or Practicals (home lamps only)'
                 })
             })
         ]),
@@ -281,23 +281,23 @@ export const PROGRESSION_STAGES = Object.freeze([
             Object.freeze({
                 id: 'enable_rig_harmony',
                 label: Object.freeze({
-                    es: 'Activa el Rig (≥ 80%) y explora otra armonía de lección',
-                    en: 'Enable the Studio Rig (>= 80%) and select another lesson harmony'
+                    es: 'Enciende los focos de estudio y cambia de lección',
+                    en: 'Turn on the studio rig and try another lesson'
                 }),
                 hint: Object.freeze({
-                    es: 'Mantén el Rig encendido a 80% o más y pulsa Siguiente o elige otra lección (ej. Complementarios).',
-                    en: 'Keep the Rig on at 80%+ and press Next or pick another lesson pill (e.g., Complementary).'
+                    es: 'Deja el «Rig de estudio» encendido (80% o más) y toca «Siguiente» o elige otro número de lección.',
+                    en: 'Keep “Studio Rig” on at 80% or higher, then click Next or pick another lesson number.'
                 })
             }),
             Object.freeze({
                 id: 'isolate_sources',
                 label: Object.freeze({
-                    es: 'Compara capas usando Solo Rig o Prácticas',
-                    en: 'Inspect layers using Rig Only or Practicals isolation'
+                    es: 'Mira las capas de luz por separado',
+                    en: 'Compare the lighting layers on their own'
                 }),
                 hint: Object.freeze({
-                    es: 'En Aislar fuentes, selecciona Solo Rig o Prácticas para ver qué aporta cada capa.',
-                    en: 'In Isolate Sources, select Rig Only or Practicals to inspect each layer alone.'
+                    es: 'Pulsa «Solo Rig» o «Prácticas» para ver cómo cambia la sala al quitar una capa.',
+                    en: 'Click “Rig Only” or “Practicals” to see how the room changes with one layer muted.'
                 })
             })
         ])
@@ -307,44 +307,44 @@ export const PROGRESSION_STAGES = Object.freeze([
         unlockTier: 5,
         focusViewpoint: 'calibration',
         category: Object.freeze({
-            es: 'Nivel 5 · Percepción, fotómetro y dominio',
-            en: 'Level 5 · Perception, Metering & Mastery'
+            es: 'Nivel 5 · Revisar y guardar',
+            en: 'Level 5 · Check & Save'
         }),
         title: Object.freeze({
-            es: 'Medir contraste, accesibilidad y entrega',
-            en: 'Metering Contrast, Accessibility & Export'
+            es: 'Ver sombras, daltonismo y guardar',
+            en: 'Check Shadows, Accessibility & Save'
         }),
         summary: Object.freeze({
-            es: 'Verifica tu iluminación como en un estudio real: mide la razón Key:Fill, comprueba la lectura en Mono y daltonismo, compara A↔B y exporta tu ficha.',
-            en: 'Verify your lighting like a real studio: meter the Key:Fill ratio, audit luminance in Mono and CVD modes, compare A↔B, and export your sheet.'
+            es: 'Antes de terminar, revisa tu escena como un profesional: mírala en blanco y negro, compara dos ideas antes y después, y guarda una imagen.',
+            en: 'Before wrapping up, check your lighting like a pro: view it in black & white, compare two versions side by side, and save an image.'
         }),
         unlockGuides: Object.freeze([
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Fotómetro en vivo y Lectura en vivo',
-                    en: 'Live Photometric Meter & Lab Check'
+                    es: 'Medidor de luz y Exposición',
+                    en: 'Light meter & Exposure'
                 }),
                 description: Object.freeze({
-                    es: 'Mide en tiempo real la proporción entre luz principal y relleno, las paradas EV y el diagnóstico de la lección.',
-                    en: 'Reads real-time key-to-fill illuminance ratio, EV contrast stops, CCT spread, and lesson diagnostics.'
+                    es: 'Muestra la diferencia entre la luz más fuerte y las sombras (Key:Fill) y te deja aclarar u oscurecer toda la imagen.',
+                    en: 'Shows the gap between the strongest light and shadows (Key:Fill), and lets you brighten or darken the whole image.'
                 }),
                 values: Object.freeze({
-                    es: 'Key:Fill (1:1 – 8:1+), paradas EV, reparto % Prácticas / Rig y exposición 0.50 – 2.00.',
-                    en: 'Key:Fill (1:1 – 8:1+), EV stops, Practical / Rig % split, and exposure 0.50 – 2.00.'
+                    es: 'Key:Fill (1:1 suave a 8:1 muy marcado), pasos de brillo (EV) y exposición de 0.50 a 2.00',
+                    en: 'Key:Fill (1:1 soft to 8:1 dramatic), brightness steps (EV), and exposure 0.50 to 2.00'
                 })
             }),
             Object.freeze({
                 control: Object.freeze({
-                    es: 'Visión (CVD / Mono), Comparar A↔B y Exportar',
-                    en: 'Vision (CVD / Mono), A↔B Compare & Export'
+                    es: 'Blanco y negro (Mono), daltonismo, A↔B y Exportar',
+                    en: 'Black & white (Mono), color blindness, A↔B & Export'
                 }),
                 description: Object.freeze({
-                    es: 'Audita la escena sin color o con simulación de daltonismo, compara dos estados al instante y exporta PNG o JSON.',
-                    en: 'Audits luminance or color-vision deficiency, swaps two lighting states instantaneously, and exports PNG or JSON.'
+                    es: 'Quita el color para ver solo luz y sombra, prueba cómo lo ven personas con daltonismo, compara dos estados (A↔B) y guarda tu trabajo.',
+                    en: 'Strip color to check light and shadow alone, preview color-blind vision, swap two looks (A↔B), and save your result.'
                 }),
                 values: Object.freeze({
-                    es: '5 modos (Normal, Mono V/M, Protanopia, Deuteranopia, Tritanopia), A↔B instantáneo y PNG 1280×860 / Unity JSON.',
-                    en: '5 modes (Normal, Mono V/M, Protanopia, Deuteranopia, Tritanopia), instant A↔B swap, and 1280×860 PNG / Unity JSON.'
+                    es: '5 vistas (Normal, Mono con tecla V o M y 3 tipos de daltonismo), comparar A↔B e imagen PNG (1280×860)',
+                    en: '5 views (Normal, Mono via V or M, and 3 color-blind modes), A↔B swap, and 1280×860 PNG image'
                 })
             })
         ]),
@@ -352,34 +352,34 @@ export const PROGRESSION_STAGES = Object.freeze([
             Object.freeze({
                 id: 'check_mono_or_cvd',
                 label: Object.freeze({
-                    es: 'Audita el volumen activando Mono o un modo CVD',
-                    en: 'Audit form by activating Mono or a CVD vision mode'
+                    es: 'Mira la escena en blanco y negro o daltonismo',
+                    en: 'Check the scene in black & white or color-blind view'
                 }),
                 hint: Object.freeze({
-                    es: 'Pulsa el botón rápido Mono (o la tecla V/M), o abre Visión y Comparación.',
-                    en: 'Click the quick Mono button (or press V/M), or open Vision & Compare.'
+                    es: 'Toca el botón «Mono» (o pulsa V / M), o abre «Visión y Comparación».',
+                    en: 'Click the “Mono” button (or press V / M), or open “Vision & Compare”.'
                 })
             }),
             Object.freeze({
                 id: 'compare_ab',
                 label: Object.freeze({
-                    es: 'Guarda una referencia A y compárala con el estado actual (A↔B)',
-                    en: 'Store a lighting snapshot A and compare A↔B'
+                    es: 'Compara un «antes y después» (A ↔ B)',
+                    en: 'Compare a before-and-after look (A ↔ B)'
                 }),
                 hint: Object.freeze({
-                    es: 'Abre Visión y Comparación, pulsa Guardar A, cambia una luz y pulsa Comparar A↔B.',
-                    en: 'Open Vision & Compare, click Store A, tweak a light, and click Compare A↔B.'
+                    es: 'Abre «Visión y Comparación», pulsa «Guardar A», cambia una luz y pulsa «Comparar A↔B».',
+                    en: 'Open “Vision & Compare”, click “Store A”, tweak a light, and click “Compare A↔B”.'
                 })
             }),
             Object.freeze({
                 id: 'balanced_contrast',
                 label: Object.freeze({
-                    es: 'Consigue un contraste cinematográfico (Key:Fill ≥ 2.0:1 con ≥ 2 luces)',
-                    en: 'Achieve cinematic contrast (Key:Fill >= 2.0:1 with >= 2 lights)'
+                    es: 'Logra sombras marcadas con dos o más luces',
+                    en: 'Create clear shadow contrast with 2 or more lights'
                 }),
                 hint: Object.freeze({
-                    es: 'Asegúrate de tener al menos 2 fuentes activas y una luz dominante clara en el fotómetro.',
-                    en: 'Keep at least 2 active light sources with a clear dominant key on the meter.'
+                    es: 'Deja al menos 2 luces encendidas y una claramente más fuerte hasta ver Key:Fill en 2.0:1 o más.',
+                    en: 'Keep at least 2 lights on with one clearly stronger until Key:Fill reads 2.0:1 or higher.'
                 })
             })
         ])

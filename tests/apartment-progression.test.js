@@ -154,7 +154,23 @@ describe('progression.js — stage definitions, bilingual copy, persistence & ev
                 expect(combinedValuesEs).toContain(token);
                 expect(combinedValuesEn).toContain(token);
             }
+
+            for (const task of [...copyEs.tasks, ...copyEn.tasks]) {
+                expect(task.label).not.toMatch(/<=|>=/);
+                expect(task.hint).not.toMatch(/<=|>=/);
+            }
         });
+
+        expect(
+            getStageCopy(1, 'es')
+                .unlockGuides.map((g) => g.description)
+                .join(' ')
+        ).not.toMatch(/cuerpo negro/i);
+        expect(
+            getStageCopy(1, 'en')
+                .unlockGuides.map((g) => g.description)
+                .join(' ')
+        ).not.toMatch(/blackbody/i);
 
         const copyEs = getApartmentCopy('es');
         const copyEn = getApartmentCopy('en');
@@ -470,6 +486,13 @@ describe('ApartmentUI Progression Integration (Clean Initial State, Stage 1->5, 
         expect(document.getElementById('apt-lesson-counter').hidden).toBe(true);
         expect(document.getElementById('apt-guided-section').hidden).toBe(false);
         expect(document.getElementById('apt-controls-guide').hidden).toBe(false);
+        const unlockGuideDetails = document.getElementById('apt-unlock-guide');
+        expect(unlockGuideDetails.tagName).toBe('DETAILS');
+        expect(unlockGuideDetails.open).toBe(false);
+        expect(document.getElementById('apt-zone-summary').hidden).toBe(true);
+        expect(document.getElementById('apt-controls-panel-title').textContent).toBe(
+            getApartmentCopy('es').panels.guidedControlsTitle
+        );
 
         const beginnerCard = document.getElementById('apt-beginner-light-card');
         expect(beginnerCard.hidden).toBe(false);
@@ -543,6 +566,10 @@ describe('ApartmentUI Progression Integration (Clean Initial State, Stage 1->5, 
         nextBtn.click();
         expect(ui.currentStage).toBe(3);
         expect(document.getElementById('apt-beginner-light-card').hidden).toBe(true);
+        expect(document.getElementById('apt-zone-summary').hidden).toBe(false);
+        expect(document.getElementById('apt-controls-panel-title').textContent).toBe(
+            getApartmentCopy('es').panels.controlsTitle
+        );
         expect(document.getElementById('apt-moods-section').hidden).toBe(false);
         expect(document.getElementById('apt-lights-section').hidden).toBe(false);
         expect(document.getElementById('apt-zones-list').hidden).toBe(false);
